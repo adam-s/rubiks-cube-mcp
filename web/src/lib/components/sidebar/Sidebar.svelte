@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { RecentRun, Workspace } from "$lib/api";
+	import type { RecentRun } from "$lib/api";
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { createWorkspaceSocket, type WorkspaceSocket } from "$lib/realtime/socket.svelte";
@@ -10,16 +10,12 @@
 	import RunRow from "./RunRow.svelte";
 	import LibraryList from "$lib/components/library/LibraryList.svelte";
 
-	let workspaces = $state<Workspace[]>([]);
 	let loadedWorkspaces = false;
 	let workspaceSocket = $state<WorkspaceSocket | null>(null);
-	let creatingNew = $state(false);
-	let newId = $state("");
 
 	async function loadWorkspaces() {
 		try {
 			const xs = await workspaceStore.list();
-			workspaces = xs;
 			if (!ui.selectedWorkspaceId && xs.length > 0) {
 				ui.selectedWorkspaceId = xs[0].id;
 			}
@@ -88,30 +84,6 @@
 	$effect(() => {
 		if (tab === "library" && ui.librarySection === "runs") ui.librarySection = "prompts";
 	});
-
-	function onWorkspaceChange(e: Event) {
-		const v = (e.currentTarget as HTMLSelectElement).value;
-		if (v === "__new__") {
-			creatingNew = true;
-			return;
-		}
-		ui.selectedWorkspaceId = v || null;
-	}
-
-	async function createWorkspace() {
-		const id = newId.trim();
-		if (!id) {
-			creatingNew = false;
-			return;
-		}
-		try {
-			await workspaceStore.create({ id, name: id });
-			await loadWorkspaces();
-			ui.selectedWorkspaceId = id;
-		} catch { /* ignore */ }
-		creatingNew = false;
-		newId = "";
-	}
 </script>
 
 {#if ui.mobileNavOpen}
@@ -130,30 +102,6 @@
 	data-testid="sidebar"
 >
 	<div class="flex flex-col gap-2 border-b px-2 py-2">
-		{#if creatingNew}
-			<div class="flex gap-1">
-				<input
-					class="border-border bg-background flex-1 rounded-md border px-2 py-1 text-xs"
-					placeholder="workspace id"
-					bind:value={newId}
-					onkeydown={(e) => { if (e.key === "Enter") createWorkspace(); else if (e.key === "Escape") { creatingNew = false; newId = ""; } }}
-					data-testid="workspace-new-input"
-				/>
-				<button type="button" class="text-xs px-2" onclick={createWorkspace} data-testid="workspace-new-confirm">add</button>
-			</div>
-		{:else}
-			<select
-				class="border-border bg-background w-full rounded-md border px-2 py-1 text-xs"
-				value={ui.selectedWorkspaceId ?? ""}
-				onchange={onWorkspaceChange}
-				data-testid="workspace-select"
-			>
-				{#each workspaces as w (w.id)}
-					<option value={w.id}>{w.name}</option>
-				{/each}
-				<option value="__new__">+ New workspace…</option>
-			</select>
-		{/if}
 		<LaunchButton />
 	</div>
 
