@@ -6,19 +6,34 @@ from fastapi.testclient import TestClient
 
 
 def test_healthz():
-    c = TestClient(app)
-    r = c.get("/healthz")
-    assert r.status_code == 200
-    assert r.json() == {"ok": True}
+    with TestClient(app) as c:
+        r = c.get("/healthz")
+        assert r.status_code == 200
+        assert r.json() == {"ok": True}
 
 
 def test_workspaces_default_auto_created(isolated_data_dir):
-    c = TestClient(app)
-    r = c.get("/api/workspaces")
-    assert r.status_code == 200
-    # Listing auto-ensures the `default` workspace.
-    ids = [w["id"] for w in r.json()]
-    assert "default" in ids
+    # Lifespan startup seeds the `default` workspace.
+    with TestClient(app) as c:
+        r = c.get("/api/workspaces")
+        assert r.status_code == 200
+        ids = [w["id"] for w in r.json()]
+        assert "default" in ids
+
+
+def test_default_workspace_seeded_before_first_post(isolated_data_dir):
+    """First hit is a POST to a new workspace; `default` must still exist
+    afterward (regression for finding 6: lifespan seeds, not request handler)."""
+    with TestClient(app) as c:
+        r = c.post(
+            "/api/workspaces",
+            json={"id": "foo", "name": "Foo"},
+            headers={},
+        )
+        # assert_launch_allowed gates POST behind RUBIKS_DASHBOARD_ALLOW_LAUNCH;
+        # whether it returns 200 or 403, default must already be seeded.
+        r2 = c.get("/api/workspaces/default")
+        assert r2.status_code == 200, (r.status_code, r2.text)
 
 
 def test_run_detail(isolated_data_dir):
@@ -45,26 +60,25 @@ def test_run_detail(isolated_data_dir):
     ]
     p.write_text("\n".join(json.dumps(e) for e in events) + "\n")
 
-    c = TestClient(app)
+    with TestClient(app) as c:
+        r = c.get("/api/workspaces")
+        assert r.status_code == 200
+        ids = [w["id"] for w in r.json()]
+        assert workspace in ids
 
-    r = c.get("/api/workspaces")
-    assert r.status_code == 200
-    ids = [w["id"] for w in r.json()]
-    assert workspace in ids
+        r = c.get(f"/api/workspaces/{workspace}/sessions")
+        assert r.status_code == 200
+        assert any(s["session_id"] == sid for s in r.json())
 
-    r = c.get(f"/api/workspaces/{workspace}/sessions")
-    assert r.status_code == 200
-    assert any(s["session_id"] == sid for s in r.json())
+        r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs")
+        assert r.status_code == 200
+        body = r.json()
+        assert len(body) == 1 and body[0]["run_id"] == rid
 
-    r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs")
-    assert r.status_code == 200
-    body = r.json()
-    assert len(body) == 1 and body[0]["run_id"] == rid
+        r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}")
+        assert r.status_code == 200
+        assert len(r.json()["events"]) == 3
 
-    r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}")
-    assert r.status_code == 200
-    assert len(r.json()["events"]) == 3
-
-    r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}/state")
-    assert r.status_code == 200
-    assert len(r.json()["facelet"]) == 54
+        r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}/state")
+        assert r.status_code == 200
+        assert len(r.json()["facelet"]) == 54

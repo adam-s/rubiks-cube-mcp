@@ -30,16 +30,8 @@ def _validate_slug(value: str, field: str) -> str:
         raise HTTPException(status_code=400, detail=f"invalid {field}: {e}") from e
 
 
-def _ensure_default_workspace() -> None:
-    try:
-        _workspace_store.ensure("default", name="default")
-    except Exception:  # noqa: BLE001
-        pass
-
-
 @router.get("/healthz")
 def healthz() -> dict[str, bool]:
-    _ensure_default_workspace()
     return {"ok": True}
 
 
@@ -53,7 +45,6 @@ def api_list_models() -> list[dict[str, Any]]:
 
 @router.get("/api/workspaces")
 def list_workspaces() -> list[dict[str, Any]]:
-    _ensure_default_workspace()
     return [asdict(w) for w in _workspace_store.list()]
 
 

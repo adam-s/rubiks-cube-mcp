@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -10,7 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from dashboard.api import router
+from dashboard.api import _workspace_store, router
+from observe.workspaces import workspaces_root
 
 log = logging.getLogger("dashboard")
 
@@ -18,7 +21,53 @@ log = logging.getLogger("dashboard")
 # launched from the repo root via `make serve`.
 WEB_BUILD = Path("web/build")
 
-app = FastAPI(title="rubiks-cube-mcp dashboard")
+# Stale-tmp sweeper threshold. `write_temp + os.replace` leaves
+# `<id>.notes.json.tmp` / `workspace.json.tmp` if the process is signaled
+# mid-write. Anything older than this on startup is dead.
+_TMP_STALE_SECONDS = 10.0
+
+
+def sweep_stale_tmp_files(root: Path, *, now: float | None = None) -> int:
+    """Unlink `*.tmp` files under `root` older than _TMP_STALE_SECONDS.
+
+    Returns the number unlinked. Live writers complete in milliseconds, so
+    a 10s age threshold cannot collide with an in-flight rename.
+    """
+    if not root.exists():
+        return 0
+    cutoff = (now if now is not None else time.time()) - _TMP_STALE_SECONDS
+    removed = 0
+    for p in root.rglob("*.tmp"):
+        try:
+            if not p.is_file():
+                continue
+            if p.stat().st_mtime <= cutoff:
+                p.unlink()
+                removed += 1
+        except FileNotFoundError:
+            continue
+        except OSError:
+            log.warning("failed to sweep stale tmp file: %s", p, exc_info=True)
+    return removed
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # Seed the `default` workspace once at startup so any first-route hit
+    # (including POST /api/workspaces/foo) finds it already present.
+    try:
+        _workspace_store.ensure("default", name="default")
+    except Exception:  # noqa: BLE001
+        log.warning("failed to seed default workspace at startup", exc_info=True)
+    # Sweep any stale .tmp files left over from a prior signal-interrupted write.
+    try:
+        sweep_stale_tmp_files(workspaces_root())
+    except Exception:  # noqa: BLE001
+        log.warning("startup tmp sweep failed", exc_info=True)
+    yield
+
+
+app = FastAPI(title="rubiks-cube-mcp dashboard", lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
