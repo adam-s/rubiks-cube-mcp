@@ -44,6 +44,47 @@ def api_list_models() -> list[dict[str, Any]]:
     return [asdict(m) for m in observe.all_models()]
 
 
+# ---- Debug telemetry ingest -------------------------------------------------
+#
+# The TS adapter (web/src/lib/debug.ts) batches `log()` lines and posts them
+# here. Each entry is already shaped {ts_ns, src:"ts", loc, msg, data, ...}.
+# We pass them through observe.debug's internal writer so they land in the
+# same JSONL as the Python side, in time order.
+
+_DEBUG_LOG_MAX_BATCH = 256
+_DEBUG_LOG_MAX_BODY_BYTES = 256 * 1024
+
+
+@router.post("/api/_debug/log")
+async def api_debug_log(request: Request) -> dict[str, int]:
+    if not observe.DEBUG:
+        return {"accepted": 0}
+    raw = await request.body()
+    if len(raw) > _DEBUG_LOG_MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="debug log batch too large")
+    try:
+        body = await request.json()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"invalid json: {e}") from e
+    if not isinstance(body, list):
+        raise HTTPException(status_code=400, detail="expected a list of log lines")
+    if len(body) > _DEBUG_LOG_MAX_BATCH:
+        raise HTTPException(status_code=413, detail="too many lines per batch")
+    # Defer import so test isolation that monkeypatches DEBUG works.
+    from observe.debug import _write_line
+
+    accepted = 0
+    for entry in body:
+        if not isinstance(entry, dict):
+            continue
+        # Trust the client's ts_ns/loc/msg/data; force src to "ts" so the
+        # timeline can't be spoofed as a Python-origin line.
+        entry["src"] = "ts"
+        _write_line(entry)
+        accepted += 1
+    return {"accepted": accepted}
+
+
 # ---- Workspaces -------------------------------------------------------------
 
 

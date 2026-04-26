@@ -213,6 +213,7 @@ class Hub:
         `run_cancelled`, `run_ended`). Independent of session subscriptions."""
         async with self._lock:
             self._workspace_subs.setdefault(workspace, set()).add(ws)
+        observe.log("dashboard.ws.subscribe_workspace", "ok", {"workspace": workspace})
 
     async def unsubscribe_workspace(self, workspace: str, ws: WebSocket) -> None:
         async with self._lock:
@@ -222,6 +223,7 @@ class Hub:
             subs.discard(ws)
             if not subs:
                 del self._workspace_subs[workspace]
+        observe.log("dashboard.ws.unsubscribe_workspace", "ok", {"workspace": workspace})
 
     async def publish_workspace(self, workspace: str, msg: dict[str, Any]) -> None:
         clients = list(self._workspace_subs.get(workspace, ()))
@@ -249,6 +251,11 @@ class Hub:
                 self._subs[key] = sub
                 sub.start()
             sub.clients.add(ws)
+        observe.log(
+            "dashboard.ws.subscribe",
+            "ok",
+            {"workspace": workspace, "session": session_id},
+        )
 
         # Send initial snapshot from disk. We do this AFTER registering so any
         # events appended between snapshot read and live stream get delivered

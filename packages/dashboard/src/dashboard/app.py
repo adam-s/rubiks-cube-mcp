@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import observe
 from dashboard.api import _workspace_store, router
 from observe.workspaces import workspaces_root
 
@@ -79,6 +80,29 @@ app.add_middleware(
 @app.exception_handler(ValueError)
 async def _value_error_to_400(_req: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.middleware("http")
+async def _telemetry(request: Request, call_next):
+    """One observe.log() line per request — fuses with the TS-side timeline."""
+    start = time.monotonic()
+    method = request.method
+    path = request.url.path
+    # Skip our own ingest route to prevent log feedback loops.
+    if path == "/api/_debug/log":
+        return await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as e:  # noqa: BLE001
+        observe.log_err("dashboard.http", f"{method} {path}", e)
+        raise
+    ms = (time.monotonic() - start) * 1000.0
+    observe.log(
+        "dashboard.http",
+        f"{method} {path}",
+        {"status": response.status_code, "ms": round(ms, 2)},
+    )
+    return response
 
 
 app.include_router(router)

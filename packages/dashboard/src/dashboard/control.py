@@ -140,9 +140,12 @@ class RunRegistry:
         return out
 
     async def cancel(self, run_id: str) -> bool:
+        import observe
         h = self._by_id.get(run_id)
         if h is None:
+            observe.log("dashboard.registry.cancel", "miss", {"run_id": run_id})
             return False
+        observe.log("dashboard.registry.cancel", "hit", {"run_id": run_id})
         await h.cancel()
         await self.unregister(run_id)
         return True
@@ -298,6 +301,18 @@ async def launch(
     Returns a list of `{run_id, workspace, session_id, sweep_id?}` dicts (one per
     cartesian combo, or one if no axes).
     """
+    import observe
+    observe.log(
+        "dashboard.control.launch",
+        "start",
+        lambda: {
+            "workspace": spec.workspace,
+            "agent_id": spec.agent_id,
+            "provider": spec.provider,
+            "model": spec.model,
+            "axes_keys": list((spec.axes or {}).keys()),
+        },
+    )
     # Resolve workspace defaults first so agent / ad-hoc resolution can fall
     # through to them when caller didn't supply provider/model/tool_set.
     try:
