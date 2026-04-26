@@ -66,14 +66,6 @@ export class RunStore {
 			});
 	}
 
-	put(): Promise<never> {
-		return Promise.reject(new Error("RunStore.put not implemented (use launch)"));
-	}
-
-	delete(): Promise<void> {
-		return Promise.reject(new Error("RunStore.delete not implemented"));
-	}
-
 	// ---- Run-id-scoped operations -----------------------------------------
 
 	recent(workspace: string, limit = 50): Promise<RecentRun[]> {

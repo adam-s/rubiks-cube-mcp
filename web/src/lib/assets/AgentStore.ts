@@ -57,10 +57,6 @@ export class AgentStore {
 				throw e;
 			});
 	}
-
-	delete(_agent_id: string, _opts: { workspace: string }): Promise<void> {
-		return Promise.reject(new Error("AgentStore.delete not implemented"));
-	}
 }
 
 export const agentStore = new AgentStore();

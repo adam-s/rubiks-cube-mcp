@@ -20,14 +20,6 @@ export class ModelRegistry {
 			.then(() => true)
 			.catch(() => false);
 	}
-
-	put(): Promise<never> {
-		return Promise.reject(new Error("ModelRegistry is read-only"));
-	}
-
-	delete(): Promise<never> {
-		return Promise.reject(new Error("ModelRegistry is read-only"));
-	}
 }
 
 export const modelRegistry = new ModelRegistry();

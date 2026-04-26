@@ -47,10 +47,6 @@ export class PromptStore {
 				throw e;
 			});
 	}
-
-	delete(_prompt_id: string, _opts: { workspace: string }): Promise<void> {
-		return Promise.reject(new Error("PromptStore.delete not implemented"));
-	}
 }
 
 export const promptStore = new PromptStore();

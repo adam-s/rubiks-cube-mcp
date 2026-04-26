@@ -63,11 +63,6 @@ export class WorkspaceStore {
 			this.fetchFn,
 		);
 	}
-
-	delete(_id: string): Promise<void> {
-		// Hard delete is not exposed by the backend (rare developer action).
-		return Promise.reject(new Error("WorkspaceStore.delete not implemented"));
-	}
 }
 
 export const workspaceStore = new WorkspaceStore();
