@@ -34,6 +34,39 @@ afterEach(() => {
 });
 
 describe("RunNotes", () => {
+	it("treats GET 404 as empty notes (no raw error surfaced)", async () => {
+		vi.unstubAllGlobals();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init?: RequestInit) => {
+				if (init?.method === "PUT") {
+					return { ok: true, json: async () => EMPTY } as unknown as Response;
+				}
+				return {
+					ok: false,
+					status: 404,
+					text: async () => "not found",
+				} as unknown as Response;
+			}),
+		);
+		const { findByTestId, container } = render(RunNotes, {
+			props: { run_id: "run-1", workspace: "default", session_id: "s1" },
+		});
+		const input = (await findByTestId("notes-label")) as HTMLInputElement;
+		// Allow the GET to settle.
+		await waitFor(() =>
+			expect((globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.length).toBeGreaterThan(0),
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		// No error row rendered.
+		expect(container.querySelector(".err")).toBeNull();
+		// Editing now persists via PUT (notes treated as empty).
+		await fireEvent.input(input, { target: { value: "fresh" } });
+		await fireEvent.blur(input);
+		// PUT should succeed without a raw HTTP error appearing.
+		expect(container.querySelector(".err")).toBeNull();
+	});
+
 	it("typing a label and blurring PUTs notes payload", async () => {
 		const { findByTestId } = render(RunNotes, { props: { run_id: "run-1" } });
 		const input = (await findByTestId("notes-label")) as HTMLInputElement;

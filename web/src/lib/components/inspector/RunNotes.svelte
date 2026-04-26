@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { RunNotes } from "$lib/api";
+	import { ApiError, type RunNotes } from "$lib/api";
 	import { runStore } from "$lib/assets/RunStore";
 	import { timeago } from "$lib/format";
 
@@ -22,8 +22,22 @@
 				notes = n;
 				label = n.label ?? "";
 				tags = [...(n.tags ?? [])];
+				error = null;
 			})
-			.catch((e) => { if (!cancelled) error = (e as Error).message; });
+			.catch((e) => {
+				if (cancelled) return;
+				// 404 means "no notes yet" — surface as an empty record so the
+				// PUT-to-create path on edit can succeed without showing a raw
+				// HTTP error to the user.
+				if (e instanceof ApiError && e.status === 404) {
+					notes = { run_id: id, label: "", tags: [], score: null, comments: [], updated_ns: 0 };
+					label = "";
+					tags = [];
+					error = null;
+					return;
+				}
+				error = (e as Error).message;
+			});
 		return () => { cancelled = true; };
 	});
 
