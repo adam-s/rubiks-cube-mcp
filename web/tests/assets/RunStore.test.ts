@@ -79,6 +79,47 @@ describe("RunStore", () => {
 		expect(out.label).toBe("hi");
 	});
 
+	it("updateNotes() serializes concurrent edits and merges server-confirmed state", async () => {
+		const calls: { url: string; init: RequestInit }[] = [];
+		let resolveFirst: ((r: Response) => void) | null = null;
+		const f = vi.fn(async (url: string, init?: RequestInit) => {
+			calls.push({ url, init: init ?? {} });
+			const body = JSON.parse((init?.body as string) ?? "{}");
+			if (calls.length === 1) {
+				return new Promise<Response>((r) => {
+					resolveFirst = r;
+				}).then(() => ({
+					ok: true,
+					json: async () => ({ ...NOTES, ...body }),
+				}) as unknown as Response);
+			}
+			return ({ ok: true, json: async () => ({ ...NOTES, ...body }) }) as unknown as Response;
+		}) as unknown as typeof fetch;
+
+		const s = new RunStore(f);
+		const p1 = s.updateNotes("r1", { label: "alpha" });
+		const p2 = s.updateNotes("r1", { tags: ["x", "y"] });
+		resolveFirst!({ ok: true, json: async () => ({ ...NOTES, label: "alpha" }) } as unknown as Response);
+		const [a, b] = await Promise.all([p1, p2]);
+		expect(a.label).toBe("alpha");
+		expect(b.label).toBe("alpha");
+		expect(b.tags).toEqual(["x", "y"]);
+		expect(calls.length).toBe(2);
+		expect(JSON.parse(calls[1].init.body as string)).toMatchObject({
+			label: "alpha",
+			tags: ["x", "y"],
+		});
+	});
+
+	it("updateNotes() dedupes identical consecutive payloads within 300ms", async () => {
+		const f = fakeFetch(() => ({ ok: true, json: async () => NOTES }) as unknown as Response);
+		const s = new RunStore(f);
+		const p1 = s.updateNotes("r1", { label: "same" });
+		const p2 = s.updateNotes("r1", { label: "same" });
+		await Promise.all([p1, p2]);
+		expect((f as unknown as { mock: { calls: unknown[][] } }).mock.calls.length).toBe(1);
+	});
+
 	it("notes(runId) throws on 404", async () => {
 		const f = fakeFetch(() => ({ ok: false, status: 404, text: async () => "x" }) as unknown as Response);
 		const s = new RunStore(f);

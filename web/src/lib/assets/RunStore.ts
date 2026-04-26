@@ -11,6 +11,17 @@ import {
 } from "$lib/api";
 
 export class RunStore {
+	// Per-runId in-flight chain. Each updateNotes() awaits the previous PUT for
+	// the same run, then merges its `partial` onto the server-confirmed notes
+	// from that prior PUT before issuing the next request. This prevents
+	// lost-update races caused by stale local snapshots.
+	private notesChain = new Map<string, Promise<RunNotes>>();
+	// Recent payload dedup window: drop a PUT if the *same partial* (deep-equal)
+	// was issued within `DEDUP_MS` for the same run. Lets the UI fire as often
+	// as it wants while the store throttles duplicates.
+	private lastNotesPayload = new Map<string, { json: string; at: number }>();
+	private static readonly DEDUP_MS = 300;
+
 	constructor(private fetchFn?: typeof fetch) {}
 
 	list(opts: { workspace: string; session: string }): Promise<RunSummary[]> {
@@ -108,15 +119,49 @@ export class RunStore {
 	}
 
 	updateNotes(run_id: string, partial: Partial<RunNotes>): Promise<RunNotes> {
-		return apiFetch<RunNotes>(
-			`/api/runs/${encodeURIComponent(run_id)}/notes`,
-			{
-				method: "PUT",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(partial),
-			},
-			this.fetchFn,
-		);
+		// Dedup identical consecutive payloads within DEDUP_MS. The previous
+		// in-flight chain entry already holds the latest server state, so
+		// returning it is safe and gives callers the same RunNotes shape.
+		const now = Date.now();
+		const json = JSON.stringify(partial);
+		const last = this.lastNotesPayload.get(run_id);
+		const prior = this.notesChain.get(run_id);
+		if (last && prior && last.json === json && now - last.at < RunStore.DEDUP_MS) {
+			return prior;
+		}
+		this.lastNotesPayload.set(run_id, { json, at: now });
+
+		const next: Promise<RunNotes> = (async () => {
+			let base: RunNotes | null = null;
+			if (prior) {
+				try {
+					base = await prior;
+				} catch {
+					base = null;
+				}
+			}
+			// Merge user's partial onto the latest server-confirmed notes (if
+			// available) so concurrent edits to disjoint fields don't clobber
+			// each other.
+			const body = base ? { ...base, ...partial } : partial;
+			return apiFetch<RunNotes>(
+				`/api/runs/${encodeURIComponent(run_id)}/notes`,
+				{
+					method: "PUT",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
+				},
+				this.fetchFn,
+			);
+		})();
+		this.notesChain.set(run_id, next);
+		// Clean the chain entry once it settles so it doesn't grow unbounded.
+		next.finally(() => {
+			if (this.notesChain.get(run_id) === next) {
+				this.notesChain.delete(run_id);
+			}
+		}).catch(() => {});
+		return next;
 	}
 }
 
