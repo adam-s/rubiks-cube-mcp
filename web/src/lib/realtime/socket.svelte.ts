@@ -78,8 +78,16 @@ export function createSessionSocket(workspace: string, session: string): Session
 				return;
 			case "run_started":
 			case "run_cancelled":
+			case "run_ended":
 			case "ping":
 				return;
+			default: {
+				// Exhaustiveness guard: adding a new RealtimeMessage kind
+				// must force handling here.
+				const _exhaustive: never = msg;
+				void _exhaustive;
+				return;
+			}
 		}
 	}
 
