@@ -112,6 +112,12 @@ class WorkspaceStore:
         for d in root.iterdir():
             if not d.is_dir():
                 continue
+            # Defense-in-depth: skip dirs whose name fails slug validation —
+            # a misplaced `..weird/workspace.json` should not be loaded.
+            try:
+                _safe_slug(d.name)
+            except ValueError:
+                continue
             meta = d / "workspace.json"
             if not meta.exists():
                 continue

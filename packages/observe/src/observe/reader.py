@@ -5,12 +5,22 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from observe.paths import run_path, runs_dir, session_dir, workspace_dir, workspaces_root
+from observe.paths import _safe_slug, run_path, runs_dir, session_dir, workspace_dir, workspaces_root
+
+
+def _is_safe_dir(p) -> bool:  # type: ignore[no-untyped-def]
+    if not p.is_dir():
+        return False
+    try:
+        _safe_slug(p.name)
+    except ValueError:
+        return False
+    return True
 
 
 def list_workspaces() -> list[str]:
     root = workspaces_root()
-    return sorted(p.name for p in root.iterdir() if p.is_dir())
+    return sorted(p.name for p in root.iterdir() if _is_safe_dir(p))
 
 
 def list_sessions(workspace: str) -> list[dict[str, Any]]:
@@ -19,7 +29,7 @@ def list_sessions(workspace: str) -> list[dict[str, Any]]:
         return []
     out: list[dict[str, Any]] = []
     for s in sroot.iterdir():
-        if not s.is_dir():
+        if not _is_safe_dir(s):
             continue
         meta_path = s / "session.meta.json"
         started_ns: int | None = None
