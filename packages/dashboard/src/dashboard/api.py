@@ -14,7 +14,7 @@ from dashboard.control import FAKE_SCENARIOS, LaunchSpec, RunRegistry, assert_la
 from dashboard.realtime import Hub
 from observe.agents import Agent, AgentStore
 from observe.notes import RunNotes, Comment, notes_path, read_notes, write_notes
-from observe.paths import _safe_slug, workspaces_root
+from observe.paths import _safe_slug
 from observe.prompts import PromptStore, make_prompt_input
 from observe.workspaces import Workspace, WorkspaceStore
 
@@ -386,59 +386,6 @@ _NOTES_MAX_COMMENTS = 1000
 _NOTES_MAX_COMMENT_BODY = 8 * 1024
 
 
-def _find_run_jsonl_matches(run_id: str) -> list[Path]:
-    """Enumerate every workspaces/*/sessions/*/runs/<run_id>.jsonl match.
-
-    Workspace and session directory names are validated with `_safe_slug`;
-    dirs that fail validation are skipped silently.
-    """
-    try:
-        _safe_slug(run_id)
-    except ValueError:
-        return []
-    root = workspaces_root()
-    if not root.exists():
-        return []
-    matches: list[Path] = []
-    for ws in root.iterdir():
-        if not ws.is_dir():
-            continue
-        try:
-            _safe_slug(ws.name)
-        except ValueError:
-            continue
-        sessions = ws / "sessions"
-        if not sessions.exists():
-            continue
-        for s in sessions.iterdir():
-            if not s.is_dir():
-                continue
-            try:
-                _safe_slug(s.name)
-            except ValueError:
-                continue
-            candidate = s / "runs" / f"{run_id}.jsonl"
-            if candidate.exists():
-                matches.append(candidate)
-    return matches
-
-
-def _resolve_run_jsonl_unique(run_id: str) -> Path:
-    """Return the single matching run JSONL or raise.
-
-    404 if no match, 409 if multiple matches across workspaces.
-    """
-    matches = _find_run_jsonl_matches(run_id)
-    if not matches:
-        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
-    if len(matches) > 1:
-        raise HTTPException(
-            status_code=409,
-            detail=f"run id {run_id!r} is ambiguous: {len(matches)} matches across workspaces",
-        )
-    return matches[0]
-
-
 def _scoped_run_jsonl(workspace: str, session_id: str, run_id: str) -> Path:
     p = observe.run_path(workspace, session_id, run_id)
     if not p.exists():
@@ -571,33 +518,6 @@ async def _read_notes_body(request: Request) -> dict[str, Any]:
     if not isinstance(doc, dict):
         raise HTTPException(status_code=400, detail="notes body must be a JSON object")
     return doc
-
-
-@router.get("/api/runs/{run_id}/notes")
-def api_get_run_notes(run_id: str) -> dict[str, Any]:
-    try:
-        _safe_slug(run_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    jsonl = _resolve_run_jsonl_unique(run_id)
-    notes = read_notes(notes_path(jsonl), run_id=run_id)
-    return asdict(notes)
-
-
-@router.put(
-    "/api/runs/{run_id}/notes",
-    dependencies=[Depends(assert_launch_allowed)],
-)
-async def api_put_run_notes(run_id: str, request: Request) -> dict[str, Any]:
-    try:
-        _safe_slug(run_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    body = await _read_notes_body(request)
-    jsonl = _resolve_run_jsonl_unique(run_id)
-    notes = _build_run_notes(run_id, body)
-    written = write_notes(notes_path(jsonl), notes)
-    return asdict(written)
 
 
 @router.get(

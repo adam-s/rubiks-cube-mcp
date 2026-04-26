@@ -1,8 +1,8 @@
 """Limits, validation, and run-id ambiguity for the notes endpoints.
 
 Covers HIGH-severity findings:
-- 1: PUT /api/runs/{run_id}/notes is unbounded.
-- 2: run-id ambiguity across workspaces.
+- 1: PUT scoped notes path is unbounded.
+- 2: run-id ambiguity across workspaces (now solved by scoped path).
 - 3: malformed PUT body crashes (TypeError -> 500).
 """
 
@@ -31,64 +31,74 @@ def _plant_run(workspace: str, sid: str, rid: str) -> None:
     )
 
 
+def _url(workspace: str, sid: str, rid: str) -> str:
+    return f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}/notes"
+
+
 # --- Finding 1: body-size and per-field caps ---------------------------------
 
 
 def test_notes_put_rejects_oversize_body_413(gate_on, isolated_data_dir):
     rid = "1700000000-run001"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
     # 257 KiB > 256 KiB cap.
     huge = "x" * (256 * 1024 + 1)
-    r = c.put(f"/api/runs/{rid}/notes", content=huge,
+    r = c.put(_url("default", sid, rid), content=huge,
               headers={"content-type": "application/json"})
     assert r.status_code == 413, r.text
 
 
 def test_notes_put_rejects_long_label_400(gate_on, isolated_data_dir):
     rid = "1700000000-run002"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
-    r = c.put(f"/api/runs/{rid}/notes", json={"label": "x" * 201})
+    r = c.put(_url("default", sid, rid), json={"label": "x" * 201})
     assert r.status_code == 400
     assert "label" in r.text.lower()
 
 
 def test_notes_put_rejects_too_many_tags_400(gate_on, isolated_data_dir):
     rid = "1700000000-run003"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
-    r = c.put(f"/api/runs/{rid}/notes", json={"tags": [f"t{i}" for i in range(65)]})
+    r = c.put(_url("default", sid, rid), json={"tags": [f"t{i}" for i in range(65)]})
     assert r.status_code == 400
 
 
 def test_notes_put_rejects_long_tag_400(gate_on, isolated_data_dir):
     rid = "1700000000-run004"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
-    r = c.put(f"/api/runs/{rid}/notes", json={"tags": ["x" * 65]})
+    r = c.put(_url("default", sid, rid), json={"tags": ["x" * 65]})
     assert r.status_code == 400
 
 
 def test_notes_put_rejects_too_many_comments_400(gate_on, isolated_data_dir):
     rid = "1700000000-run005"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
     body = {
         "comments": [
             {"ts_ns": i, "author": "a", "body": "b"} for i in range(1001)
         ]
     }
-    r = c.put(f"/api/runs/{rid}/notes", json=body)
+    r = c.put(_url("default", sid, rid), json=body)
     assert r.status_code == 400
 
 
 def test_notes_put_rejects_oversize_comment_body_400(gate_on, isolated_data_dir):
     rid = "1700000000-run006"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
     body = {"comments": [{"ts_ns": 1, "author": "a", "body": "x" * (8 * 1024 + 1)}]}
-    r = c.put(f"/api/runs/{rid}/notes", json=body)
+    r = c.put(_url("default", sid, rid), json=body)
     assert r.status_code == 400
 
 
@@ -97,31 +107,34 @@ def test_notes_put_rejects_oversize_comment_body_400(gate_on, isolated_data_dir)
 
 def test_notes_put_missing_comment_field_400(gate_on, isolated_data_dir):
     rid = "1700000000-run007"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
-    r = c.put(f"/api/runs/{rid}/notes", json={"comments": [{"author": "x"}]})
+    r = c.put(_url("default", sid, rid), json={"comments": [{"author": "x"}]})
     assert r.status_code == 400, r.text
 
 
 def test_notes_put_unknown_keys_stripped_then_ok(gate_on, isolated_data_dir):
     rid = "1700000000-run008"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
     body = {
         "comments": [
             {"ts_ns": 1, "author": "a", "body": "b", "extra_unknown": "ignored"}
         ],
     }
-    r = c.put(f"/api/runs/{rid}/notes", json=body)
+    r = c.put(_url("default", sid, rid), json=body)
     assert r.status_code == 200, r.text
 
 
 def test_notes_put_non_int_ts_ns_400(gate_on, isolated_data_dir):
     rid = "1700000000-run009"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
     r = c.put(
-        f"/api/runs/{rid}/notes",
+        _url("default", sid, rid),
         json={"comments": [{"ts_ns": "foo", "author": "a", "body": "b"}]},
     )
     assert r.status_code == 400, r.text
@@ -129,18 +142,20 @@ def test_notes_put_non_int_ts_ns_400(gate_on, isolated_data_dir):
 
 def test_notes_put_non_numeric_score_400(gate_on, isolated_data_dir):
     rid = "1700000000-run010"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
-    r = c.put(f"/api/runs/{rid}/notes", json={"score": "not-a-number"})
+    r = c.put(_url("default", sid, rid), json={"score": "not-a-number"})
     assert r.status_code == 400
 
 
 def test_notes_put_top_level_not_object_400(gate_on, isolated_data_dir):
     rid = "1700000000-run011"
-    _plant_run("default", "sess-a", rid)
+    sid = "sess-a"
+    _plant_run("default", sid, rid)
     c = TestClient(app)
     r = c.put(
-        f"/api/runs/{rid}/notes",
+        _url("default", sid, rid),
         content=json.dumps([1, 2, 3]),
         headers={"content-type": "application/json"},
     )
@@ -150,35 +165,21 @@ def test_notes_put_top_level_not_object_400(gate_on, isolated_data_dir):
 # --- Finding 2: run-id collision across workspaces ---------------------------
 
 
-def test_bare_notes_route_409_on_collision(gate_on, isolated_data_dir):
-    rid = "1700000000-collide"
-    _plant_run("ws-a", "sess-1", rid)
-    _plant_run("ws-b", "sess-2", rid)
-    c = TestClient(app)
-    g = c.get(f"/api/runs/{rid}/notes")
-    assert g.status_code == 409, g.text
-    p = c.put(f"/api/runs/{rid}/notes", json={"label": "x"})
-    assert p.status_code == 409, p.text
-
-
 def test_scoped_notes_route_works_under_collision(gate_on, isolated_data_dir):
     rid = "1700000000-collide2"
     _plant_run("ws-a", "sess-1", rid)
     _plant_run("ws-b", "sess-2", rid)
     c = TestClient(app)
     # Scoped GET unambiguous on either side.
-    ga = c.get(f"/api/workspaces/ws-a/sessions/sess-1/runs/{rid}/notes")
+    ga = c.get(_url("ws-a", "sess-1", rid))
     assert ga.status_code == 200, ga.text
-    gb = c.get(f"/api/workspaces/ws-b/sessions/sess-2/runs/{rid}/notes")
+    gb = c.get(_url("ws-b", "sess-2", rid))
     assert gb.status_code == 200, gb.text
     # Scoped PUT writes only to the addressed sidecar.
-    pa = c.put(
-        f"/api/workspaces/ws-a/sessions/sess-1/runs/{rid}/notes",
-        json={"label": "from-a"},
-    )
+    pa = c.put(_url("ws-a", "sess-1", rid), json={"label": "from-a"})
     assert pa.status_code == 200
     assert pa.json()["label"] == "from-a"
-    gb2 = c.get(f"/api/workspaces/ws-b/sessions/sess-2/runs/{rid}/notes").json()
+    gb2 = c.get(_url("ws-b", "sess-2", rid)).json()
     assert gb2["label"] == ""
 
 

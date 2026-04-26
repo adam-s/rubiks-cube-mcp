@@ -605,12 +605,13 @@ def test_run_notes_round_trip(gate_on, isolated_data_dir):
     )
 
     c = TestClient(app)
-    g = c.get(f"/api/runs/{rid}/notes")
+    base = f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}/notes"
+    g = c.get(base)
     assert g.status_code == 200
     assert g.json()["label"] == ""
 
     body = {"label": "interesting", "tags": ["regression"], "comments": []}
-    r = c.put(f"/api/runs/{rid}/notes", json=body)
+    r = c.put(base, json=body)
     assert r.status_code == 200, r.text
     assert r.json()["label"] == "interesting"
     assert r.json()["tags"] == ["regression"]
@@ -618,14 +619,17 @@ def test_run_notes_round_trip(gate_on, isolated_data_dir):
     sidecar = p.with_suffix(".notes.json")
     assert sidecar.exists()
 
-    g2 = c.get(f"/api/runs/{rid}/notes").json()
+    g2 = c.get(base).json()
     assert g2["label"] == "interesting"
     assert g2["tags"] == ["regression"]
 
 
 def test_run_notes_404_for_missing_run(gate_on, isolated_data_dir):
     c = TestClient(app)
-    r = c.put("/api/runs/no-such-run/notes", json={"label": "x", "tags": []})
+    r = c.put(
+        "/api/workspaces/default/sessions/sess-x/runs/no-such-run/notes",
+        json={"label": "x", "tags": []},
+    )
     assert r.status_code == 404
 
 
@@ -642,7 +646,10 @@ def test_workspace_bad_id_400(gate_on, isolated_data_dir):
 
 def test_run_notes_bad_run_id_400(gate_on, isolated_data_dir):
     c = TestClient(app)
-    r = c.get("/api/runs/..bad/notes")
+    r = c.get("/api/workspaces/default/sessions/s/runs/..bad/notes")
     assert r.status_code == 400
-    r2 = c.put("/api/runs/..bad/notes", json={"label": "x"})
+    r2 = c.put(
+        "/api/workspaces/default/sessions/s/runs/..bad/notes",
+        json={"label": "x"},
+    )
     assert r2.status_code == 400
