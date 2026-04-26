@@ -67,11 +67,22 @@
 	function addTagFromInput() {
 		const raw = tagInput.trim();
 		if (!raw) return;
-		const parts = raw.split(",").map((s) => s.trim()).filter(Boolean);
-		const next = Array.from(new Set([...tags, ...parts]));
+		// Lowercase + 32-char cap (matches backend) so "Foo" and "foo" dedupe.
+		const parts = raw
+			.split(",")
+			.map((s) => s.trim().toLowerCase().slice(0, 32))
+			.filter(Boolean);
+		const seen = new Set<string>();
+		const next: string[] = [];
+		for (const t of [...tags, ...parts]) {
+			if (seen.has(t)) continue;
+			seen.add(t);
+			next.push(t);
+		}
+		const changed = next.length !== tags.length || next.some((t, i) => t !== tags[i]);
 		tags = next;
 		tagInput = "";
-		void persist({ tags: next });
+		if (changed) void persist({ tags: next });
 	}
 
 	function onTagKey(e: KeyboardEvent) {

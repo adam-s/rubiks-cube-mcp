@@ -67,6 +67,31 @@ describe("RunNotes", () => {
 		expect(container.querySelector(".err")).toBeNull();
 	});
 
+	it("dedupes tags case-insensitively and caps each at 32 chars", async () => {
+		const { findByTestId } = render(RunNotes, {
+			props: { run_id: "run-1", workspace: "default", session_id: "s1" },
+		});
+		const tagInput = (await findByTestId("notes-tag-input")) as HTMLInputElement;
+		await waitFor(() =>
+			expect((globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.length).toBeGreaterThan(0),
+		);
+		await new Promise((r) => setTimeout(r, 10));
+
+		await fireEvent.input(tagInput, { target: { value: "Foo, foo, FOO" } });
+		await fireEvent.blur(tagInput);
+		await waitFor(() => expect(putBodies.length).toBeGreaterThan(0));
+		const last = putBodies[putBodies.length - 1] as { tags: string[] };
+		expect(last.tags).toEqual(["foo"]);
+
+		// Length cap.
+		const long = "a".repeat(50);
+		await fireEvent.input(tagInput, { target: { value: long } });
+		await fireEvent.blur(tagInput);
+		await waitFor(() => expect(putBodies.length).toBeGreaterThan(1));
+		const last2 = putBodies[putBodies.length - 1] as { tags: string[] };
+		expect(last2.tags.find((t) => t.startsWith("a"))?.length).toBe(32);
+	});
+
 	it("typing a label and blurring PUTs notes payload", async () => {
 		const { findByTestId } = render(RunNotes, { props: { run_id: "run-1" } });
 		const input = (await findByTestId("notes-label")) as HTMLInputElement;
