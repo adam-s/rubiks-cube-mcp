@@ -19,10 +19,11 @@ A run is one append-only JSONL; events arrive in time order. Some are *moments* 
 
 ## 2. Run-level metadata (`run_start.meta`)
 
-Every run is identified at the top by these fields. Stable across the run's lifetime.
+Every run is identified at the top by these fields. Stable across the run's lifetime — resolution happens at launch and the values are frozen into the JSONL.
 
 | Field | Type | Provenance | Home |
 | --- | --- | --- | --- |
+| `run_id` / `session_id` / `workspace_id` | string | minted at launch | TopBar breadcrumb · URL |
 | `provider` | `"openai" \| "claude_code" \| "fake"` | required | TopBar breadcrumb · RunRow badge · RunInspector |
 | `model` | string | required (canonical id) | TopBar · RunRow · RunInspector |
 | `prompt_id` | string \| null | optional (control plane) | RunInspector → click-through to Prompt |
@@ -34,6 +35,38 @@ Every run is identified at the top by these fields. Stable across the run's life
 | `seed` | int \| null | from RunConfig | RunInspector |
 | `max_turns` | int | from RunConfig | RunInspector |
 | `budget_usd` | float \| null | from RunConfig | RunInspector ("$0.0084 / $0.05 cap") |
+| `env` | EnvFingerprint | captured at launch (see below) | RunInspector "Reproducibility" group |
+
+### Environment fingerprint (`run_start.meta.env`)
+
+Captured once per run for diagnosability of re-runs. Without this you can't
+distinguish "ran the same agent yesterday and today" from "ran the same
+agent against a different harness build."
+
+| Field | Source |
+| --- | --- |
+| `harness_git_sha` | `git rev-parse HEAD` at launch (or `"unknown"` outside a repo) |
+| `models_yaml_sha` | sha256 of `packages/observe/data/models.yaml` bytes |
+| `mcp_server_version` | `importlib.metadata.version("mcp_server")` |
+| `python_version` | `sys.version.split()[0]` |
+| `platform` | `<system>-<release>` from `platform.system()` / `release()` |
+
+### Notes sidecar (`<run_id>.notes.json`)
+
+Mutable, written by the user (or future critic agents) — never appended
+to the JSONL. Absent file = no notes; UI treats both equivalently.
+
+```ts
+{ run_id: string,
+  label: string,
+  tags: string[],
+  score: number | null,           // critic agents will populate later; user-facing read-only for now
+  comments: { ts_ns, author, body }[],
+  updated_ns: int }
+```
+
+**Home**: bottom of RunInspector. Label + tags inline-editable; comment
+composer appends; score is read-only display.
 
 ## 3. Event schemas (by `kind`)
 
@@ -283,7 +316,9 @@ One row per datum. *Primary* = the canonical surface where this lives; *Secondar
 
 | Datum | Primary | Secondary |
 | --- | --- | --- |
-| **Run identity** (id, project, session) | TopBar breadcrumb | URL |
+| **Run identity** (id, workspace, session) | TopBar breadcrumb | URL |
+| **Env fingerprint** (git sha, models.yaml sha, versions) | RunInspector "Reproducibility" group | — |
+| **Notes** (label, tags, score, comments) | RunInspector "Notes" group | RunRow tag chips (when set) |
 | **Provider/model** | RunInspector header | TopBar · RunRow badge |
 | **Status** | RunInspector header | Sidebar status icon · RunRow · TopBar dot |
 | **Live indicator** | Sidebar pulse dot · TopBar | ActiveRunsStrip |

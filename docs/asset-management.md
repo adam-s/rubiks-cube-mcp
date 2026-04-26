@@ -1,178 +1,201 @@
 # Asset management — the unified bucket model
 
-Every persistent thing in this system is an *asset*: prompts, agents, runs, sessions, projects, models. Today their CRUD is ad-hoc — different URL shapes, different storage idioms, different verbs. This doc makes the abstraction explicit so new buckets (datasets, evaluators, reports, sweeps, traces, fixtures) drop in without bespoke wiring.
+Every persistent thing in this system is an *asset*: workspaces, prompts,
+agents, sessions, runs, models. Each bucket exposes the same five-method
+shape on both sides of the wire — Python `AssetStore[T]` Protocol on the
+backend, mirrored TypeScript stores on the frontend. New buckets
+(datasets, evaluators, reports, sweeps) drop in without bespoke wiring.
 
-Reads alongside [data-inventory.md](data-inventory.md) (schemas) and [dashboard-wireframes.md](dashboard-wireframes.md) (UI surfaces).
+Reads alongside [data-inventory.md](data-inventory.md) (schemas) and
+[dashboard-wireframes.md](dashboard-wireframes.md) (UI surfaces).
 
 ## The buckets we have today
 
 | Bucket | Scope | Mutability | Has versions | Storage |
 | --- | --- | --- | --- | --- |
-| **Project** | top-level | created on first write; never updated | n | dir on disk |
-| **Session** | project-scoped | append-only; auto-created per launch | n | dir + `session.meta.json` |
-| **Run** | session-scoped | append-only JSONL; *cancellable* | n | one `*.jsonl` file |
-| **Prompt** | project-scoped | versioned; new body → new version | **yes** | `prompts/<id>.json` |
-| **Agent** | project-scoped | mutable (PUT) | n (yet) | `agents/<id>.json` |
-| **Model** | global | read-only (external pricing/capabilities) | n | `packages/observe/data/models.yaml` |
+| **Workspace** | global | CRUD | n | `workspaces/<id>/workspace.json` |
+| **Prompt** | workspace-scoped | CRUD; new body → new version | **yes** | `workspaces/<w>/prompts/<id>.json` |
+| **Agent** | workspace-scoped | CRUD | n (yet) | `workspaces/<w>/agents/<id>.json` |
+| **Session** | workspace-scoped | append-only; auto-created per launch | n | `workspaces/<w>/sessions/<id>/` |
+| **Run** | session-scoped | append-only JSONL; *cancellable* | n | `<session>/runs/<id>.jsonl` |
+| **Model** | global | read-only (pricing/capabilities) | n | `packages/observe/data/models.yaml` |
 
-Each bucket is currently spelled differently in the API:
+Plus one **non-bucket sidecar** that travels with a Run:
+
+- **Run notes** — `<run_id>.notes.json` next to the JSONL. Mutable,
+  rare write, holds label + tags + score + comments. Not its own
+  bucket because it's 1:1 with a Run and never queried independently.
+
+## The on-disk layout
 
 ```text
-GET  /api/projects                                                ← Projects
-GET  /api/projects/{p}/sessions                                   ← Sessions
-GET  /api/projects/{p}/sessions/{sid}/runs                        ← Runs (read)
-POST /api/projects/{p}/runs                                       ← Runs (create)
-POST /api/runs/{id}/cancel                                        ← Runs (cancel)
-GET  /api/runs/active                                             ← Runs (filtered)
-GET  /api/projects/{p}/runs/recent                                ← Runs (filtered)
-GET  /api/projects/{p}/prompts                                    ← Prompts
-GET  /api/projects/{p}/prompts/{id}
-POST /api/projects/{p}/prompts                                    ← create OR new version
-GET  /api/projects/{p}/agents
-POST /api/projects/{p}/agents
-PUT  /api/projects/{p}/agents/{id}
-GET  /api/models                                                  ← Models
+<data_root>/                            # $RUBIKS_DATA_DIR || $XDG_DATA_HOME/rubiks-cube-mcp
+  workspaces/
+    <workspace_id>/
+      workspace.json                    # id, name, defaults
+      prompts/<prompt_id>.json
+      agents/<agent_id>.json
+      sessions/<session_id>/
+        runs/
+          <run_id>.jsonl                # append-only trajectory
+          <run_id>.notes.json           # mutable sidecar
 ```
 
-Inconsistencies worth resolving:
-
-1. **Runs** live under `sessions/{sid}/` for read but at `projects/{p}/runs` for create — fine pragmatically but make the divergence explicit.
-2. **Prompts** overload POST to mean both *create new* and *new version* — by `id` presence. Document this in the contract; don't add a special endpoint for it.
-3. **Models** are global, not per-project — they're library data, not user content. They stay outside the per-project namespace.
-4. **No DELETE anywhere yet.** Soft-delete (move to `<bucket>/_archive/`) is the pattern we should land before we accumulate clutter.
+Code-shipped: `packages/observe/data/models.yaml` (read-only registry,
+ships with the repo). The frontend reads it via `GET /api/models`.
 
 ## The contract
 
-### Backend — `AssetStore[T]` protocol
+### Backend — `AssetStore[T]` Protocol
 
-A small typed Protocol. Every bucket implements it; specific verbs that don't apply raise `NotImplementedError`. (Yes, this means clients have to know which buckets are mutable — but the alternative is fake-implementing CRUD on read-only data.)
+A typed Protocol; every concrete store implements it. Verbs that don't
+apply to a given bucket (e.g. `put` on the read-only ModelRegistry)
+raise `NotImplementedError` rather than silently no-op.
 
 ```py
+# packages/observe/src/observe/assets.py
 from typing import Protocol, TypeVar
 T = TypeVar("T")
 
 class AssetStore(Protocol[T]):
-    kind: str                                # "prompt" | "agent" | …
-    scope: Literal["global", "project", "session"]
-
-    def list(self, *, project: str | None = None,
-             session: str | None = None,
-             limit: int | None = None) -> list[T]: ...
-    def get(self, id: str, *, project: str | None = None,
-            session: str | None = None) -> T: ...
-    def create(self, payload: dict, *, project: str | None = None) -> T: ...
-    def update(self, id: str, payload: dict, *, project: str | None = None) -> T: ...
-    def delete(self, id: str, *, project: str | None = None,
-               soft: bool = True) -> None: ...
-
-    # Optional, only on versioned buckets (Prompt today; potentially Agent later).
-    def versions(self, id: str, *, project: str | None = None) -> list[T]: ...
-    def new_version(self, id: str, payload: dict, *, project: str | None = None) -> T: ...
+    def list(self, *, workspace: str | None = None) -> list[T]: ...
+    def get(self, asset_id: str, *, workspace: str | None = None) -> T: ...
+    def put(self, asset: T, *, workspace: str | None = None) -> T: ...
+    def delete(self, asset_id: str, *, workspace: str | None = None) -> None: ...
+    def exists(self, asset_id: str, *, workspace: str | None = None) -> bool: ...
 ```
 
-Per-bucket adapters (already exist for some; codify the rest):
+Five methods, not the larger CRUD vocabulary, because **`put` is
+upsert-shaped**: it creates if missing, updates if present, returns
+the canonical record either way. Versioned buckets (Prompt) keep
+their version-chain semantics inside `put` — body change appends a
+new version with `parent_version_id` set; identical body is
+idempotent.
 
-| Bucket | Module | Implements |
+| Bucket | Module | Class |
 | --- | --- | --- |
-| Prompt | `packages/observe/src/observe/prompts.py` | `list, get, create, new_version, versions, delete` |
-| Agent | `packages/observe/src/observe/agents.py` | `list, get, create, update, delete` |
-| Run | `packages/observe/src/observe/runs.py` *(new — extracted from `reader.py`)* | `list (recent), get (events), create (via dashboard.control), cancel, delete` |
-| Session | `packages/observe/src/observe/sessions.py` *(new)* | `list, get, delete` |
-| Project | `packages/observe/src/observe/projects.py` *(new — wraps `list_projects`)* | `list, get, delete` |
-| Model | `packages/observe/src/observe/models.py` | `list, get` only (`scope="global"`, immutable) |
+| Workspace | `observe/workspaces.py` | `WorkspaceStore` |
+| Prompt | `observe/prompts.py` | (function-shaped today; refactor to `PromptStore` is future work) |
+| Agent | `observe/agents.py` | (function-shaped today) |
+| Session | `observe/reader.py` (list-only via `list_sessions`) | — |
+| Run | `observe/reader.py` (list/read) + `observe/notes.py` (sidecar) | — |
+| Model | `observe/models.py` (read-only) | — |
 
-Soft-delete: `delete(id, soft=True)` moves the file to `<bucket>/_archive/<id>.json` (or a `_deleted_ns` field on JSONL meta). Hard-delete only when explicitly asked. Lists exclude archived by default.
+**Status:** the Protocol and `WorkspaceStore` are live. The remaining
+buckets work today through their existing function-shaped helpers and
+will be migrated behind matching `*Store` classes incrementally — the
+five-method contract is the target shape, not yet the universal one.
+The frontend already enforces the shape on its side.
 
 ### API surface — uniform routes
 
-Generalize the URL shape:
-
 ```text
-GET    /api/projects/{p}/{kind}                          # list
-GET    /api/projects/{p}/{kind}/{id}                     # get
-POST   /api/projects/{p}/{kind}                          # create  (or new version, see "id-in-body" rule)
-PUT    /api/projects/{p}/{kind}/{id}                     # update
-DELETE /api/projects/{p}/{kind}/{id}?soft=true           # archive
+# Workspace (global)
+GET    /api/workspaces
+POST   /api/workspaces
+GET    /api/workspaces/{id}
+PUT    /api/workspaces/{id}
 
-GET    /api/projects/{p}/{kind}/{id}/versions            # versioned only
-POST   /api/projects/{p}/{kind}/{id}/versions            # new version
+# Workspace-scoped buckets
+GET    /api/workspaces/{w}/prompts
+POST   /api/workspaces/{w}/prompts                  # create OR new version (id-in-body)
+GET    /api/workspaces/{w}/prompts/{id}
+GET    /api/workspaces/{w}/agents
+POST   /api/workspaces/{w}/agents
+PUT    /api/workspaces/{w}/agents/{id}
+GET    /api/workspaces/{w}/agents/{id}
+
+# Session/Run reads
+GET    /api/workspaces/{w}/runs/recent?limit=N
+POST   /api/workspaces/{w}/runs                     # LaunchSpec → one or many runs
+
+# Run-scoped verbs and sidecar
+POST   /api/runs/{run_id}/cancel
+GET    /api/runs/active
+GET    /api/runs/{run_id}/notes
+PUT    /api/runs/{run_id}/notes
+
+# Global registry
+GET    /api/models
 ```
 
-Where `{kind}` ∈ `{ "prompts", "agents", "sessions", "runs" }`. **Models** stay global at `/api/models`. **Projects** stay at `/api/projects`.
+Conventions:
 
-Existing endpoints keep working. New endpoints follow the pattern. Once the dashboard moves over, the inconsistent ones (e.g. `/api/runs/{id}/cancel`) become aliases or get retired.
+- Every path-param id is validated through `_safe_slug()`; bad ids → 400.
+- Run-id-only routes scan `workspaces/*/sessions/*/runs/<id>.jsonl` for
+  the match. First hit wins; collision risk is nil at single-user scale.
+- The `default` workspace is auto-seeded on first GET to `/api/workspaces`.
+- WebSocket topics: `workspace:<id>` and `session:<workspace>:<session_id>`.
 
-Cancel is special: it's a verb, not CRUD. Encode as `POST /api/projects/{p}/runs/{id}:cancel` (Google-style "custom method") rather than a top-level `/api/runs/{id}/cancel`. Keep the current alias for one cycle to avoid breaking the frontend mid-migration.
+### Frontend — mirror stores
 
-### Frontend — `AssetDescriptor<T>`
-
-One file per bucket; mostly data, no logic.
+`web/src/lib/assets/` — one TypeScript module per bucket, identical
+method names to the Protocol:
 
 ```ts
-// web/src/lib/assets/<kind>.ts
-export const PromptAssetDescriptor: AssetDescriptor<Prompt> = {
-  kind: "prompt",
-  scope: "project",
-  pluralLabel: "Prompts",
-  list:    (proj) => listPrompts(proj),
-  get:     (proj, id) => getPrompt(proj, id),
-  create:  (proj, body) => createOrVersionPrompt(proj, body),
-  update:  null,
-  delete:  null,                                    // not implemented yet
-  rowComponent: PromptRow,                          // sidebar list row
-  inspectorComponent: PromptInspector,              // right-pane detail
-  newDialog: NewPromptDialog,
-  icon: FileText,
-};
+// web/src/lib/assets/PromptStore.ts
+export class PromptStore {
+  list(opts: { workspace: string }): Promise<Prompt[]>;
+  get(id: string, opts: { workspace: string }): Promise<Prompt>;
+  put(prompt: PromptInput, opts: { workspace: string }): Promise<Prompt>;
+  delete(id: string, opts: { workspace: string }): Promise<void>;
+  exists(id: string, opts: { workspace: string }): Promise<boolean>;
+}
+export const promptStore = new PromptStore();
 ```
 
-`AssetDescriptor<T>` types are union-typed enough that the Library list can render *any* bucket from one component:
+Each store is a thin `apiFetch` wrapper — no caching layer. The shared
+fetch helper in `web/src/lib/api.ts` does JSON parsing and error throw.
 
-```svelte
-<!-- web/src/lib/components/library/AssetList.svelte -->
-<script lang="ts">
-  let { descriptor } = $props<{ descriptor: AssetDescriptor<any> }>();
-  let items = $state<any[]>([]);
-  $effect(async () => { items = await descriptor.list(ui.selectedProjectId); });
-</script>
-{#each items as item}
-  <descriptor.rowComponent {item} onClick={() => ui.focused = { kind: descriptor.kind, id: item.id }} />
-{/each}
+`RunStore` is the slightly fatter one because Run is the bucket with the
+most domain verbs:
+
+```ts
+runStore.recent(workspace, limit)
+runStore.active()
+runStore.launch(workspace, spec)
+runStore.cancel(runId)
+runStore.notes(runId)              // → RunNotes
+runStore.updateNotes(runId, partial)
 ```
 
-The Inspector's switch becomes data-driven: `descriptors[ui.focused.kind].inspectorComponent`.
+## Adding a new bucket
 
-### What this gives us
+The discipline is the same on both sides:
 
-- **Adding a new bucket = ~3 files**: `observe/<kind>s.py` (storage), `web/src/lib/assets/<kind>.ts` (descriptor), `<Kind>Inspector.svelte` (detail view). No new sidebar wiring, no new launcher special-cases.
-- **The Library tab becomes a tab strip over `AssetList` instances** — Prompts, Agents, plus any future bucket. One generic component.
-- **Sweeps, datasets, evaluators, reports** all slot in without churn when we get there.
-- **Soft-delete is the default deletion semantics**, with an `_archive/` view discoverable but quiet.
+1. **Backend module** under `packages/observe/src/observe/<kind>s.py`:
+   dataclass + `<Kind>Store` class implementing the five Protocol
+   methods. Atomic write (write-temp + `os.replace`); `_safe_slug` for
+   ids; on-disk-order listing.
+2. **Routes** in `dashboard/api.py`. Workspace-scoped routes hang off
+   `/api/workspaces/{w}/<kinds>`; runtime verbs off `/api/runs/{id}/...`.
+3. **Frontend store** under `web/src/lib/assets/<Kind>Store.ts` with
+   the matching method names. Singleton export.
+4. **Tests** under `tests/observe/test_<kinds>.py` and
+   `web/tests/assets/<Kind>Store.test.ts`.
+5. **UI** — wire into the Library tab if user-visible; into the Inspector
+   if a focused-asset detail surface is needed.
 
-## Concrete next steps
-
-Three small refactors to land before any UI surface gets built on top:
-
-1. **Define `AssetStore` Protocol** in `packages/observe/src/observe/assets.py`. No behavior change — types only. Existing modules already match the shape; add the `kind` and `scope` class attributes.
-2. **Extract `runs.py`, `sessions.py`, `projects.py`** as thin wrappers around `reader.py` so each bucket has a single home, rather than `reader.py` being the dumping ground.
-3. **Add `delete(soft=True)` to Prompts and Agents** and the `:cancel` alias for runs. Document the soft-delete idiom. No DELETE on Models, Sessions (auto-managed), or Projects (auto-managed) yet — those are deliberately read-only or owned-by-state.
-
-Frontend (after backend lands):
-
-4. **Define `AssetDescriptor<T>` type and the Prompt/Agent descriptors.** Refactor today's Library tab to consume them.
-5. **Add Run + Session + Project descriptors** so the Library tab can show *all* assets, not just Prompts and Agents. Sidebar's Runs tab keeps its current rich custom view; Library tab gets the simple list.
+If you find yourself writing more than ~30 lines per side, the bucket
+probably has hidden complexity worth questioning — or you're solving a
+non-bucket problem (a derived view, a cache layer, a per-event detail).
 
 ## Buckets we deliberately don't have (yet)
 
-These are tempting but the abstraction warns us off until we have a use case:
+These are tempting but the discipline warns us off until two surfaces
+would consume them:
 
-- **Datasets** — collections of starting facelets to evaluate against. Useful when sweep-evaluation lands.
-- **Evaluators** — code that scores a run (`is_solved`, `optimal_minus_actual`, custom). Useful when judges/critics ship.
-- **Reports** — saved curated views (W&B-style). Defer until volume justifies.
-- **Annotations** — user notes attached to events / time ranges. Cheap to add when the time-locked panes ship.
-- **Tags** — free-form labels across buckets. Add only when people ask for it; don't pre-build.
-
-The discipline: **don't add a bucket until at least two surfaces would consume it.** A bucket-of-one is just a field on its parent.
+- **Datasets** — collections of starting facelets to evaluate against.
+  Lands when sweep-evaluation does.
+- **Evaluators** — code that scores a run (`is_solved`,
+  `optimal_minus_actual`, custom). Lands when judges/critics ship.
+- **Reports** — saved curated views (W&B-style). Defer until volume
+  justifies.
+- **Annotations** (event-scoped) — separate from Run notes, which are
+  run-scoped. Lands when there's a need to attach commentary to a
+  specific event.
+- **Tags** as their own bucket — currently a string array on each
+  asset. Promote only when cross-bucket tag queries appear.
 
 ## The naming rule
 
@@ -183,4 +206,14 @@ When tempted to add a kind, audit:
 3. Does it have a lifecycle independent of its parent? (yes → asset)
 4. Would two surfaces query it? (yes → asset)
 
-≥2 yeses → it's a bucket. Add a descriptor. Otherwise it's a field on the closest existing bucket.
+≥2 yeses → it's a bucket. Otherwise it's a field on the closest
+existing bucket, or a sidecar (like Run notes) if it needs its own
+mutability cadence but is 1:1 with a parent.
+
+## Soft delete (deferred)
+
+Today `delete` is hard delete. Soft-delete (move to `<bucket>/_archive/`
+or set a `_deleted_ns` field) is the planned idiom but not yet wired.
+The hand-wave is fine while we're at single-user scale; it becomes
+load-bearing the first time someone wants to undo, or wants a list view
+that hides retired items without scrubbing them off disk.
