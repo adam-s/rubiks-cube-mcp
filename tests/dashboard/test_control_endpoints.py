@@ -44,18 +44,18 @@ def _async_client() -> AsyncClient:
 
 def test_safety_gate_off_blocks_mutations(gate_off, isolated_data_dir):
     c = TestClient(app)
-    r = c.post("/api/projects/default/runs", json={})
+    r = c.post("/api/workspaces/default/runs", json={})
     assert r.status_code == 403
-    r = c.post("/api/projects/default/prompts", json={"name": "x", "body": "y"})
+    r = c.post("/api/workspaces/default/prompts", json={"name": "x", "body": "y"})
     assert r.status_code == 403
-    r = c.post("/api/projects/default/agents", json={"name": "x", "provider": "fake"})
+    r = c.post("/api/workspaces/default/agents", json={"name": "x", "provider": "fake"})
     assert r.status_code == 403
 
 
 def test_prompts_crud_with_versioning(gate_on, isolated_data_dir):
     c = TestClient(app)
     r = c.post(
-        "/api/projects/default/prompts",
+        "/api/workspaces/default/prompts",
         json={"name": "p1", "body": "v1 body"},
     )
     assert r.status_code == 200
@@ -65,7 +65,7 @@ def test_prompts_crud_with_versioning(gate_on, isolated_data_dir):
 
     # Identical body: idempotent.
     r2 = c.post(
-        "/api/projects/default/prompts",
+        "/api/workspaces/default/prompts",
         json={"id": pid, "name": "p1", "body": "v1 body"},
     )
     assert r2.status_code == 200
@@ -73,7 +73,7 @@ def test_prompts_crud_with_versioning(gate_on, isolated_data_dir):
 
     # Body change: new version.
     r3 = c.post(
-        "/api/projects/default/prompts",
+        "/api/workspaces/default/prompts",
         json={"id": pid, "name": "p1", "body": "v2 body"},
     )
     assert r3.status_code == 200
@@ -81,32 +81,32 @@ def test_prompts_crud_with_versioning(gate_on, isolated_data_dir):
     assert len(doc3["versions"]) == 2
 
     # GET single + list.
-    g = c.get(f"/api/projects/default/prompts/{pid}").json()
+    g = c.get(f"/api/workspaces/default/prompts/{pid}").json()
     assert g["id"] == pid
-    lst = c.get("/api/projects/default/prompts").json()
+    lst = c.get("/api/workspaces/default/prompts").json()
     assert any(p["id"] == pid for p in lst)
 
 
 def test_agents_crud(gate_on, isolated_data_dir):
     c = TestClient(app)
     r = c.post(
-        "/api/projects/default/agents",
+        "/api/workspaces/default/agents",
         json={"name": "solver", "provider": "fake", "model": "m1"},
     )
     assert r.status_code == 200
     aid = r.json()["id"]
 
     r2 = c.put(
-        f"/api/projects/default/agents/{aid}",
+        f"/api/workspaces/default/agents/{aid}",
         json={"model": "m2"},
     )
     assert r2.status_code == 200
     assert r2.json()["model"] == "m2"
 
-    g = c.get(f"/api/projects/default/agents/{aid}").json()
+    g = c.get(f"/api/workspaces/default/agents/{aid}").json()
     assert g["model"] == "m2"
 
-    lst = c.get("/api/projects/default/agents").json()
+    lst = c.get("/api/workspaces/default/agents").json()
     assert any(a["id"] == aid for a in lst)
 
 
@@ -128,15 +128,15 @@ async def test_launch_single_fake_run(gate_on, isolated_data_dir):
             "fake_scenario": "perfect",
             "fake_seed": 7,
         }
-        r = await c.post("/api/projects/default/runs", json=body)
+        r = await c.post("/api/workspaces/default/runs", json=body)
         assert r.status_code == 200, r.text
         out = r.json()
         assert len(out) == 1
-        assert out[0]["project"] == "default"
+        assert out[0]["workspace"] == "default"
         assert out[0]["session_id"]
 
         await _wait_for_empty_active(c)
-        recent = (await c.get("/api/projects/default/runs/recent")).json()
+        recent = (await c.get("/api/workspaces/default/runs/recent")).json()
         assert len(recent) == 1
         assert recent[0]["status"] in {"solved", "abandoned", "max_turns", "cheated"}
 
@@ -149,7 +149,7 @@ async def test_launch_sweep_cartesian_count(gate_on, isolated_data_dir):
             "fake_scenario": "perfect",
             "axes": {"seed": [1, 2, 3]},
         }
-        r = await c.post("/api/projects/default/runs", json=body)
+        r = await c.post("/api/workspaces/default/runs", json=body)
         assert r.status_code == 200, r.text
         out = r.json()
         assert len(out) == 3
@@ -168,7 +168,7 @@ async def test_launch_sweep_two_axes_cartesian(gate_on, isolated_data_dir):
             "fake_scenario": "perfect",
             "axes": {"seed": [1, 2], "model": ["m1", "m2"]},
         }
-        r = await c.post("/api/projects/default/runs", json=body)
+        r = await c.post("/api/workspaces/default/runs", json=body)
         assert r.status_code == 200, r.text
         assert len(r.json()) == 4
         for row in r.json():
@@ -179,18 +179,18 @@ async def test_launch_sweep_two_axes_cartesian(gate_on, isolated_data_dir):
 async def test_launch_with_agent_resolves_prompt(gate_on, isolated_data_dir):
     async with _async_client() as c:
         p = (await c.post(
-            "/api/projects/default/prompts",
+            "/api/workspaces/default/prompts",
             json={"name": "agent prompt", "body": "scramble then solve"},
         )).json()
         a = (await c.post(
-            "/api/projects/default/agents",
+            "/api/workspaces/default/agents",
             json={"name": "fake-solver", "provider": "fake", "prompt_id": p["id"]},
         )).json()
-        r = await c.post("/api/projects/default/runs", json={"agent_id": a["id"]})
+        r = await c.post("/api/workspaces/default/runs", json={"agent_id": a["id"]})
         assert r.status_code == 200, r.text
 
         await _wait_for_empty_active(c)
-        recent = (await c.get("/api/projects/default/runs/recent")).json()
+        recent = (await c.get("/api/workspaces/default/runs/recent")).json()
         assert recent
         sid = recent[0]["session_id"]
         rid = recent[0]["run_id"]
@@ -214,7 +214,7 @@ async def test_cancel_run(gate_on, isolated_data_dir):
         task = asyncio.create_task(_stalled())
         handle = RunHandle(
             run_id="rid-stalled",
-            project="default",
+            workspace="default",
             session_id="sid-x",
             kind="fake",
             task=task,
@@ -250,7 +250,7 @@ async def test_launch_accepts_cli_scenario_names(gate_on, isolated_data_dir):
         launched: list[tuple[str, str, str]] = []
         for scenario in ("perfect", "hint", "flail"):
             r = await c.post(
-                "/api/projects/default/runs",
+                "/api/workspaces/default/runs",
                 json={"provider": "fake", "fake_scenario": scenario},
             )
             assert r.status_code == 200, f"{scenario}: {r.text}"
@@ -260,7 +260,7 @@ async def test_launch_accepts_cli_scenario_names(gate_on, isolated_data_dir):
         # Each scenario must have produced a queryable run on disk.
         for scenario, sid, rid in launched:
             s = await c.get(
-                f"/api/projects/default/sessions/{sid}/runs/{rid}/summary"
+                f"/api/workspaces/default/sessions/{sid}/runs/{rid}/summary"
             )
             assert s.status_code == 200, f"{scenario}: {s.status_code} {s.text}"
 
@@ -271,7 +271,7 @@ async def test_launch_rejects_unknown_scenario_at_boundary(gate_on, isolated_dat
     background task silently."""
     async with _async_client() as c:
         r = await c.post(
-            "/api/projects/default/runs",
+            "/api/workspaces/default/runs",
             json={"provider": "fake", "fake_scenario": "bogus"},
         )
         assert r.status_code == 400
@@ -285,7 +285,7 @@ async def test_launch_returned_run_id_matches_disk(gate_on, isolated_data_dir):
     disk and queryable via /summary after the run completes."""
     async with _async_client() as c:
         r = await c.post(
-            "/api/projects/default/runs",
+            "/api/workspaces/default/runs",
             json={"provider": "fake", "fake_scenario": "perfect", "fake_seed": 7},
         )
         assert r.status_code == 200, r.text
@@ -297,7 +297,7 @@ async def test_launch_returned_run_id_matches_disk(gate_on, isolated_data_dir):
         await _wait_for_empty_active(c)
 
         s = await c.get(
-            f"/api/projects/default/sessions/{session_id}/runs/{run_id}/summary"
+            f"/api/workspaces/default/sessions/{session_id}/runs/{run_id}/summary"
         )
         assert s.status_code == 200, s.text
         assert s.json().get("run_id") == run_id
@@ -305,11 +305,11 @@ async def test_launch_returned_run_id_matches_disk(gate_on, isolated_data_dir):
 
 def test_recent_runs_flat_time_sorted(gate_on, isolated_data_dir):
     """Sanity: /recent flattens sessions and time-sorts."""
-    project = "default"
+    workspace = "default"
     for i, ns in enumerate([1_000, 3_000, 2_000]):
         sid = f"sess-{i}"
         rid = f"run-{i}"
-        p = observe.run_path(project, sid, rid)
+        p = observe.run_path(workspace, sid, rid)
         p.parent.mkdir(parents=True, exist_ok=True)
         (p.parent.parent / "session.meta.json").write_text(
             json.dumps({"started_ns": ns, "meta": {}}), encoding="utf-8"
@@ -319,7 +319,7 @@ def test_recent_runs_flat_time_sorted(gate_on, isolated_data_dir):
             + json.dumps({"ts_ns": ns + 1, "kind": "run_end", "status": "abandoned"}) + "\n"
         )
     c = TestClient(app)
-    rows = c.get("/api/projects/default/runs/recent?limit=2").json()
+    rows = c.get("/api/workspaces/default/runs/recent?limit=2").json()
     assert len(rows) == 2
     # Newest first.
     assert rows[0]["started_ns"] >= rows[1]["started_ns"]
@@ -333,7 +333,7 @@ async def test_launch_rejects_oversize_sweep(gate_on, isolated_data_dir):
             "fake_scenario": "perfect",
             "axes": {"seed": list(range(65))},
         }
-        r = await c.post("/api/projects/default/runs", json=body)
+        r = await c.post("/api/workspaces/default/runs", json=body)
         assert r.status_code == 400, r.text
         assert "sweep too large" in r.text.lower() or "cap" in r.text.lower()
         assert api_mod.registry.active() == []
@@ -343,7 +343,7 @@ async def test_launch_rejects_oversize_sweep(gate_on, isolated_data_dir):
 async def test_agent_default_config_applied(gate_on, isolated_data_dir):
     async with _async_client() as c:
         a = (await c.post(
-            "/api/projects/default/agents",
+            "/api/workspaces/default/agents",
             json={
                 "name": "fake-cfg",
                 "provider": "fake",
@@ -351,12 +351,12 @@ async def test_agent_default_config_applied(gate_on, isolated_data_dir):
             },
         )).json()
         r = await c.post(
-            "/api/projects/default/runs",
+            "/api/workspaces/default/runs",
             json={"agent_id": a["id"], "fake_scenario": "flail"},
         )
         assert r.status_code == 200, r.text
         await _wait_for_empty_active(c)
-        recent = (await c.get("/api/projects/default/runs/recent")).json()
+        recent = (await c.get("/api/workspaces/default/runs/recent")).json()
         sid, rid = recent[0]["session_id"], recent[0]["run_id"]
         events = observe.read_events("default", sid, rid)
         # max_turns enforced => at most 3 model_turn_start events.
@@ -368,11 +368,11 @@ async def test_agent_default_config_applied(gate_on, isolated_data_dir):
 async def test_launch_spec_override_beats_default_config(gate_on, isolated_data_dir):
     async with _async_client() as c:
         a = (await c.post(
-            "/api/projects/default/agents",
+            "/api/workspaces/default/agents",
             json={"name": "fake-x", "provider": "fake", "default_config": {"max_turns": 3}},
         )).json()
         r = await c.post(
-            "/api/projects/default/runs",
+            "/api/workspaces/default/runs",
             json={
                 "agent_id": a["id"],
                 "fake_scenario": "flail",
@@ -381,7 +381,7 @@ async def test_launch_spec_override_beats_default_config(gate_on, isolated_data_
         )
         assert r.status_code == 200
         await _wait_for_empty_active(c)
-        recent = (await c.get("/api/projects/default/runs/recent")).json()
+        recent = (await c.get("/api/workspaces/default/runs/recent")).json()
         sid, rid = recent[0]["session_id"], recent[0]["run_id"]
         events = observe.read_events("default", sid, rid)
         n_turns = sum(1 for e in events if e["kind"] == "model_turn_start")
@@ -402,7 +402,7 @@ async def test_launch_spec_override_beats_default_config(gate_on, isolated_data_
 async def test_launch_combo_overrides_beat_spec_override(gate_on, isolated_data_dir):
     async with _async_client() as c:
         r = await c.post(
-            "/api/projects/default/runs",
+            "/api/workspaces/default/runs",
             json={
                 "provider": "fake",
                 "fake_scenario": "flail",
@@ -427,10 +427,10 @@ async def test_launch_combo_overrides_beat_spec_override(gate_on, isolated_data_
 def test_unknown_tool_set_rejects_400(gate_on, isolated_data_dir):
     c = TestClient(app)
     a = c.post(
-        "/api/projects/default/agents",
+        "/api/workspaces/default/agents",
         json={"name": "weird", "provider": "fake", "tool_set": "definitely-not-cube"},
     ).json()
-    r = c.post("/api/projects/default/runs", json={"agent_id": a["id"]})
+    r = c.post("/api/workspaces/default/runs", json={"agent_id": a["id"]})
     assert r.status_code == 400
     assert "tool_set" in r.text.lower()
 
@@ -454,12 +454,12 @@ async def test_launch_openai_provider_dispatches_to_runner(
 
     async with _async_client() as c:
         r = await c.post(
-            "/api/projects/default/runs",
+            "/api/workspaces/default/runs",
             json={"provider": "openai", "model": "gpt-4o-mini"},
         )
         assert r.status_code == 200, r.text
         await _wait_for_empty_active(c)
-        recent = (await c.get("/api/projects/default/runs/recent")).json()
+        recent = (await c.get("/api/workspaces/default/runs/recent")).json()
         sid, rid = recent[0]["session_id"], recent[0]["run_id"]
         events = observe.read_events("default", sid, rid)
         rs = next(e for e in events if e["kind"] == "run_start")
@@ -469,7 +469,7 @@ async def test_launch_openai_provider_dispatches_to_runner(
 def test_launch_rejects_anthropic(gate_on, isolated_data_dir):
     c = TestClient(app)
     r = c.post(
-        "/api/projects/default/runs",
+        "/api/workspaces/default/runs",
         json={"provider": "anthropic", "model": "claude-opus-4-7"},
     )
     assert r.status_code == 400
@@ -479,11 +479,11 @@ def test_launch_rejects_anthropic(gate_on, isolated_data_dir):
 def test_unknown_prompt_version_id_rejects_400(gate_on, isolated_data_dir):
     c = TestClient(app)
     p = c.post(
-        "/api/projects/default/prompts",
+        "/api/workspaces/default/prompts",
         json={"name": "p", "body": "hi"},
     ).json()
     r = c.post(
-        "/api/projects/default/runs",
+        "/api/workspaces/default/runs",
         json={
             "provider": "fake",
             "prompt_id": p["id"],
@@ -503,7 +503,7 @@ async def test_cancel_endpoint_terminates_descendants(gate_on, isolated_data_dir
 
     parent_task = asyncio.create_task(_stalled())
     parent = RunHandle(
-        run_id="parent-1", project="default", session_id="s-p",
+        run_id="parent-1", workspace="default", session_id="s-p",
         kind="fake", task=parent_task, started_ns=time.time_ns(),
     )
     await api_mod.registry.register(parent)
@@ -511,7 +511,7 @@ async def test_cancel_endpoint_terminates_descendants(gate_on, isolated_data_dir
     for i in range(3):
         t = asyncio.create_task(_stalled())
         h = RunHandle(
-            run_id=f"child-{i}", project="default", session_id=f"s-c{i}",
+            run_id=f"child-{i}", workspace="default", session_id=f"s-c{i}",
             kind="fake", task=t, parent_run_id="parent-1",
             started_ns=time.time_ns(),
         )
@@ -542,7 +542,7 @@ async def test_cancel_terminal_parent_with_active_children_still_cancels_childre
     for i in range(2):
         t = asyncio.create_task(_stalled())
         h = RunHandle(
-            run_id=f"orphan-{i}", project="default", session_id=f"so-{i}",
+            run_id=f"orphan-{i}", workspace="default", session_id=f"so-{i}",
             kind="fake", task=t, parent_run_id="terminal-parent",
             started_ns=time.time_ns(),
         )
@@ -555,3 +555,94 @@ async def test_cancel_terminal_parent_with_active_children_still_cancels_childre
         assert r.json()["cancelled"] == 2
     for h in children:
         assert h.task.cancelled() or h.task.done()
+
+
+# ---- Workspace + env fingerprint + notes integration -----------------------
+
+
+@pytest.mark.anyio
+async def test_workspace_create_and_run_env_meta(gate_on, isolated_data_dir):
+    """POST workspace, prompt, agent, run; assert run_start.meta.env populated
+    and meta.workspace_id matches."""
+    async with _async_client() as c:
+        rw = await c.post("/api/workspaces", json={"id": "ws1", "name": "WS1"})
+        assert rw.status_code == 200, rw.text
+        assert rw.json()["id"] == "ws1"
+
+        await c.post("/api/workspaces/ws1/prompts", json={"name": "p", "body": "solve"})
+        await c.post(
+            "/api/workspaces/ws1/agents",
+            json={"name": "a", "provider": "fake"},
+        )
+        r = await c.post(
+            "/api/workspaces/ws1/runs",
+            json={"provider": "fake", "fake_scenario": "perfect", "fake_seed": 1},
+        )
+        assert r.status_code == 200, r.text
+        out = r.json()[0]
+        assert out["workspace"] == "ws1"
+
+        await _wait_for_empty_active(c)
+        events = observe.read_events("ws1", out["session_id"], out["run_id"])
+        rs = next(e for e in events if e["kind"] == "run_start")
+        meta = rs["meta"]
+        assert "env" in meta
+        assert "harness_git_sha" in meta["env"]
+        assert "models_yaml_sha" in meta["env"]
+        assert meta.get("workspace_id") == "ws1"
+
+
+def test_run_notes_round_trip(gate_on, isolated_data_dir):
+    """PUT then GET notes for an existing run; sidecar appears on disk."""
+    workspace = "default"
+    sid = "1700000000-sess01"
+    rid = "1700000000-run001"
+    p = observe.run_path(workspace, sid, rid)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(
+        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": rid, "meta": {}}) + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "abandoned"}) + "\n"
+    )
+
+    c = TestClient(app)
+    g = c.get(f"/api/runs/{rid}/notes")
+    assert g.status_code == 200
+    assert g.json()["label"] == ""
+
+    body = {"label": "interesting", "tags": ["regression"], "comments": []}
+    r = c.put(f"/api/runs/{rid}/notes", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["label"] == "interesting"
+    assert r.json()["tags"] == ["regression"]
+
+    sidecar = p.with_suffix(".notes.json")
+    assert sidecar.exists()
+
+    g2 = c.get(f"/api/runs/{rid}/notes").json()
+    assert g2["label"] == "interesting"
+    assert g2["tags"] == ["regression"]
+
+
+def test_run_notes_404_for_missing_run(gate_on, isolated_data_dir):
+    c = TestClient(app)
+    r = c.put("/api/runs/no-such-run/notes", json={"label": "x", "tags": []})
+    assert r.status_code == 404
+
+
+def test_workspace_bad_id_400(gate_on, isolated_data_dir):
+    c = TestClient(app)
+    r = c.post("/api/workspaces", json={"id": "../escape", "name": "x"})
+    assert r.status_code == 400
+    r2 = c.get("/api/workspaces/.hidden")
+    assert r2.status_code == 400
+    r3 = c.get("/api/workspaces/ok/agents")
+    # ok is a valid slug, list returns empty (workspace dir auto-created)
+    assert r3.status_code == 200
+
+
+def test_run_notes_bad_run_id_400(gate_on, isolated_data_dir):
+    c = TestClient(app)
+    r = c.get("/api/runs/..bad/notes")
+    assert r.status_code == 400
+    r2 = c.put("/api/runs/..bad/notes", json={"label": "x"})
+    assert r2.status_code == 400

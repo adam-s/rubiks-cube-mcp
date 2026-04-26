@@ -11,7 +11,7 @@ Runs come from one of two execution backends:
 
 The launcher resolves Agent + Prompt artifacts (when referenced by id),
 expands `axes` into a cartesian sweep, and emits `run_started` /
-`run_cancelled` lifecycle messages on the project channel of the Hub.
+`run_cancelled` lifecycle messages on the workspace channel of the Hub.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def assert_launch_allowed() -> None:
 
 @dataclass
 class LaunchSpec:
-    project: str
+    workspace: str
     agent_id: str | None = None
     provider: str | None = None
     model: str | None = None
@@ -74,7 +74,7 @@ class LaunchSpec:
 @dataclass
 class RunHandle:
     run_id: str
-    project: str
+    workspace: str
     session_id: str
     kind: str  # 'openai' | 'claude_code' | 'fake'
     task: asyncio.Task[Any]
@@ -120,7 +120,7 @@ class RunRegistry:
             out.append(
                 {
                     "run_id": h.run_id,
-                    "project": h.project,
+                    "workspace": h.workspace,
                     "session_id": h.session_id,
                     "kind": h.kind,
                     "started_ns": h.started_ns,
@@ -175,7 +175,7 @@ def _resolve_prompt(spec: LaunchSpec) -> tuple[str, str | None, str | None]:
     the caller asked for.
     """
     if spec.prompt_id:
-        prompt = observe.get_prompt(spec.project, spec.prompt_id)
+        prompt = observe.get_prompt(spec.workspace, spec.prompt_id)
         if spec.prompt_version_id is None:
             version = prompt.head
         else:
@@ -194,7 +194,7 @@ def _resolve_agent(spec: LaunchSpec) -> dict[str, Any]:
     """Fold an Agent's defaults under the spec. Spec values override."""
     if not spec.agent_id:
         return {}
-    agent = observe.get_agent(spec.project, spec.agent_id)
+    agent = observe.get_agent(spec.workspace, spec.agent_id)
     out: dict[str, Any] = {
         "provider": agent.provider,
         "model": agent.model,
@@ -242,7 +242,7 @@ def _fake_provider_for(scenario: str, seed: int):
 async def _run_in_process_fake(
     *,
     spec: LaunchSpec,
-    project: str,
+    workspace: str,
     session_id: str,
     run_id: str,
     prompt_text: str,
@@ -264,7 +264,7 @@ async def _run_in_process_fake(
         provider=provider,
         prompt=prompt_text or "solve",
         max_turns=int(max_turns if max_turns is not None else (spec.max_turns or 6)),
-        project=project,
+        workspace=workspace,
         session_id=session_id,
         run_id=run_id,
         prompt_id=prompt_id,
@@ -287,9 +287,23 @@ async def launch(
 ) -> list[dict[str, Any]]:
     """Resolve agent/prompt, expand sweep, kick off one tracked task per combo.
 
-    Returns a list of `{run_id, project, session_id, sweep_id?}` dicts (one per
+    Returns a list of `{run_id, workspace, session_id, sweep_id?}` dicts (one per
     cartesian combo, or one if no axes).
     """
+    # Resolve workspace defaults first so agent / ad-hoc resolution can fall
+    # through to them when caller didn't supply provider/model/tool_set.
+    try:
+        from observe.workspaces import WorkspaceStore
+        _ws_store = WorkspaceStore()
+        if _ws_store.exists(spec.workspace):
+            ws = _ws_store.get(spec.workspace)
+            if spec.provider is None and ws.default_provider:
+                spec.provider = ws.default_provider
+            if spec.model is None and ws.default_model:
+                spec.model = ws.default_model
+    except Exception:  # noqa: BLE001
+        pass
+
     agent_resolved = _resolve_agent(spec)
     agent_default_config: dict[str, Any] = {}
     if agent_resolved:
@@ -321,9 +335,9 @@ async def launch(
     out: list[dict[str, Any]] = []
     for combo in combos:
         # Mint a fresh session per launch so sweep entries are siblings
-        # under one project (the existing CLI session model is per-launch).
+        # under one workspace (the existing CLI session model is per-launch).
         session_id = observe.start_session(
-            project=spec.project,
+            workspace=spec.workspace,
             meta={"provider": provider_name, "sweep_id": sweep_id, **combo},
         )
         run_id = _new_id()
@@ -355,7 +369,7 @@ async def launch(
                 _on_proc,
             ) -> None:
                 cfg = RunConfig(
-                    project=_spec.project,
+                    workspace=_spec.workspace,
                     session_id=session_id,
                     run_id=run_id,
                     prompt=prompt_text or "solve the cube",
@@ -392,7 +406,7 @@ async def launch(
             ) -> None:
                 await _run_in_process_fake(
                     spec=_spec,
-                    project=_spec.project,
+                    workspace=_spec.workspace,
                     session_id=session_id,
                     run_id=run_id,
                     prompt_text=prompt_text or "",
@@ -432,7 +446,7 @@ async def launch(
                     provider=provider,
                     prompt=prompt_text or "solve the cube",
                     max_turns=_max_turns,
-                    project=_spec.project,
+                    workspace=_spec.workspace,
                     session_id=session_id,
                     run_id=run_id,
                     prompt_id=prompt_id,
@@ -462,7 +476,7 @@ async def launch(
             driver=_drive,
             run_id=run_id,
             session_id=session_id,
-            project=spec.project,
+            workspace=spec.workspace,
             kind=kind,
         ) -> None:
             try:
@@ -486,12 +500,12 @@ async def launch(
                 if publish is not None:
                     try:
                         await publish(
-                            project,
+                            workspace,
                             {
                                 "type": "run_ended",
                                 "run_id": run_id,
                                 "session_id": session_id,
-                                "project": project,
+                                "workspace": workspace,
                             },
                         )
                     except Exception:  # noqa: BLE001
@@ -500,7 +514,7 @@ async def launch(
         task = asyncio.create_task(_wrapped(), name=f"control:{run_id}")
         handle = RunHandle(
             run_id=run_id,
-            project=spec.project,
+            workspace=spec.workspace,
             session_id=session_id,
             kind=kind,
             task=task,
@@ -513,12 +527,12 @@ async def launch(
         await registry.register(handle)
         if publish is not None:
             await publish(
-                spec.project,
+                spec.workspace,
                 {
                     "type": "run_started",
                     "run_id": run_id,
                     "session_id": session_id,
-                    "project": spec.project,
+                    "workspace": spec.workspace,
                     "sweep_id": sweep_id,
                     "kind": kind,
                     "meta": handle.meta,
@@ -527,7 +541,7 @@ async def launch(
         out.append(
             {
                 "run_id": run_id,
-                "project": spec.project,
+                "workspace": spec.workspace,
                 "session_id": session_id,
                 "sweep_id": sweep_id,
             }

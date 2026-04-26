@@ -1,7 +1,9 @@
-"""FastAPI JSON API over the project/session/run JSONL files."""
+"""FastAPI JSON API over the workspace/session/run JSONL files."""
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from pathlib import Path
 from typing import Any
 
 import observe
@@ -10,64 +12,144 @@ from fastapi import APIRouter, Body, Depends, HTTPException, WebSocket, WebSocke
 
 from dashboard.control import FAKE_SCENARIOS, LaunchSpec, RunRegistry, assert_launch_allowed, launch
 from dashboard.realtime import Hub
+from observe.notes import RunNotes, Comment, notes_path, read_notes, write_notes
+from observe.paths import _safe_slug, workspaces_root
+from observe.workspaces import Workspace, WorkspaceStore
 
 router = APIRouter()
 
-# Module-global Hub: one per FastAPI app. Tests that swap data dirs still work
-# because subscriptions are keyed on (project, session_id) and the per-test
-# isolated data dir means no overlap between tests.
 hub = Hub()
 registry = RunRegistry()
+_workspace_store = WorkspaceStore()
+
+
+def _validate_slug(value: str, field: str) -> str:
+    try:
+        return _safe_slug(value)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"invalid {field}: {e}") from e
+
+
+def _ensure_default_workspace() -> None:
+    try:
+        _workspace_store.ensure("default", name="default")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @router.get("/healthz")
 def healthz() -> dict[str, bool]:
+    _ensure_default_workspace()
     return {"ok": True}
 
 
 @router.get("/api/models")
 def api_list_models() -> list[dict[str, Any]]:
-    from dataclasses import asdict
-
     return [asdict(m) for m in observe.all_models()]
 
 
-@router.get("/api/projects")
-def list_projects() -> list[str]:
-    return observe.list_projects()
+# ---- Workspaces -------------------------------------------------------------
 
 
-@router.get("/api/projects/{project}/sessions")
-def list_sessions(project: str) -> list[dict[str, Any]]:
-    return observe.list_sessions(project)
+@router.get("/api/workspaces")
+def list_workspaces() -> list[dict[str, Any]]:
+    _ensure_default_workspace()
+    return [asdict(w) for w in _workspace_store.list()]
 
 
-@router.get("/api/projects/{project}/sessions/{session_id}/runs")
-def list_runs(project: str, session_id: str) -> list[dict[str, Any]]:
-    return observe.list_runs(project, session_id)
+@router.post("/api/workspaces", dependencies=[Depends(assert_launch_allowed)])
+def create_workspace(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    wid = body.get("id")
+    if not wid:
+        raise HTTPException(status_code=400, detail="id required")
+    _validate_slug(wid, "workspace id")
+    ws = Workspace(
+        id=wid,
+        name=body.get("name") or wid,
+        description=body.get("description", ""),
+        default_provider=body.get("default_provider"),
+        default_model=body.get("default_model"),
+        default_tool_set=body.get("default_tool_set"),
+        tags=list(body.get("tags") or []),
+    )
+    return asdict(_workspace_store.put(ws))
 
 
-@router.get("/api/projects/{project}/sessions/{session_id}/runs/{run_id}")
-def get_run(project: str, session_id: str, run_id: str) -> dict[str, Any]:
+@router.get("/api/workspaces/{workspace}")
+def get_workspace(workspace: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
     try:
-        events = observe.read_events(project, session_id, run_id)
+        return asdict(_workspace_store.get(workspace))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.put("/api/workspaces/{workspace}", dependencies=[Depends(assert_launch_allowed)])
+def update_workspace(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    try:
+        existing = _workspace_store.get(workspace)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    merged = Workspace(
+        id=existing.id,
+        name=body.get("name", existing.name),
+        description=body.get("description", existing.description),
+        default_provider=body.get("default_provider", existing.default_provider),
+        default_model=body.get("default_model", existing.default_model),
+        default_tool_set=body.get("default_tool_set", existing.default_tool_set),
+        tags=list(body.get("tags", existing.tags)),
+        created_ns=existing.created_ns,
+    )
+    return asdict(_workspace_store.put(merged))
+
+
+# ---- Sessions / runs (read) -------------------------------------------------
+
+
+@router.get("/api/workspaces/{workspace}/sessions")
+def list_sessions(workspace: str) -> list[dict[str, Any]]:
+    _validate_slug(workspace, "workspace id")
+    return observe.list_sessions(workspace)
+
+
+@router.get("/api/workspaces/{workspace}/sessions/{session_id}/runs")
+def list_runs(workspace: str, session_id: str) -> list[dict[str, Any]]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    return observe.list_runs(workspace, session_id)
+
+
+@router.get("/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}")
+def get_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
+    try:
+        events = observe.read_events(workspace, session_id, run_id)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     return {"events": events}
 
 
-@router.get("/api/projects/{project}/sessions/{session_id}/runs/{run_id}/summary")
-def get_run_summary(project: str, session_id: str, run_id: str) -> dict[str, Any]:
+@router.get("/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/summary")
+def get_run_summary(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
     try:
-        return observe.summarize_run(project, session_id, run_id)
+        return observe.summarize_run(workspace, session_id, run_id)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
-@router.get("/api/projects/{project}/sessions/{session_id}/runs/{run_id}/state")
-def get_run_state(project: str, session_id: str, run_id: str) -> dict[str, str]:
+@router.get("/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/state")
+def get_run_state(workspace: str, session_id: str, run_id: str) -> dict[str, str]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
     try:
-        events = observe.read_events(project, session_id, run_id)
+        events = observe.read_events(workspace, session_id, run_id)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     facelet = SOLVED.facelet
@@ -80,19 +162,20 @@ def get_run_state(project: str, session_id: str, run_id: str) -> dict[str, str]:
 # ---- Prompts ----------------------------------------------------------------
 
 
-@router.get("/api/projects/{project}/prompts")
-def api_list_prompts(project: str) -> list[dict[str, Any]]:
-    return observe.list_prompts(project)
+@router.get("/api/workspaces/{workspace}/prompts")
+def api_list_prompts(workspace: str) -> list[dict[str, Any]]:
+    _validate_slug(workspace, "workspace id")
+    return observe.list_prompts(workspace)
 
 
-@router.get("/api/projects/{project}/prompts/{prompt_id}")
-def api_get_prompt(project: str, prompt_id: str) -> dict[str, Any]:
+@router.get("/api/workspaces/{workspace}/prompts/{prompt_id}")
+def api_get_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(prompt_id, "prompt id")
     try:
-        prompt = observe.get_prompt(project, prompt_id)
+        prompt = observe.get_prompt(workspace, prompt_id)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
-    from dataclasses import asdict
-
     return {
         "id": prompt.id,
         "name": prompt.name,
@@ -102,22 +185,21 @@ def api_get_prompt(project: str, prompt_id: str) -> dict[str, Any]:
 
 
 @router.post(
-    "/api/projects/{project}/prompts",
+    "/api/workspaces/{workspace}/prompts",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_save_prompt(project: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def api_save_prompt(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
     if not body.get("name") or not isinstance(body.get("body"), str):
         raise HTTPException(status_code=400, detail="name and body required")
     prompt = observe.save_prompt(
-        project,
+        workspace,
         id=body.get("id"),
         name=body["name"],
         body=body["body"],
         variables=body.get("variables"),
         tags=body.get("tags"),
     )
-    from dataclasses import asdict
-
     return {
         "id": prompt.id,
         "name": prompt.name,
@@ -130,33 +212,35 @@ def api_save_prompt(project: str, body: dict[str, Any] = Body(...)) -> dict[str,
 
 
 def _agent_dict(a) -> dict[str, Any]:
-    from dataclasses import asdict
-
     return asdict(a)
 
 
-@router.get("/api/projects/{project}/agents")
-def api_list_agents(project: str) -> list[dict[str, Any]]:
-    return [_agent_dict(a) for a in observe.list_agents(project)]
+@router.get("/api/workspaces/{workspace}/agents")
+def api_list_agents(workspace: str) -> list[dict[str, Any]]:
+    _validate_slug(workspace, "workspace id")
+    return [_agent_dict(a) for a in observe.list_agents(workspace)]
 
 
-@router.get("/api/projects/{project}/agents/{agent_id}")
-def api_get_agent(project: str, agent_id: str) -> dict[str, Any]:
+@router.get("/api/workspaces/{workspace}/agents/{agent_id}")
+def api_get_agent(workspace: str, agent_id: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(agent_id, "agent id")
     try:
-        return _agent_dict(observe.get_agent(project, agent_id))
+        return _agent_dict(observe.get_agent(workspace, agent_id))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.post(
-    "/api/projects/{project}/agents",
+    "/api/workspaces/{workspace}/agents",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_save_agent(project: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def api_save_agent(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
     if not body.get("name") or not body.get("provider"):
         raise HTTPException(status_code=400, detail="name and provider required")
     agent = observe.save_agent(
-        project,
+        workspace,
         name=body["name"],
         provider=body["provider"],
         model=body.get("model"),
@@ -169,15 +253,17 @@ def api_save_agent(project: str, body: dict[str, Any] = Body(...)) -> dict[str, 
 
 
 @router.put(
-    "/api/projects/{project}/agents/{agent_id}",
+    "/api/workspaces/{workspace}/agents/{agent_id}",
     dependencies=[Depends(assert_launch_allowed)],
 )
 def api_update_agent(
-    project: str, agent_id: str, body: dict[str, Any] = Body(...)
+    workspace: str, agent_id: str, body: dict[str, Any] = Body(...)
 ) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(agent_id, "agent id")
     try:
         agent = observe.update_agent(
-            project,
+            workspace,
             agent_id,
             name=body.get("name"),
             model=body.get("model"),
@@ -195,13 +281,14 @@ def api_update_agent(
 
 
 @router.post(
-    "/api/projects/{project}/runs",
+    "/api/workspaces/{workspace}/runs",
     dependencies=[Depends(assert_launch_allowed)],
 )
 async def api_launch_runs(
-    project: str, body: dict[str, Any] = Body(...)
+    workspace: str, body: dict[str, Any] = Body(...)
 ) -> list[dict[str, Any]]:
-    body = {**body, "project": project}
+    _validate_slug(workspace, "workspace id")
+    body = {**body, "workspace": workspace}
     spec = LaunchSpec.from_dict(body)
     provider_name = (spec.provider or "fake").lower()
     if provider_name == "fake" and spec.fake_scenario is not None:
@@ -212,8 +299,8 @@ async def api_launch_runs(
                 f"valid: {sorted(FAKE_SCENARIOS)}",
             )
 
-    async def _publish(proj: str, msg: dict[str, Any]) -> None:
-        await hub.publish_project(proj, msg)
+    async def _publish(ws: str, msg: dict[str, Any]) -> None:
+        await hub.publish_workspace(ws, msg)
 
     try:
         return await launch(spec, registry=registry, publish=_publish)
@@ -226,27 +313,21 @@ async def api_launch_runs(
     dependencies=[Depends(assert_launch_allowed)],
 )
 async def api_cancel_run(run_id: str) -> dict[str, Any]:
-    """Cancel a run plus any active descendants (sweep children).
-
-    Returns 200 with `{cancelled: int}` reflecting how many runs were
-    affected (parent + descendants). 404 only when neither the named run
-    nor any active descendants exist.
-    """
     handle = registry.get(run_id)
     parent_cancelled = False
-    parent_project: str | None = None
+    parent_workspace: str | None = None
     parent_session_id: str | None = None
     if handle is not None:
-        parent_project = handle.project
+        parent_workspace = handle.workspace
         parent_session_id = handle.session_id
         parent_cancelled = await registry.cancel(run_id)
         if parent_cancelled:
-            await hub.publish_project(
-                parent_project,
+            await hub.publish_workspace(
+                parent_workspace,
                 {
                     "type": "run_cancelled",
                     "run_id": run_id,
-                    "project": parent_project,
+                    "workspace": parent_workspace,
                     "session_id": parent_session_id,
                 },
             )
@@ -255,14 +336,14 @@ async def api_cancel_run(run_id: str) -> dict[str, Any]:
         if (h := registry._by_id.get(rid)) is not None and h.parent_run_id == run_id
     ]
     descendant_meta = [
-        (h.run_id, h.project, h.session_id) for h in descendant_handles if h is not None
+        (h.run_id, h.workspace, h.session_id) for h in descendant_handles if h is not None
     ]
     descendant_ids = await registry.cancel_descendants(run_id)
-    for rid, proj, sid in descendant_meta:
+    for rid, ws, sid in descendant_meta:
         if rid in descendant_ids:
-            await hub.publish_project(
-                proj,
-                {"type": "run_cancelled", "run_id": rid, "project": proj, "session_id": sid},
+            await hub.publish_workspace(
+                ws,
+                {"type": "run_cancelled", "run_id": rid, "workspace": ws, "session_id": sid},
             )
     total = (1 if parent_cancelled else 0) + len(descendant_ids)
     if total == 0:
@@ -275,39 +356,104 @@ def api_active_runs() -> list[dict[str, Any]]:
     return registry.active()
 
 
-@router.get("/api/projects/{project}/runs/recent")
-def api_recent_runs(project: str, limit: int = 50) -> list[dict[str, Any]]:
+@router.get("/api/workspaces/{workspace}/runs/recent")
+def api_recent_runs(workspace: str, limit: int = 50) -> list[dict[str, Any]]:
+    _validate_slug(workspace, "workspace id")
     out: list[dict[str, Any]] = []
-    for s in observe.list_sessions(project):
+    for s in observe.list_sessions(workspace):
         sid = s["session_id"]
-        for r in observe.list_runs(project, sid):
-            out.append({**r, "session_id": sid, "project": project})
+        for r in observe.list_runs(workspace, sid):
+            out.append({**r, "session_id": sid, "workspace": workspace})
     out.sort(key=lambda r: r.get("started_ns") or 0, reverse=True)
     return out[: max(0, int(limit))]
 
 
-@router.websocket("/ws/projects/{project}")
-async def project_ws(websocket: WebSocket, project: str) -> None:
+# ---- Run notes (sidecar) ----------------------------------------------------
+
+
+def _find_run_jsonl(run_id: str) -> Path | None:
+    """Scan workspaces/*/sessions/*/runs/<run_id>.jsonl. Returns first match."""
+    try:
+        _safe_slug(run_id)
+    except ValueError:
+        return None
+    root = workspaces_root()
+    if not root.exists():
+        return None
+    for ws in root.iterdir():
+        if not ws.is_dir():
+            continue
+        sessions = ws / "sessions"
+        if not sessions.exists():
+            continue
+        for s in sessions.iterdir():
+            candidate = s / "runs" / f"{run_id}.jsonl"
+            if candidate.exists():
+                return candidate
+    return None
+
+
+@router.get("/api/runs/{run_id}/notes")
+def api_get_run_notes(run_id: str) -> dict[str, Any]:
+    try:
+        _safe_slug(run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    jsonl = _find_run_jsonl(run_id)
+    if jsonl is None:
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    notes = read_notes(notes_path(jsonl), run_id=run_id)
+    return asdict(notes)
+
+
+@router.put(
+    "/api/runs/{run_id}/notes",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+def api_put_run_notes(run_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        _safe_slug(run_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    jsonl = _find_run_jsonl(run_id)
+    if jsonl is None:
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    comments = [Comment(**c) for c in body.get("comments", [])]
+    notes = RunNotes(
+        run_id=run_id,
+        label=body.get("label", ""),
+        tags=list(body.get("tags") or []),
+        score=body.get("score"),
+        comments=comments,
+    )
+    written = write_notes(notes_path(jsonl), notes)
+    return asdict(written)
+
+
+# ---- WebSockets -------------------------------------------------------------
+
+
+@router.websocket("/ws/workspaces/{workspace}")
+async def workspace_ws(websocket: WebSocket, workspace: str) -> None:
     await websocket.accept()
     try:
-        await hub.subscribe_project(project, websocket)
+        await hub.subscribe_workspace(workspace, websocket)
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
         pass
     finally:
-        await hub.unsubscribe_project(project, websocket)
+        await hub.unsubscribe_workspace(workspace, websocket)
 
 
-@router.websocket("/ws/projects/{project}/sessions/{session_id}")
-async def session_ws(websocket: WebSocket, project: str, session_id: str) -> None:
+@router.websocket("/ws/workspaces/{workspace}/sessions/{session_id}")
+async def session_ws(websocket: WebSocket, workspace: str, session_id: str) -> None:
     await websocket.accept()
     try:
-        await hub.subscribe(project, session_id, websocket)
+        await hub.subscribe(workspace, session_id, websocket)
         while True:
-            # Client may send pings/keepalives; we ignore the payload.
             await websocket.receive_text()
     except WebSocketDisconnect:
         pass
     finally:
-        await hub.unsubscribe(project, session_id, websocket)
+        await hub.unsubscribe(workspace, session_id, websocket)

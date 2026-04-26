@@ -5,11 +5,11 @@ from fastapi.testclient import TestClient
 
 
 def test_run_summary_endpoint(isolated_data_dir):
-    project = "demo"
-    sid = observe.start_session(project=project, meta={})
+    workspace = "demo"
+    sid = observe.start_session(workspace=workspace, meta={})
     run = observe.start_run(
         session_id=sid,
-        project=project,
+        workspace=workspace,
         meta={"model": "gpt-4o-mini", "provider": "openai"},
     )
     rid = run.run_id
@@ -27,7 +27,7 @@ def test_run_summary_endpoint(isolated_data_dir):
     run.end(status="solved", final_facelet="Z" * 54, is_solved=True)
 
     c = TestClient(app)
-    r = c.get(f"/api/projects/{project}/sessions/{sid}/runs/{rid}/summary")
+    r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}/summary")
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "solved"
@@ -42,5 +42,5 @@ def test_run_summary_endpoint(isolated_data_dir):
 
 def test_run_summary_missing_returns_404(isolated_data_dir):
     c = TestClient(app)
-    r = c.get("/api/projects/x/sessions/y/runs/z/summary")
+    r = c.get("/api/workspaces/x/sessions/y/runs/z/summary")
     assert r.status_code == 404

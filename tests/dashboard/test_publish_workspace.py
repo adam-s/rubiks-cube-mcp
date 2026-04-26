@@ -1,4 +1,4 @@
-"""Finding #8: publish_project removes only the failing client (by identity)."""
+"""publish_workspace removes only the failing client (by identity)."""
 
 from __future__ import annotations
 
@@ -28,16 +28,14 @@ async def test_publish_only_drops_failing_ws():
     hub = Hub()
     good = _FakeWS()
     bad = _FakeWS(fail=True)
-    await hub.subscribe_project("p", good)  # type: ignore[arg-type]
-    await hub.subscribe_project("p", bad)  # type: ignore[arg-type]
+    await hub.subscribe_workspace("w", good)  # type: ignore[arg-type]
+    await hub.subscribe_workspace("w", bad)  # type: ignore[arg-type]
 
-    await hub.publish_project("p", {"type": "x"})
+    await hub.publish_workspace("w", {"type": "x"})
 
-    # bad was removed; good remains.
-    subs = hub._project_subs["p"]
+    subs = hub._workspace_subs["w"]
     assert good in subs
     assert bad not in subs
 
-    # Subsequent publish only reaches good.
-    await hub.publish_project("p", {"type": "y"})
+    await hub.publish_workspace("w", {"type": "y"})
     assert {"type": "y"} in good.received

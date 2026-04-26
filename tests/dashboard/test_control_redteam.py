@@ -66,7 +66,7 @@ async def test_sweep_cancel_combo0_does_not_terminate_combo1(
 
     registry = RunRegistry()
     spec = LaunchSpec(
-        project="default",
+        workspace="default",
         provider="claude_code",
         model="m0",
         prompt_text="solve",
@@ -103,7 +103,7 @@ async def test_sweep_combo_threaded_to_claude_code_model(monkeypatch, isolated_d
 
     registry = RunRegistry()
     spec = LaunchSpec(
-        project="default",
+        workspace="default",
         provider="claude_code",
         model="default-m",
         prompt_text="solve",
@@ -127,7 +127,7 @@ async def test_cancel_descendants_no_race(isolated_data_dir):
     parent_task = asyncio.create_task(asyncio.sleep(60))
     parent = RunHandle(
         run_id=parent_id,
-        project="default",
+        workspace="default",
         session_id="sess",
         kind="fake",
         task=parent_task,
@@ -149,7 +149,7 @@ async def test_cancel_descendants_no_race(isolated_data_dir):
         child_ids.append(rid)
         h = RunHandle(
             run_id=rid,
-            project="default",
+            workspace="default",
             session_id="sess",
             kind="fake",
             task=ct,
@@ -192,7 +192,7 @@ async def test_claude_code_slow_start_cancel_terminates(monkeypatch, isolated_da
 
     registry = RunRegistry()
     spec = LaunchSpec(
-        project="default",
+        workspace="default",
         provider="claude_code",
         model="m",
         prompt_text="solve",

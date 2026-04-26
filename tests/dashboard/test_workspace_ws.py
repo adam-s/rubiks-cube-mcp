@@ -1,4 +1,4 @@
-"""Project-level WebSocket: receives lifecycle messages."""
+"""Workspace-level WebSocket: receives lifecycle messages."""
 
 from __future__ import annotations
 
@@ -15,17 +15,13 @@ def fresh_registry():
     api_mod.registry._by_id.clear()
 
 
-def test_project_ws_publish_round_trip(isolated_data_dir):
-    """Subscribe via WS, publish via the Hub on the same portal, receive."""
+def test_workspace_ws_publish_round_trip(isolated_data_dir):
     with TestClient(app) as c:
-        with c.websocket_connect("/ws/projects/default") as ws:
-            # The TestClient `portal` attribute exposes the anyio portal that
-            # owns the app's event loop; we use it to publish from the test
-            # thread into the same loop the WS handler runs on.
+        with c.websocket_connect("/ws/workspaces/default") as ws:
             async def _pub() -> None:
-                await api_mod.hub.publish_project(
+                await api_mod.hub.publish_workspace(
                     "default",
-                    {"type": "run_started", "run_id": "abc", "project": "default"},
+                    {"type": "run_started", "run_id": "abc", "workspace": "default"},
                 )
 
             c.portal.call(_pub)
@@ -35,10 +31,9 @@ def test_project_ws_publish_round_trip(isolated_data_dir):
 
 
 def test_run_cancelled_message_published_on_cancel(monkeypatch, isolated_data_dir):
-    """POST /api/runs/{rid}/cancel publishes `run_cancelled` to project subs."""
     monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
     with TestClient(app) as c:
-        with c.websocket_connect("/ws/projects/default") as ws:
+        with c.websocket_connect("/ws/workspaces/default") as ws:
             async def _setup() -> None:
                 import asyncio
                 import time as _t
@@ -51,7 +46,7 @@ def test_run_cancelled_message_published_on_cancel(monkeypatch, isolated_data_di
                 task = asyncio.create_task(_stalled())
                 handle = RunHandle(
                     run_id="rid-cancel",
-                    project="default",
+                    workspace="default",
                     session_id="sid-x",
                     kind="fake",
                     task=task,

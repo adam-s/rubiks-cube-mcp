@@ -12,18 +12,20 @@ def test_healthz():
     assert r.json() == {"ok": True}
 
 
-def test_projects_empty(isolated_data_dir):
+def test_workspaces_default_auto_created(isolated_data_dir):
     c = TestClient(app)
-    r = c.get("/api/projects")
+    r = c.get("/api/workspaces")
     assert r.status_code == 200
-    assert r.json() == []
+    # Listing auto-ensures the `default` workspace.
+    ids = [w["id"] for w in r.json()]
+    assert "default" in ids
 
 
 def test_run_detail(isolated_data_dir):
-    project = "default"
+    workspace = "default"
     sid = "1700000000-sess01"
     rid = "1700000000-abc123"
-    p = observe.run_path(project, sid, rid)
+    p = observe.run_path(workspace, sid, rid)
     p.parent.mkdir(parents=True, exist_ok=True)
     # Also write a session.meta.json so list_sessions returns something sensible.
     (p.parent.parent / "session.meta.json").write_text(
@@ -45,23 +47,24 @@ def test_run_detail(isolated_data_dir):
 
     c = TestClient(app)
 
-    r = c.get("/api/projects")
+    r = c.get("/api/workspaces")
     assert r.status_code == 200
-    assert project in r.json()
+    ids = [w["id"] for w in r.json()]
+    assert workspace in ids
 
-    r = c.get(f"/api/projects/{project}/sessions")
+    r = c.get(f"/api/workspaces/{workspace}/sessions")
     assert r.status_code == 200
     assert any(s["session_id"] == sid for s in r.json())
 
-    r = c.get(f"/api/projects/{project}/sessions/{sid}/runs")
+    r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs")
     assert r.status_code == 200
     body = r.json()
     assert len(body) == 1 and body[0]["run_id"] == rid
 
-    r = c.get(f"/api/projects/{project}/sessions/{sid}/runs/{rid}")
+    r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}")
     assert r.status_code == 200
     assert len(r.json()["events"]) == 3
 
-    r = c.get(f"/api/projects/{project}/sessions/{sid}/runs/{rid}/state")
+    r = c.get(f"/api/workspaces/{workspace}/sessions/{sid}/runs/{rid}/state")
     assert r.status_code == 200
     assert len(r.json()["facelet"]) == 54

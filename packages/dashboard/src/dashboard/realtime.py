@@ -1,6 +1,6 @@
 """WebSocket pub/sub layer over JSONL run files.
 
-A `Hub` owns one `SessionWatcher` task per (project, session_id) that has at
+A `Hub` owns one `SessionWatcher` task per (workspace, session_id) that has at
 least one subscribed WebSocket. The watcher polls the session's `runs/` dir
 every `POLL_INTERVAL` seconds, detects new `*.jsonl` files (= run started)
 and growth in existing files (= events appended), reads only the byte-delta
@@ -39,11 +39,11 @@ class SessionWatcher:
 
     def __init__(
         self,
-        project: str,
+        workspace: str,
         session_id: str,
         on_event: asyncio.Queue[dict[str, Any]],
     ) -> None:
-        self.project = project
+        self.workspace = workspace
         self.session_id = session_id
         self._queue = on_event
         # run_id -> byte offset already consumed
@@ -57,7 +57,7 @@ class SessionWatcher:
         only emits events appended AFTER this point. Called once before
         start() so the snapshot path (read from disk) and the live path
         (this watcher) don't double-emit."""
-        rdir = observe.runs_dir(self.project, self.session_id)
+        rdir = observe.runs_dir(self.workspace, self.session_id)
         if not rdir.exists():
             return
         for path in rdir.glob("*.jsonl"):
@@ -87,10 +87,10 @@ class SessionWatcher:
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
-            log.exception("SessionWatcher crashed for %s/%s", self.project, self.session_id)
+            log.exception("SessionWatcher crashed for %s/%s", self.workspace, self.session_id)
 
     async def _poll_once(self) -> None:
-        rdir = observe.runs_dir(self.project, self.session_id)
+        rdir = observe.runs_dir(self.workspace, self.session_id)
         if not rdir.exists():
             return
         for path in sorted(rdir.glob("*.jsonl")):
@@ -144,12 +144,12 @@ class SessionWatcher:
 class _Subscription:
     """One watcher + queue + fan-out task + heartbeat, shared by N WS clients."""
 
-    def __init__(self, project: str, session_id: str) -> None:
-        self.project = project
+    def __init__(self, workspace: str, session_id: str) -> None:
+        self.workspace = workspace
         self.session_id = session_id
         self.clients: set[WebSocket] = set()
         self._queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        self.watcher = SessionWatcher(project, session_id, self._queue)
+        self.watcher = SessionWatcher(workspace, session_id, self._queue)
         self._fanout_task: asyncio.Task[None] | None = None
         self._heartbeat_task: asyncio.Task[None] | None = None
 
@@ -201,30 +201,30 @@ class _Subscription:
 
 
 class Hub:
-    """In-memory pub/sub keyed on (project, session_id)."""
+    """In-memory pub/sub keyed on (workspace, session_id)."""
 
     def __init__(self) -> None:
         self._subs: dict[tuple[str, str], _Subscription] = {}
-        self._project_subs: dict[str, set[WebSocket]] = {}
+        self._workspace_subs: dict[str, set[WebSocket]] = {}
         self._lock = asyncio.Lock()
 
-    async def subscribe_project(self, project: str, ws: WebSocket) -> None:
+    async def subscribe_workspace(self, workspace: str, ws: WebSocket) -> None:
         """Project-level fan-out for lifecycle messages (`run_started`,
         `run_cancelled`, `run_ended`). Independent of session subscriptions."""
         async with self._lock:
-            self._project_subs.setdefault(project, set()).add(ws)
+            self._workspace_subs.setdefault(workspace, set()).add(ws)
 
-    async def unsubscribe_project(self, project: str, ws: WebSocket) -> None:
+    async def unsubscribe_workspace(self, workspace: str, ws: WebSocket) -> None:
         async with self._lock:
-            subs = self._project_subs.get(project)
+            subs = self._workspace_subs.get(workspace)
             if subs is None:
                 return
             subs.discard(ws)
             if not subs:
-                del self._project_subs[project]
+                del self._workspace_subs[workspace]
 
-    async def publish_project(self, project: str, msg: dict[str, Any]) -> None:
-        clients = list(self._project_subs.get(project, ()))
+    async def publish_workspace(self, workspace: str, msg: dict[str, Any]) -> None:
+        clients = list(self._workspace_subs.get(workspace, ()))
         dead: list[WebSocket] = []
         for ws in clients:
             try:
@@ -235,17 +235,17 @@ class Hub:
             # Discard only the exact WebSocket instances that failed; a new
             # subscriber registered during the await window must be preserved.
             async with self._lock:
-                subs = self._project_subs.get(project)
+                subs = self._workspace_subs.get(workspace)
                 if subs:
                     for ws in dead:
                         subs.discard(ws)
 
-    async def subscribe(self, project: str, session_id: str, ws: WebSocket) -> None:
+    async def subscribe(self, workspace: str, session_id: str, ws: WebSocket) -> None:
         async with self._lock:
-            key = (project, session_id)
+            key = (workspace, session_id)
             sub = self._subs.get(key)
             if sub is None:
-                sub = _Subscription(project, session_id)
+                sub = _Subscription(workspace, session_id)
                 self._subs[key] = sub
                 sub.start()
             sub.clients.add(ws)
@@ -257,7 +257,7 @@ class Hub:
         # a snapshot event echoed live; acceptable for v1).
         await ws.send_json({"type": "snapshot_start"})
         try:
-            runs = observe.list_runs(project, session_id)
+            runs = observe.list_runs(workspace, session_id)
         except Exception:  # noqa: BLE001
             runs = []
         # Oldest-first feels more natural for replay.
@@ -265,16 +265,16 @@ class Hub:
         for r in runs_sorted:
             run_id = r["run_id"]
             try:
-                events = observe.read_events(project, session_id, run_id)
+                events = observe.read_events(workspace, session_id, run_id)
             except FileNotFoundError:
                 continue
             for ev in events:
                 await ws.send_json({"type": "event", "run_id": run_id, "event": ev})
         await ws.send_json({"type": "snapshot_end"})
 
-    async def unsubscribe(self, project: str, session_id: str, ws: WebSocket) -> None:
+    async def unsubscribe(self, workspace: str, session_id: str, ws: WebSocket) -> None:
         async with self._lock:
-            key = (project, session_id)
+            key = (workspace, session_id)
             sub = self._subs.get(key)
             if sub is None:
                 return

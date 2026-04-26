@@ -1,10 +1,4 @@
-"""WebSocket round-trip tests for /ws/projects/{p}/sessions/{s}.
-
-Uses FastAPI's TestClient WebSocket support (sync), so we don't need anyio
-markers in these tests — TestClient runs the app on its own event loop.
-We poll for messages with a deadline rather than awaiting; this keeps tests
-deterministic without depending on asyncio internals.
-"""
+"""WebSocket round-trip tests for /ws/workspaces/{w}/sessions/{s}."""
 
 from __future__ import annotations
 
@@ -16,14 +10,9 @@ from fastapi.testclient import TestClient
 
 
 def _drain_until(ws, predicate, timeout: float = 2.0) -> list[dict]:
-    """Receive messages until predicate(msg) is True or timeout. Returns all
-    messages received including the terminator."""
     deadline = time.monotonic() + timeout
     out: list[dict] = []
     while time.monotonic() < deadline:
-        # TestClient WS receive_json blocks until a message arrives. To avoid
-        # hanging past the deadline, we rely on the fact that each test
-        # appends within a known short window.
         msg = ws.receive_json()
         out.append(msg)
         if predicate(msg):
@@ -31,10 +20,9 @@ def _drain_until(ws, predicate, timeout: float = 2.0) -> list[dict]:
     raise AssertionError(f"predicate not satisfied within {timeout}s; got {out!r}")
 
 
-def _seed_run(project: str, session_id: str | None = None) -> tuple[str, str]:
-    """Create one full run on disk; returns (session_id, run_id)."""
-    sid = session_id or observe.start_session(project=project)
-    run = observe.start_run(session_id=sid, project=project)
+def _seed_run(workspace: str, session_id: str | None = None) -> tuple[str, str]:
+    sid = session_id or observe.start_session(workspace=workspace)
+    run = observe.start_run(session_id=sid, workspace=workspace)
     run.log(
         "tool_call",
         tool="apply_moves",
@@ -47,27 +35,23 @@ def _seed_run(project: str, session_id: str | None = None) -> tuple[str, str]:
 
 
 def test_snapshot_then_live(isolated_data_dir):
-    project = "default"
-    sid, rid1 = _seed_run(project)
+    workspace = "default"
+    sid, rid1 = _seed_run(workspace)
 
     c = TestClient(app)
-    with c.websocket_connect(f"/ws/projects/{project}/sessions/{sid}") as ws:
-        # Snapshot phase
+    with c.websocket_connect(f"/ws/workspaces/{workspace}/sessions/{sid}") as ws:
         msgs = _drain_until(ws, lambda m: m["type"] == "snapshot_end", timeout=2.0)
         assert msgs[0]["type"] == "snapshot_start"
         assert msgs[-1]["type"] == "snapshot_end"
         events = [m for m in msgs if m["type"] == "event"]
-        assert len(events) >= 3  # run_start + tool_call + run_end
+        assert len(events) >= 3
         assert all(m["run_id"] == rid1 for m in events)
 
-        # Live phase: append a fresh run while WS is open.
-        run2 = observe.start_run(session_id=sid, project=project)
+        run2 = observe.start_run(session_id=sid, workspace=workspace)
         rid2 = run2.run_id
         run2.log("tool_call", tool="scramble", args={}, result={})
         run2.end(status="solved")
 
-        # Within a couple of poll cycles we should see a run_start + 3 events
-        # + run_end announce. Drain until we see the announced run_end.
         live = _drain_until(
             ws,
             lambda m: m.get("type") == "run_end" and m.get("run_id") == rid2,
@@ -84,18 +68,18 @@ def test_snapshot_then_live(isolated_data_dir):
 
 
 def test_two_clients_both_receive(isolated_data_dir):
-    project = "default"
-    sid, _ = _seed_run(project)
+    workspace = "default"
+    sid, _ = _seed_run(workspace)
 
     c = TestClient(app)
     with (
-        c.websocket_connect(f"/ws/projects/{project}/sessions/{sid}") as ws1,
-        c.websocket_connect(f"/ws/projects/{project}/sessions/{sid}") as ws2,
+        c.websocket_connect(f"/ws/workspaces/{workspace}/sessions/{sid}") as ws1,
+        c.websocket_connect(f"/ws/workspaces/{workspace}/sessions/{sid}") as ws2,
     ):
         for ws in (ws1, ws2):
             _drain_until(ws, lambda m: m["type"] == "snapshot_end", timeout=2.0)
 
-        run2 = observe.start_run(session_id=sid, project=project)
+        run2 = observe.start_run(session_id=sid, workspace=workspace)
         rid2 = run2.run_id
         run2.log("tool_call", tool="apply_moves", args={"moves": "U"}, result={})
         run2.end(status="abandoned")
@@ -115,45 +99,38 @@ def test_two_clients_both_receive(isolated_data_dir):
 
 
 def test_disconnect_cleans_up(isolated_data_dir, caplog):
-    project = "default"
-    sid, _ = _seed_run(project)
+    workspace = "default"
+    sid, _ = _seed_run(workspace)
 
     c = TestClient(app)
-    with c.websocket_connect(f"/ws/projects/{project}/sessions/{sid}") as ws:
+    with c.websocket_connect(f"/ws/workspaces/{workspace}/sessions/{sid}") as ws:
         _drain_until(ws, lambda m: m["type"] == "snapshot_end", timeout=2.0)
-    # WS now closed. Confirm hub forgot the subscription.
     from dashboard.api import hub
 
-    # Give the server's finally-block a moment to run.
     time.sleep(0.1)
-    assert (project, sid) not in hub._subs
+    assert (workspace, sid) not in hub._subs
 
-    # Append more events after disconnect; nothing should crash.
-    run2 = observe.start_run(session_id=sid, project=project)
+    run2 = observe.start_run(session_id=sid, workspace=workspace)
     run2.log("tool_call", tool="apply_moves", args={"moves": "F"}, result={})
     run2.end(status="abandoned")
-    # Wait one poll interval just to be safe.
     time.sleep(0.4)
-    # No exceptions logged from the watcher (it should be cancelled).
     errors = [r for r in caplog.records if r.levelname == "ERROR"]
     assert errors == [], f"unexpected errors: {[r.getMessage() for r in errors]}"
 
 
 def test_unknown_session_returns_empty_snapshot(isolated_data_dir):
-    project = "default"
-    sid = "1700000000-ghostsess"  # never created
+    workspace = "default"
+    sid = "1700000000-ghostsess"
 
     c = TestClient(app)
-    with c.websocket_connect(f"/ws/projects/{project}/sessions/{sid}") as ws:
+    with c.websocket_connect(f"/ws/workspaces/{workspace}/sessions/{sid}") as ws:
         msgs = _drain_until(ws, lambda m: m["type"] == "snapshot_end", timeout=2.0)
         assert msgs[0]["type"] == "snapshot_start"
         assert msgs[-1]["type"] == "snapshot_end"
-        # No events between snapshot_start and snapshot_end.
         between = [m for m in msgs if m["type"] == "event"]
         assert between == []
 
-        # Now create the session + a run; live events should arrive.
-        run = observe.start_run(session_id=sid, project=project)
+        run = observe.start_run(session_id=sid, workspace=workspace)
         rid = run.run_id
         run.log("tool_call", tool="apply_moves", args={"moves": "L"}, result={})
         run.end(status="abandoned")
