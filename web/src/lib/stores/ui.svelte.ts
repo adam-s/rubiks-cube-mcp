@@ -5,6 +5,27 @@ import type { ActiveRunMeta } from "$lib/api";
 
 const LS_PREFIX = "rubiks-dash:";
 
+// One-time migration: an earlier schema persisted "project*" keys
+// (rubiks-dash:filters.projects, rubiks-dash:selectedProjectId, ...). After
+// renaming, these keys lingered forever. Scan and remove any rubiks-dash:*
+// key whose name contains "project" (case-insensitive). Idempotent.
+function migrateLegacyProjectKeys(): void {
+	if (typeof localStorage === "undefined") return;
+	try {
+		const toRemove: string[] = [];
+		for (const k of Object.keys(localStorage)) {
+			if (!k.startsWith(LS_PREFIX)) continue;
+			if (k.toLowerCase().includes("project")) toRemove.push(k);
+		}
+		for (const k of toRemove) {
+			try { localStorage.removeItem(k); } catch { /* ignore */ }
+		}
+	} catch {
+		/* ignore */
+	}
+}
+migrateLegacyProjectKeys();
+
 function loadLS<T>(key: string, fallback: T): T {
 	if (!browser) return fallback;
 	try {
