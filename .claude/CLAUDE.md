@@ -14,3 +14,11 @@ Default to the lighter thing; justify the heavier one. Two expressions of this:
 - **Simplicity over complexity** (in code and design): prefer clean, elegant solutions. Reach for complexity only when the problem genuinely requires it.
 
 Exceptions are allowed but require a strong reason — a hard constraint, safety issue, or a concrete failure the rule is responding to.
+
+## MANDATE — debug discipline
+
+**Until a bug is solved, keep adding logs.** No theorizing without data. Use
+the project's `log()` helper from [web/src/lib/debug.ts](../../Projects/rubiks-cube-mcp/web/src/lib/debug.ts)
+(format: `[class.method] message {data} <epoch-ms> ######`). Flip `DEBUG=true`
+in that file when investigating; revert before shipping. Every layer in the
+suspect call chain gets at least one log before guessing.

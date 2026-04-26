@@ -3,6 +3,9 @@
 	import Shell from "$lib/components/shell/Shell.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
+	import { log } from "$lib/debug";
+
+	log("Page.init", "+page.svelte script ran");
 
 	let urlSyncing = $state(false);
 

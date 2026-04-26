@@ -43,12 +43,8 @@
 	let error = $state<string | null>(null);
 	let loadError = $state<string | null>(null);
 
-	let open = $state(ui.launchDialogOpen);
-	$effect(() => { open = ui.launchDialogOpen; });
-	$effect(() => { ui.launchDialogOpen = open; });
-
 	$effect(() => {
-		if (!open) return;
+		if (!ui.launchDialogOpen) return;
 		const ws = ui.selectedWorkspaceId;
 		if (!ws) return;
 		agentStore.list({ workspace: ws }).then((a) => (agents = a)).catch((e) => {
@@ -62,7 +58,7 @@
 	});
 
 	$effect(() => {
-		if (!open) return;
+		if (!ui.launchDialogOpen) return;
 		if (prefill?.agent_id) agentId = prefill.agent_id;
 		if (prefill?.prompt_id) promptId = prefill.prompt_id;
 		if (prefill?.prompt_version_id) promptVersionId = prefill.prompt_version_id;
@@ -117,10 +113,6 @@
 		return total;
 	});
 
-	function setOpen(v: boolean) {
-		ui.launchDialogOpen = v;
-	}
-
 	function buildSpec(): LaunchSpec {
 		return buildLaunchSpec({
 			workspace: ui.selectedWorkspaceId ?? "default",
@@ -154,7 +146,7 @@
 					workspace: first.workspace,
 				};
 			}
-			setOpen(false);
+			ui.launchDialogOpen = false;
 		} catch (e) {
 			error = (e as Error).message;
 		} finally {
@@ -170,7 +162,7 @@
 	}
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root open={ui.launchDialogOpen} onOpenChange={(v) => (ui.launchDialogOpen = v)}>
 	<Dialog.Content class="sm:max-w-lg" data-testid="launcher-dialog">
 		<Dialog.Header>
 			<Dialog.Title>New run</Dialog.Title>
@@ -342,7 +334,7 @@
 		</div>
 
 		<Dialog.Footer>
-			<Button variant="outline" onclick={() => setOpen(false)}>Cancel</Button>
+			<Button variant="outline" onclick={() => (ui.launchDialogOpen = false)}>Cancel</Button>
 			<Button
 				onclick={onSubmit}
 				disabled={submitting || (mode === "sweep" && sweepCount > MAX_SWEEP_COMBOS)}

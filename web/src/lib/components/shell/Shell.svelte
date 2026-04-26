@@ -8,6 +8,9 @@
 	import TraceTree from "$lib/components/eventstream/TraceTree.svelte";
 	import Inspector from "$lib/components/inspector/Inspector.svelte";
 	import LauncherDialog from "$lib/components/launcher/LauncherDialog.svelte";
+	import { log } from "$lib/debug";
+
+	log("Shell.init", "script ran", () => ({ launchOpen: ui.launchDialogOpen }));
 
 	let socket = $state<SessionSocket | null>(null);
 

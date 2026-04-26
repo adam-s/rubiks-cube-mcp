@@ -1,11 +1,16 @@
 <script lang="ts">
 	import { ui } from "$lib/stores/ui.svelte";
 	import { Plus } from "lucide-svelte";
+	import { log } from "$lib/debug";
 </script>
 
 <button
 	type="button"
-	onclick={() => (ui.launchDialogOpen = true)}
+	onclick={() => {
+		log("LaunchButton.click", "clicked", () => ({ before: ui.launchDialogOpen }));
+		ui.launchDialogOpen = true;
+		log("LaunchButton.click", "set true", () => ({ after: ui.launchDialogOpen }));
+	}}
 	data-testid="launch-button"
 	class="lb"
 >

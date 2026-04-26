@@ -86,6 +86,20 @@ tests.
 10. Regression tests for prior bugs — would they pass against an
     implementation that returns the right answer by accident?
 
+11. Frontend (`web/tests/`, vitest + happy-dom). The unit tests import
+    components directly and run in a synthetic DOM — no real browser,
+    no HMR, no SvelteKit shell, and not the static build that the
+    FastAPI server actually serves to the user. A component test
+    passing is not evidence that the user-facing flow renders without
+    throwing. Ask: for each primary CTA (sidebar buttons, dialog
+    submits, the launch flow), is there ANY test — Playwright, smoke,
+    snapshot-with-assertions — that exercises it through the real
+    pipeline the user hits? If the answer is no, the gap is the
+    finding. The project also ships a `DEBUG` switch in
+    [web/src/lib/debug.ts](../../../web/src/lib/debug.ts); a
+    diagnostic test could flip it and assert the expected log
+    sequence fires for a given flow.
+
 ## Output
 
 300–600 words. Severity-grouped. For each finding:

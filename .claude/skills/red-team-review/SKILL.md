@@ -67,6 +67,24 @@ Group concerns. Examples (adapt to actual code):
   retries, cost accounting drift between runner and provider
 - Tests that validate mocks, not behavior; in-process MCP transport
   hiding subprocess-only bugs
+- Frontend (`web/`, Svelte 5 + bits-ui, served as a static build by
+  FastAPI from `web/build/`). Primary CTAs that throw on click look
+  identical to ones that do nothing — verify in a real browser, not
+  just unit tests under happy-dom. Watch for: namespace-property tag
+  access (`<Foo.Bar>`) which Svelte routes through the dynamic-component
+  path and can lose component context under HMR; `bind:` chains across
+  wrapper layers fighting parent `$state` mirrors; conditional mounts
+  whose parent unmounts the child mid-init; reactive store setters
+  with coupled side effects (closing X silently resets Y); served
+  bundle stale vs source.
+
+## Diagnosing live frontend behavior
+
+Project ships a `DEBUG` switch in [web/src/lib/debug.ts](../../../web/src/lib/debug.ts)
+with `log(loc, msg, dataFactory?)` / `logErr(...)` helpers. Format:
+`[class.method] message {data} <epoch-ms> ######`. When investigating a
+user-flow regression, instrument with `log(...)` rather than ad-hoc
+`console.log` — the `DEBUG=false` default keeps shipped builds silent.
 
 ## Output format
 
