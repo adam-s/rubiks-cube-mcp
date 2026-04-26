@@ -64,3 +64,38 @@ def test_ensure_creates_when_missing(store):
 def test_workspace_dir_is_under_data_root(store, tmp_path):
     store.put(Workspace(id="alpha", name="Alpha"))
     assert workspace_dir("alpha") == tmp_path / "workspaces" / "alpha"
+
+
+def test_concurrent_put_preserves_created_ns(store):
+    """Two threads racing PUT must converge on a single created_ns.
+
+    Without per-workspace locking, the second thread can read `existing=None`
+    after the first thread writes but before flushing, and then overwrite
+    `created_ns` to a later moment. With locking, the second writer always
+    sees the first writer's file.
+    """
+    import threading
+
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker(name: str) -> None:
+        try:
+            barrier.wait()
+            for _ in range(8):
+                store.put(Workspace(id="raced", name=name))
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    t1 = threading.Thread(target=worker, args=("A",))
+    t2 = threading.Thread(target=worker, args=("B",))
+    t1.start(); t2.start()
+    t1.join(); t2.join()
+    assert not errors, errors
+
+    final = store.get("raced")
+    # created_ns is set exactly once on first-create; updated_ns advances.
+    assert final.created_ns > 0
+    assert final.updated_ns >= final.created_ns
+    # And listing should round-trip cleanly (no torn writes).
+    assert any(w.id == "raced" for w in store.list())

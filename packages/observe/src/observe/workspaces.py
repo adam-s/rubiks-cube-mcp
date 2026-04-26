@@ -13,14 +13,52 @@ Existing on-disk projects/<id>/ trees are NOT migrated. Wipe and start fresh.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from observe.paths import _safe_slug, data_dir
+
+
+# Lock acquisition timeout for per-workspace file locks. A first-create +
+# atomic rename is microseconds; anything longer is a stuck process.
+_LOCK_TIMEOUT_S = 5.0
+
+
+@contextlib.contextmanager
+def _workspace_lock(workspace_id: str) -> Iterator[None]:
+    """Per-workspace exclusive file lock around read-modify-write.
+
+    Uses fcntl.flock on a sibling `.lock` file. Polls non-blockingly so we
+    can enforce a timeout (flock(2) has no native timeout on Linux/macOS).
+    """
+    d = workspace_dir(workspace_id)
+    lock_path = d / ".workspace.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+    deadline = time.monotonic() + _LOCK_TIMEOUT_S
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        f"workspace lock timeout: {workspace_id}"
+                    )
+                time.sleep(0.01)
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 def workspaces_root() -> Path:
@@ -92,26 +130,29 @@ class WorkspaceStore:
     def put(self, asset: Workspace, *, workspace: str | None = None) -> Workspace:  # noqa: ARG002
         _safe_slug(asset.id)
         now = time.time_ns()
-        existing = None
         path = _meta_path(asset.id)
-        if path.exists():
-            try:
-                existing = Workspace(**json.loads(path.read_text("utf-8")))
-            except (json.JSONDecodeError, TypeError):
-                existing = None
-        merged = Workspace(
-            id=asset.id,
-            name=asset.name,
-            description=asset.description,
-            default_provider=asset.default_provider,
-            default_model=asset.default_model,
-            default_tool_set=asset.default_tool_set,
-            tags=list(asset.tags),
-            created_ns=existing.created_ns if existing else (asset.created_ns or now),
-            updated_ns=now,
-        )
-        _atomic_write_json(path, asdict(merged))
-        return merged
+        # Per-workspace file lock so concurrent first-create + update don't
+        # both race on `existing`, dropping `created_ns` from a sibling write.
+        with _workspace_lock(asset.id):
+            existing = None
+            if path.exists():
+                try:
+                    existing = Workspace(**json.loads(path.read_text("utf-8")))
+                except (json.JSONDecodeError, TypeError):
+                    existing = None
+            merged = Workspace(
+                id=asset.id,
+                name=asset.name,
+                description=asset.description,
+                default_provider=asset.default_provider,
+                default_model=asset.default_model,
+                default_tool_set=asset.default_tool_set,
+                tags=list(asset.tags),
+                created_ns=existing.created_ns if existing else (asset.created_ns or now),
+                updated_ns=now,
+            )
+            _atomic_write_json(path, asdict(merged))
+            return merged
 
     def delete(self, asset_id: str, *, workspace: str | None = None) -> None:  # noqa: ARG002
         path = _meta_path(asset_id)
