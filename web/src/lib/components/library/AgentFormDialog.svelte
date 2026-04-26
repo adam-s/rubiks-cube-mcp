@@ -31,7 +31,10 @@
 		if (!open) return;
 		const ws = ui.selectedWorkspaceId;
 		if (!ws) return;
-		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch(() => {});
+		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch((e) => {
+			console.error("AgentFormDialog: failed to load prompts", e);
+			error = `Failed to load prompts: ${(e as Error).message}`;
+		});
 	});
 
 	$effect(() => {

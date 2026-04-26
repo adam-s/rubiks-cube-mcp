@@ -14,13 +14,21 @@
 	let prompts = $state<PromptListItem[]>([]);
 	let agents = $state<Agent[]>([]);
 	let loadVersion = $state(0);
+	let loadError = $state<string | null>(null);
 
 	$effect(() => {
 		const ws = ui.selectedWorkspaceId;
 		void loadVersion;
 		if (!ws) return;
-		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch(() => {});
-		agentStore.list({ workspace: ws }).then((a) => (agents = a)).catch(() => {});
+		loadError = null;
+		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch((e) => {
+			console.error("LibraryList: failed to load prompts", e);
+			loadError = `Failed to load prompts: ${(e as Error).message}`;
+		});
+		agentStore.list({ workspace: ws }).then((a) => (agents = a)).catch((e) => {
+			console.error("LibraryList: failed to load agents", e);
+			loadError = `Failed to load agents: ${(e as Error).message}`;
+		});
 	});
 
 	function refresh() { loadVersion += 1; }
@@ -55,6 +63,10 @@
 		data-testid="library-tab-agents"
 	>Agents</button>
 </div>
+
+{#if loadError}
+	<p class="text-muted-foreground px-2 py-1 text-[11px]" data-testid="library-load-error">{loadError}</p>
+{/if}
 
 <div class="flex-1 overflow-y-auto px-1 pb-2 text-xs">
 	{#if ui.librarySection === "agents"}

@@ -41,6 +41,7 @@
 
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
+	let loadError = $state<string | null>(null);
 
 	let open = $state(ui.launchDialogOpen);
 	$effect(() => { open = ui.launchDialogOpen; });
@@ -50,8 +51,14 @@
 		if (!open) return;
 		const ws = ui.selectedWorkspaceId;
 		if (!ws) return;
-		agentStore.list({ workspace: ws }).then((a) => (agents = a)).catch(() => {});
-		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch(() => {});
+		agentStore.list({ workspace: ws }).then((a) => (agents = a)).catch((e) => {
+			console.error("LauncherDialog: failed to load agents", e);
+			loadError = `Failed to load agents: ${(e as Error).message}`;
+		});
+		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch((e) => {
+			console.error("LauncherDialog: failed to load prompts", e);
+			loadError = `Failed to load prompts: ${(e as Error).message}`;
+		});
 	});
 
 	$effect(() => {
@@ -328,6 +335,9 @@
 
 			{#if error}
 				<p class="text-destructive" data-testid="launch-error">{error}</p>
+			{/if}
+			{#if loadError}
+				<p class="text-muted-foreground text-[11px]" data-testid="launch-load-error">{loadError}</p>
 			{/if}
 		</div>
 

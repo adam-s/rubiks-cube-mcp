@@ -35,8 +35,14 @@
 		void reload;
 		let cancelled = false;
 		agentStore.get(id, { workspace: ws }).then((a) => { if (!cancelled) agent = a; }).catch((e) => { if (!cancelled) error = (e as Error).message; });
-		promptStore.list({ workspace: ws }).then((pp) => { if (!cancelled) prompts = pp; }).catch(() => {});
-		runStore.recent(ws, 50).then((rr) => { if (!cancelled) recentRuns = rr; }).catch(() => {});
+		promptStore.list({ workspace: ws }).then((pp) => { if (!cancelled) prompts = pp; }).catch((e) => {
+			console.error("AgentInspector: failed to load prompts", e);
+			if (!cancelled) error = `Failed to load prompts: ${(e as Error).message}`;
+		});
+		runStore.recent(ws, 50).then((rr) => { if (!cancelled) recentRuns = rr; }).catch((e) => {
+			console.error("AgentInspector: failed to load recent runs", e);
+			if (!cancelled) error = `Failed to load recent runs: ${(e as Error).message}`;
+		});
 		return () => { cancelled = true; };
 	});
 
