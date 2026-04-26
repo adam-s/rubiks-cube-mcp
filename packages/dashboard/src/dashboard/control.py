@@ -114,9 +114,17 @@ class RunRegistry:
     def get(self, run_id: str) -> RunHandle | None:
         return self._by_id.get(run_id)
 
+    def snapshot(self) -> list[RunHandle]:
+        """Return a list of current handles. Safe to iterate without holding
+        the registry lock — concurrent unregister cannot mutate this list."""
+        # dict() copy is itself a snapshot; in CPython this is atomic for
+        # plain dicts, so we don't need the asyncio lock (which sync callers
+        # can't take anyway).
+        return list(dict(self._by_id).values())
+
     def active(self) -> list[dict[str, Any]]:
         out = []
-        for h in self._by_id.values():
+        for h in self.snapshot():
             out.append(
                 {
                     "run_id": h.run_id,

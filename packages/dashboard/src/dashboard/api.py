@@ -322,12 +322,9 @@ async def api_cancel_run(run_id: str) -> dict[str, Any]:
                     "session_id": parent_session_id,
                 },
             )
-    descendant_handles = [
-        registry.get(rid) for rid in list(registry._by_id)
-        if (h := registry._by_id.get(rid)) is not None and h.parent_run_id == run_id
-    ]
+    descendant_handles = [h for h in registry.snapshot() if h.parent_run_id == run_id]
     descendant_meta = [
-        (h.run_id, h.workspace, h.session_id) for h in descendant_handles if h is not None
+        (h.run_id, h.workspace, h.session_id) for h in descendant_handles
     ]
     descendant_ids = await registry.cancel_descendants(run_id)
     for rid, ws, sid in descendant_meta:

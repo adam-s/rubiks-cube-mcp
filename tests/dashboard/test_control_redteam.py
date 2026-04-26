@@ -209,3 +209,44 @@ async def test_claude_code_slow_start_cancel_terminates(monkeypatch, isolated_da
     await asyncio.sleep(0.05)
     await registry.cancel(rid)
     assert proc_box["proc"].terminated is True
+
+
+async def test_active_safe_under_concurrent_unregister():
+    """active()/snapshot() must not raise during concurrent unregister.
+
+    Regression for finding #7: iterating `_by_id` without snapshotting
+    raised `RuntimeError: dictionary changed size during iteration`.
+    """
+    reg = RunRegistry()
+
+    async def make_handle(rid: str) -> RunHandle:
+        async def _noop() -> None:
+            return None
+
+        task = asyncio.create_task(_noop())
+        await task
+        return RunHandle(
+            run_id=rid,
+            workspace="default",
+            session_id="s",
+            kind="fake",
+            task=task,
+        )
+
+    handles = [await make_handle(f"r{i}") for i in range(200)]
+    for h in handles:
+        await reg.register(h)
+
+    async def churn() -> None:
+        for h in handles:
+            await reg.unregister(h.run_id)
+            await asyncio.sleep(0)
+
+    async def reader() -> None:
+        for _ in range(200):
+            # Both call sites that previously iterated unsafely.
+            reg.active()
+            [h for h in reg.snapshot() if h.parent_run_id is None]
+            await asyncio.sleep(0)
+
+    await asyncio.gather(churn(), reader())
