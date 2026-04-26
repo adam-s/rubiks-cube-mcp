@@ -46,20 +46,20 @@
 	{:else if focused.kind === "run"}
 		<RunInspector
 			run_id={focused.id}
-			project={focused.project ?? ui.selectedProjectId ?? ""}
+			workspace={focused.workspace ?? ui.selectedWorkspaceId ?? ""}
 			session_id={focused.session_id ?? ui.selectedSessionId ?? ""}
 		/>
 	{:else if focused.kind === "event"}
 		<EventInspector event={focusedEvent} />
 	{:else if focused.kind === "prompt"}
 		{#if PromptInspector}
-			<PromptInspector prompt_id={focused.id} project={focused.project ?? ui.selectedProjectId ?? "default"} />
+			<PromptInspector prompt_id={focused.id} workspace={focused.workspace ?? ui.selectedWorkspaceId ?? "default"} />
 		{:else}
 			<div class="empty">Loading…</div>
 		{/if}
 	{:else if focused.kind === "agent"}
 		{#if AgentInspector}
-			<AgentInspector agent_id={focused.id} project={focused.project ?? ui.selectedProjectId ?? "default"} />
+			<AgentInspector agent_id={focused.id} workspace={focused.workspace ?? ui.selectedWorkspaceId ?? "default"} />
 		{:else}
 			<div class="empty">Loading…</div>
 		{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { getPrompt, type Prompt } from "$lib/api";
+	import type { Prompt } from "$lib/api";
+	import { promptStore } from "$lib/assets/PromptStore";
 	import { Badge } from "$lib/components/ui/badge";
 	import { Button } from "$lib/components/ui/button";
 	import { ui } from "$lib/stores/ui.svelte";
@@ -9,9 +10,9 @@
 
 	interface Props {
 		prompt_id: string;
-		project: string;
+		workspace: string;
 	}
-	let { prompt_id, project }: Props = $props();
+	let { prompt_id, workspace }: Props = $props();
 
 	let prompt = $state<Prompt | null>(null);
 	let error = $state<string | null>(null);
@@ -28,10 +29,10 @@
 
 	$effect(() => {
 		const id = prompt_id;
-		const p = project;
+		const ws = workspace;
 		void reload;
 		let cancelled = false;
-		getPrompt(p, id)
+		promptStore.get(id, { workspace: ws })
 			.then((r) => {
 				if (cancelled) return;
 				prompt = r;
@@ -53,8 +54,6 @@
 	function useInNewRun() {
 		if (!prompt || !selected) return;
 		ui.launchDialogOpen = true;
-		// LauncherDialog reads selectedProjectId; prefill via ui state would need extra plumbing —
-		// for now just open the dialog; user picks the prompt from the prompt select.
 	}
 
 	function onNewVersion(p: typeof prompt) {

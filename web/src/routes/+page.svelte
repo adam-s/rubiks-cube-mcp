@@ -7,12 +7,12 @@
 	let urlSyncing = $state(false);
 
 	$effect(() => {
-		const p = ui.selectedProjectId;
+		const p = ui.selectedWorkspaceId;
 		const s = ui.selectedSessionId;
 		const r = ui.selectedRunId;
 		if (urlSyncing) return;
 		const params = new URLSearchParams(page.url.search);
-		if (p) params.set("project", p); else params.delete("project");
+		if (p) params.set("workspace", p); else params.delete("workspace");
 		if (s) params.set("session", s); else params.delete("session");
 		if (r) params.set("run", r); else params.delete("run");
 		const qs = params.toString();

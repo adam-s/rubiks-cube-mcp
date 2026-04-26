@@ -1,13 +1,12 @@
 import {
-	listActiveRuns,
-	listRecentRuns,
-	wsProjectUrl,
+	wsWorkspaceUrl,
 	wsUrl,
 	type ActiveRunMeta,
 	type RealtimeMessage,
 	type RecentRun,
 	type RunEvent,
 } from "$lib/api";
+import { runStore } from "$lib/assets/RunStore";
 import { ui } from "$lib/stores/ui.svelte";
 
 export type SocketStatus = "idle" | "connecting" | "live" | "reconnecting" | "closed";
@@ -18,7 +17,7 @@ export interface SessionSocket {
 	disconnect(): void;
 }
 
-export function createSessionSocket(project: string, session: string): SessionSocket {
+export function createSessionSocket(workspace: string, session: string): SessionSocket {
 	let events = $state<RunEvent[]>([]);
 	let status = $state<SocketStatus>("idle");
 	let ws: WebSocket | null = null;
@@ -96,7 +95,7 @@ export function createSessionSocket(project: string, session: string): SessionSo
 		if (closed) return;
 		status = reconnectAttempts === 0 ? "connecting" : "reconnecting";
 		try {
-			ws = new WebSocket(wsUrl(project, session));
+			ws = new WebSocket(wsUrl(workspace, session));
 		} catch {
 			scheduleReconnect();
 			return;
@@ -155,14 +154,14 @@ export function createSessionSocket(project: string, session: string): SessionSo
 	};
 }
 
-export interface ProjectSocket {
+export interface WorkspaceSocket {
 	readonly recent: RecentRun[];
 	readonly status: SocketStatus;
 	disconnect(): void;
 	refresh(): Promise<void>;
 }
 
-export function createProjectSocket(project: string): ProjectSocket {
+export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 	let recent = $state<RecentRun[]>([]);
 	let status = $state<SocketStatus>("idle");
 	let ws: WebSocket | null = null;
@@ -173,13 +172,13 @@ export function createProjectSocket(project: string): ProjectSocket {
 	async function refresh() {
 		try {
 			const [rs, active] = await Promise.all([
-				listRecentRuns(project, 50),
-				listActiveRuns(),
+				runStore.recent(workspace, 50),
+				runStore.active(),
 			]);
 			recent = rs;
 			const next = new Map<string, ActiveRunMeta>();
 			for (const a of active) {
-				if (a.project === project) next.set(a.run_id, a);
+				if (a.workspace === workspace) next.set(a.run_id, a);
 			}
 			ui.activeRuns = next;
 		} catch {
@@ -200,7 +199,7 @@ export function createProjectSocket(project: string): ProjectSocket {
 			const next = new Map(ui.activeRuns);
 			next.set(msg.run_id, {
 				run_id: msg.run_id,
-				project: msg.project,
+				workspace: msg.workspace,
 				session_id: msg.session_id,
 				kind: "openai",
 				started_ns: msg.ts_ns ?? Date.now() * 1e6,
@@ -222,7 +221,7 @@ export function createProjectSocket(project: string): ProjectSocket {
 		if (closed) return;
 		status = reconnectAttempts === 0 ? "connecting" : "reconnecting";
 		try {
-			ws = new WebSocket(wsProjectUrl(project));
+			ws = new WebSocket(wsWorkspaceUrl(workspace));
 		} catch {
 			scheduleReconnect();
 			return;

@@ -2,13 +2,9 @@
 	import * as Dialog from "$lib/components/ui/dialog";
 	import { Button } from "$lib/components/ui/button";
 	import { Input } from "$lib/components/ui/input";
-	import {
-		createAgent,
-		updateAgent,
-		listPrompts,
-		type Agent,
-		type PromptListItem,
-	} from "$lib/api";
+	import type { Agent, PromptListItem } from "$lib/api";
+	import { agentStore } from "$lib/assets/AgentStore";
+	import { promptStore } from "$lib/assets/PromptStore";
 	import { ui } from "$lib/stores/ui.svelte";
 
 	interface Props {
@@ -33,9 +29,9 @@
 
 	$effect(() => {
 		if (!open) return;
-		const proj = ui.selectedProjectId;
-		if (!proj) return;
-		listPrompts(proj).then((p) => (prompts = p)).catch(() => {});
+		const ws = ui.selectedWorkspaceId;
+		if (!ws) return;
+		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch(() => {});
 	});
 
 	$effect(() => {
@@ -54,7 +50,7 @@
 		submitting = true;
 		error = null;
 		try {
-			const proj = ui.selectedProjectId ?? "default";
+			const ws = ui.selectedWorkspaceId ?? "default";
 			let cfg: Record<string, unknown> = {};
 			try { cfg = JSON.parse(configJson || "{}"); } catch {
 				throw new Error("default_config: invalid JSON");
@@ -70,9 +66,9 @@
 			};
 			let saved: Agent;
 			if (mode === "create") {
-				saved = await createAgent(proj, body);
+				saved = await agentStore.put({ workspace: ws, agent: body });
 			} else if (initial?.id) {
-				saved = await updateAgent(proj, initial.id, body);
+				saved = await agentStore.update(initial.id, body, { workspace: ws });
 			} else {
 				throw new Error("missing agent id");
 			}

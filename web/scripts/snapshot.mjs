@@ -208,13 +208,13 @@ async function fetchJSON(url) {
 }
 
 async function pickFirstSession(port) {
-	const sessions = await fetchJSON(`http://127.0.0.1:${port}/api/projects/default/sessions`);
+	const sessions = await fetchJSON(`http://127.0.0.1:${port}/api/workspaces/default/sessions`);
 	return sessions[0]?.session_id ?? null;
 }
 
 async function pickFirstRun(port, session) {
 	const runs = await fetchJSON(
-		`http://127.0.0.1:${port}/api/projects/default/sessions/${session}/runs`,
+		`http://127.0.0.1:${port}/api/workspaces/default/sessions/${session}/runs`,
 	);
 	return runs[0]?.run_id ?? null;
 }
@@ -387,7 +387,7 @@ async function navForState(state, port, page, cache) {
 	let url = base;
 	if (state === "session-selected") {
 		if (!cache.sid) cache.sid = await pickFirstSession(port);
-		if (cache.sid) url += `?project=default&session=${cache.sid}`;
+		if (cache.sid) url += `?workspace=default&session=${cache.sid}`;
 	} else if (
 		state === "run-streaming" ||
 		state === "run-detail-solved" ||
@@ -397,9 +397,9 @@ async function navForState(state, port, page, cache) {
 		if (!cache.sid) cache.sid = await pickFirstSession(port);
 		if (cache.sid && !cache.rid) cache.rid = await pickFirstRun(port, cache.sid);
 		if (cache.sid && cache.rid) {
-			url += `?project=default&session=${cache.sid}&run=${cache.rid}`;
+			url += `?workspace=default&session=${cache.sid}&run=${cache.rid}`;
 		} else if (cache.sid) {
-			url += `?project=default&session=${cache.sid}`;
+			url += `?workspace=default&session=${cache.sid}`;
 		}
 	}
 	await page.goto(url, { waitUntil: state === "disconnected" ? "domcontentloaded" : "networkidle" });

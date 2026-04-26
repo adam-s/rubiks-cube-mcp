@@ -29,7 +29,7 @@ const AGENTS = [
 ];
 
 beforeEach(() => {
-	ui.selectedProjectId = "default";
+	ui.selectedWorkspaceId = "default";
 	ui.librarySection = "prompts";
 	ui.focused = null;
 });
@@ -84,8 +84,7 @@ describe("LibraryList", () => {
 		expect(ui.focused).toEqual({ kind: "agent", id: "a1" });
 	});
 
-	it("createOrVersionPrompt is called via API helper when forming a new prompt", async () => {
-		// Direct test of the API helper that the modal submits through.
+	it("PromptStore.put POSTs to the workspace prompts endpoint", async () => {
 		const calls: { url: string; init: RequestInit }[] = [];
 		const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
 			calls.push({ url, init: init ?? {} });
@@ -101,26 +100,24 @@ describe("LibraryList", () => {
 				}),
 			} as unknown as Response;
 		});
-		const { createOrVersionPrompt } = await import("$lib/api");
-		await createOrVersionPrompt("default", { name: "x", body: "y", tags: ["t"] }, fakeFetch as unknown as typeof fetch);
-		expect(calls[0].url).toBe("/api/projects/default/prompts");
+		const { PromptStore } = await import("$lib/assets/PromptStore");
+		const s = new PromptStore(fakeFetch as unknown as typeof fetch);
+		await s.put({ workspace: "default", prompt: { name: "x", body: "y", tags: ["t"] } });
+		expect(calls[0].url).toBe("/api/workspaces/default/prompts");
 		expect(calls[0].init.method).toBe("POST");
 		expect(JSON.parse(calls[0].init.body as string)).toEqual({ name: "x", body: "y", tags: ["t"] });
 	});
 
-	it("createAgent posts to the agents endpoint", async () => {
+	it("AgentStore.put POSTs to the workspace agents endpoint", async () => {
 		const calls: { url: string; init: RequestInit }[] = [];
 		const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
 			calls.push({ url, init: init ?? {} });
 			return { ok: true, json: async () => AGENTS[0] } as unknown as Response;
 		});
-		const { createAgent } = await import("$lib/api");
-		await createAgent(
-			"default",
-			{ name: "agent-x", provider: "openai", model: "gpt-4o-mini" },
-			fakeFetch as unknown as typeof fetch
-		);
-		expect(calls[0].url).toBe("/api/projects/default/agents");
+		const { AgentStore } = await import("$lib/assets/AgentStore");
+		const s = new AgentStore(fakeFetch as unknown as typeof fetch);
+		await s.put({ workspace: "default", agent: { name: "agent-x", provider: "openai", model: "gpt-4o-mini" } });
+		expect(calls[0].url).toBe("/api/workspaces/default/agents");
 		expect(calls[0].init.method).toBe("POST");
 	});
 });

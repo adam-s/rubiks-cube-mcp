@@ -12,7 +12,7 @@ describe("Sidebar primitives", () => {
 		ui.focused = null;
 		const run = {
 			run_id: "run-1",
-			project: "default",
+			workspace: "default",
 			session_id: "sess-1",
 			started_ns: Date.now() * 1e6,
 			status: "solved",
@@ -26,7 +26,7 @@ describe("Sidebar primitives", () => {
 			kind: "run",
 			id: "run-1",
 			session_id: "sess-1",
-			project: "default",
+			workspace: "default",
 		});
 	});
 

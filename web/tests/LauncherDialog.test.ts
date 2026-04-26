@@ -6,10 +6,10 @@ import {
 	PRICING,
 	type BuildSpecInput,
 } from "$lib/launcher/estimate";
-import { launchRun } from "$lib/api";
+import { RunStore } from "$lib/assets/RunStore";
 
 const baseInput: BuildSpecInput = {
-	project: "default",
+	workspace: "default",
 	mode: "single",
 	agentId: "",
 	provider: "fake",
@@ -52,7 +52,7 @@ describe("launcher estimate helpers", () => {
 describe("buildLaunchSpec", () => {
 	it("Single mode: emits provider/fake_scenario, no axes", () => {
 		const spec = buildLaunchSpec(baseInput);
-		expect(spec.project).toBe("default");
+		expect(spec.workspace).toBe("default");
 		expect(spec.provider).toBe("fake");
 		expect(spec.fake_scenario).toBe("perfect");
 		expect(spec.fake_seed).toBe(42);
@@ -83,18 +83,19 @@ describe("buildLaunchSpec", () => {
 	});
 });
 
-describe("launchRun api wrapper", () => {
-	it("posts to /api/projects/<p>/runs with the constructed spec", async () => {
+describe("RunStore.launch", () => {
+	it("posts to /api/workspaces/<w>/runs with the constructed spec", async () => {
 		const fetchSpy = vi.fn(async () => ({
 			ok: true,
-			json: async () => [{ run_id: "r1", project: "default", session_id: "s", sweep_id: null }],
+			json: async () => [{ run_id: "r1", workspace: "default", session_id: "s", sweep_id: null }],
 		})) as unknown as typeof fetch;
 		const spec = buildLaunchSpec(baseInput);
-		await launchRun(spec, fetchSpy);
+		const store = new RunStore(fetchSpy);
+		await store.launch(spec.workspace, spec);
 		const calls = (fetchSpy as unknown as { mock: { calls: unknown[][] } }).mock.calls;
 		expect(calls.length).toBe(1);
 		const [url, init] = calls[0] as [string, RequestInit];
-		expect(url).toBe("/api/projects/default/runs");
+		expect(url).toBe("/api/workspaces/default/runs");
 		expect(init.method).toBe("POST");
 		expect(JSON.parse(init.body as string)).toEqual(spec);
 	});

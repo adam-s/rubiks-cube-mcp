@@ -15,7 +15,7 @@ beforeEach(() => {
 			ok: true,
 			json: async () => ({
 				run_id: "run-1",
-				project: "default",
+				workspace: "default",
 				session_id: "sess-1",
 				status: "solved",
 				is_solved: true,
@@ -44,7 +44,7 @@ describe("Inspector", () => {
 	});
 
 	it("renders RunInspector when ui.focused.kind === 'run'", () => {
-		ui.focused = { kind: "run", id: "run-1", project: "default", session_id: "sess-1" };
+		ui.focused = { kind: "run", id: "run-1", workspace: "default", session_id: "sess-1" };
 		const { getByTestId } = render(Inspector, { props: { events: [] } });
 		expect(getByTestId("run-inspector")).toBeTruthy();
 	});

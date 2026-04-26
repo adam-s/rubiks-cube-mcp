@@ -19,7 +19,7 @@ beforeEach(() => {
 			ok: true,
 			json: async () => ({
 				run_id: "run-1",
-				project: "default",
+				workspace: "default",
 				session_id: "sess-1",
 				status: "solved",
 				is_solved: true,
@@ -35,6 +35,12 @@ beforeEach(() => {
 				duration_ms: null,
 				model: "gpt-4o-mini",
 				provider: "openai",
+				// allow notes endpoint to also resolve to JSON
+				comments: [],
+				tags: [],
+				label: "",
+				score: null,
+				updated_ns: 0,
 			}),
 		})
 	);
@@ -43,7 +49,7 @@ beforeEach(() => {
 describe("RunInspector verbs", () => {
 	it("renders Re-run, Sweep, Copy id, Open JSONL — and no Cancel when not live", async () => {
 		const { findByTestId, queryByTestId } = render(RunInspector, {
-			props: { run_id: "run-1", project: "default", session_id: "sess-1" },
+			props: { run_id: "run-1", workspace: "default", session_id: "sess-1" },
 		});
 		await findByTestId("run-act-rerun");
 		expect(queryByTestId("run-act-sweep")).toBeTruthy();
@@ -54,7 +60,7 @@ describe("RunInspector verbs", () => {
 
 	it("Re-run opens the LauncherDialog in single mode", async () => {
 		const { findByTestId } = render(RunInspector, {
-			props: { run_id: "run-1", project: "default", session_id: "sess-1" },
+			props: { run_id: "run-1", workspace: "default", session_id: "sess-1" },
 		});
 		const btn = await findByTestId("run-act-rerun");
 		await fireEvent.click(btn);
@@ -64,7 +70,7 @@ describe("RunInspector verbs", () => {
 
 	it("Sweep opens the LauncherDialog in sweep mode", async () => {
 		const { findByTestId } = render(RunInspector, {
-			props: { run_id: "run-1", project: "default", session_id: "sess-1" },
+			props: { run_id: "run-1", workspace: "default", session_id: "sess-1" },
 		});
 		const btn = await findByTestId("run-act-sweep");
 		await fireEvent.click(btn);
@@ -78,7 +84,7 @@ describe("RunInspector verbs", () => {
 				"run-1",
 				{
 					run_id: "run-1",
-					project: "default",
+					workspace: "default",
 					session_id: "sess-1",
 					kind: "solver",
 					started_ns: Date.now() * 1e6,
@@ -89,7 +95,7 @@ describe("RunInspector verbs", () => {
 			],
 		]);
 		const { findByTestId } = render(RunInspector, {
-			props: { run_id: "run-1", project: "default", session_id: "sess-1" },
+			props: { run_id: "run-1", workspace: "default", session_id: "sess-1" },
 		});
 		await waitFor(() => findByTestId("run-act-cancel"));
 	});

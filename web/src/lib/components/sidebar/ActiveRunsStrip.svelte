@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { ui } from "$lib/stores/ui.svelte";
-	import { cancelRun } from "$lib/api";
+	import { runStore } from "$lib/assets/RunStore";
 	import { X } from "lucide-svelte";
 
 	const items = $derived(Array.from(ui.activeRuns.values()));
 
 	async function onCancel(run_id: string) {
 		try {
-			await cancelRun(run_id);
+			await runStore.cancel(run_id);
 		} catch {
 			/* ignore */
 		}

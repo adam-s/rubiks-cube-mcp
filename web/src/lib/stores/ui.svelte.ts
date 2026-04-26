@@ -38,17 +38,17 @@ export interface FocusedRef {
 	id: string;
 	// Run focus carries the session for the WS subscription.
 	session_id?: string;
-	project?: string;
+	workspace?: string;
 }
 
 export interface SidebarFilters {
 	providers: Set<string>;
 	statuses: Set<string>;
-	projects: Set<string>;
+	workspaces: Set<string>;
 }
 
 function createUiStore() {
-	let selectedProjectId = $state<string | null>(null);
+	let selectedWorkspaceId = $state<string | null>(null);
 	let selectedSessionId = $state<string | null>(null);
 	let selectedRunId = $state<string | null>(null);
 	let selectedEventId = $state<string | null>(null);
@@ -69,7 +69,7 @@ function createUiStore() {
 	let sidebarFilters = $state<SidebarFilters>({
 		providers: loadSet("filters.providers"),
 		statuses: loadSet("filters.statuses"),
-		projects: loadSet("filters.projects"),
+		workspaces: loadSet("filters.workspaces"),
 	});
 	let currentT = $state<number | null>(null);
 	let expandedTrace = $state<Set<string>>(new Set());
@@ -80,18 +80,18 @@ function createUiStore() {
 	function persistFilters() {
 		saveSet("filters.providers", sidebarFilters.providers);
 		saveSet("filters.statuses", sidebarFilters.statuses);
-		saveSet("filters.projects", sidebarFilters.projects);
+		saveSet("filters.workspaces", sidebarFilters.workspaces);
 	}
 
 	return {
-		get selectedProjectId() { return selectedProjectId; },
-		set selectedProjectId(v) { selectedProjectId = v; },
+		get selectedWorkspaceId() { return selectedWorkspaceId; },
+		set selectedWorkspaceId(v) { selectedWorkspaceId = v; },
 		get selectedSessionId() { return selectedSessionId; },
 		set selectedSessionId(v) { selectedSessionId = v; },
 		get selectedRunId() { return selectedRunId; },
 		set selectedRunId(v) {
 			selectedRunId = v;
-			if (v) focused = { kind: "run", id: v, session_id: selectedSessionId ?? undefined, project: selectedProjectId ?? undefined };
+			if (v) focused = { kind: "run", id: v, session_id: selectedSessionId ?? undefined, workspace: selectedWorkspaceId ?? undefined };
 			else if (focused?.kind === "run") focused = null;
 		},
 		get selectedEventId() { return selectedEventId; },
@@ -129,7 +129,7 @@ function createUiStore() {
 			if (v?.kind === "run") {
 				selectedRunId = v.id;
 				if (v.session_id) selectedSessionId = v.session_id;
-				if (v.project) selectedProjectId = v.project;
+				if (v.workspace) selectedWorkspaceId = v.workspace;
 				selectedEventId = null;
 			} else if (v?.kind === "event") {
 				selectedEventId = v.id;
@@ -193,7 +193,7 @@ function createUiStore() {
 			persistFilters();
 		},
 		clearSidebarFilters() {
-			sidebarFilters = { providers: new Set(), statuses: new Set(), projects: new Set() };
+			sidebarFilters = { providers: new Set(), statuses: new Set(), workspaces: new Set() };
 			persistFilters();
 		},
 	};

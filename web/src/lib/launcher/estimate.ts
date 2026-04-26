@@ -26,7 +26,7 @@ export function worstCaseCost(opts: {
 }
 
 export interface BuildSpecInput {
-	project: string;
+	workspace: string;
 	mode: "single" | "sweep";
 	agentId: string;
 	provider: string;
@@ -53,7 +53,7 @@ export function buildLaunchSpec(input: BuildSpecInput): import("$lib/api").Launc
 	if (input.seed !== null) config_override.seed = input.seed;
 
 	const spec: import("$lib/api").LaunchSpec = {
-		project: input.project,
+		workspace: input.workspace,
 		config_override,
 		max_turns: input.maxTurns,
 	};

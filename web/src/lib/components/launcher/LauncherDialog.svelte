@@ -4,14 +4,10 @@
 	import { Input } from "$lib/components/ui/input";
 	import { Badge } from "$lib/components/ui/badge";
 	import { ui } from "$lib/stores/ui.svelte";
-	import {
-		listAgents,
-		listPrompts,
-		launchRun,
-		type Agent,
-		type LaunchSpec,
-		type PromptListItem,
-	} from "$lib/api";
+	import type { Agent, LaunchSpec, PromptListItem } from "$lib/api";
+	import { agentStore } from "$lib/assets/AgentStore";
+	import { promptStore } from "$lib/assets/PromptStore";
+	import { runStore } from "$lib/assets/RunStore";
 	import { worstCaseCost, cartesian, buildLaunchSpec, MAX_SWEEP_COMBOS } from "$lib/launcher/estimate";
 
 	interface Props {
@@ -52,10 +48,10 @@
 
 	$effect(() => {
 		if (!open) return;
-		const proj = ui.selectedProjectId;
-		if (!proj) return;
-		listAgents(proj).then((a) => (agents = a)).catch(() => {});
-		listPrompts(proj).then((p) => (prompts = p)).catch(() => {});
+		const ws = ui.selectedWorkspaceId;
+		if (!ws) return;
+		agentStore.list({ workspace: ws }).then((a) => (agents = a)).catch(() => {});
+		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch(() => {});
 	});
 
 	$effect(() => {
@@ -120,7 +116,7 @@
 
 	function buildSpec(): LaunchSpec {
 		return buildLaunchSpec({
-			project: ui.selectedProjectId ?? "default",
+			workspace: ui.selectedWorkspaceId ?? "default",
 			mode,
 			agentId,
 			provider,
@@ -141,14 +137,14 @@
 		error = null;
 		try {
 			const spec = buildSpec();
-			const results = await launchRun(spec);
+			const results = await runStore.launch(spec.workspace, spec);
 			if (results.length > 0) {
 				const first = results[0];
 				ui.focused = {
 					kind: "run",
 					id: first.run_id,
 					session_id: first.session_id,
-					project: first.project,
+					workspace: first.workspace,
 				};
 			}
 			setOpen(false);

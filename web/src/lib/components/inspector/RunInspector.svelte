@@ -1,14 +1,16 @@
 <script lang="ts">
-	import { getRunSummary, cancelRun, type RunSummaryDetail } from "$lib/api";
+	import type { RunSummaryDetail } from "$lib/api";
+	import { runStore } from "$lib/assets/RunStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
+	import RunNotes from "./RunNotes.svelte";
 
 	interface Props {
 		run_id: string;
-		project: string;
+		workspace: string;
 		session_id: string;
 	}
-	let { run_id, project, session_id }: Props = $props();
+	let { run_id, workspace, session_id }: Props = $props();
 
 	let summary = $state<RunSummaryDetail | null>(null);
 	let error = $state<string | null>(null);
@@ -17,10 +19,10 @@
 		summary = null;
 		error = null;
 		const id = run_id;
-		const p = project;
+		const ws = workspace;
 		const s = session_id;
 		let cancelled = false;
-		getRunSummary(p, s, id)
+		runStore.summary(id, { workspace: ws, session: s })
 			.then((r) => { if (!cancelled) summary = r; })
 			.catch((e) => { if (!cancelled) error = (e as Error).message; });
 		return () => { cancelled = true; };
@@ -30,7 +32,7 @@
 	const cost = $derived(summary ? `$${summary.cost_usd.toFixed(4)}` : "—");
 
 	async function onCancel() {
-		try { await cancelRun(run_id); } catch { /* ignore */ }
+		try { await runStore.cancel(run_id); } catch { /* ignore */ }
 	}
 	function onRerun() {
 		ui.launchPrefill = { mode: "single" };
@@ -44,7 +46,7 @@
 		try { await navigator.clipboard?.writeText?.(run_id); } catch { /* ignore */ }
 	}
 	function onOpenJsonl() {
-		const url = `/api/projects/${encodeURIComponent(project)}/sessions/${encodeURIComponent(session_id)}/runs/${encodeURIComponent(run_id)}`;
+		const url = `/api/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session_id)}/runs/${encodeURIComponent(run_id)}`;
 		window.open(url, "_blank", "noopener");
 	}
 </script>
@@ -79,5 +81,7 @@
 			<button type="button" class="act" onclick={onCopyId} data-testid="run-act-copy">Copy run id</button>
 			<button type="button" class="act" onclick={onOpenJsonl} data-testid="run-act-jsonl">Open JSONL</button>
 		</div>
+
+		<RunNotes {run_id} />
 	{/if}
 </div>

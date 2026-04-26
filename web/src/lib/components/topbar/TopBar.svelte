@@ -48,7 +48,7 @@
 	>
 		<Menu class="h-5 w-5" />
 	</button>
-	<span class="font-medium">{ui.selectedProjectId ?? "—"}</span>
+	<span class="font-medium">{ui.selectedWorkspaceId ?? "—"}</span>
 	{#if runLabel}
 		<span class="text-muted-foreground">›</span>
 		<span class="font-mono text-xs">{runLabel}</span>

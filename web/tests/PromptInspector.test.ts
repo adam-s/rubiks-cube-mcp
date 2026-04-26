@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe("PromptInspector", () => {
 	it("renders the version chain newest-first", async () => {
-		const { findAllByTestId } = render(PromptInspector, { props: { prompt_id: "p1", project: "default" } });
+		const { findAllByTestId } = render(PromptInspector, { props: { prompt_id: "p1", workspace: "default" } });
 		const rows = await findAllByTestId("version-row");
 		expect(rows.length).toBe(3);
 		expect(rows[0].textContent).toContain("v3");
@@ -36,26 +36,21 @@ describe("PromptInspector", () => {
 	});
 
 	it("the head version is marked '(head)'", async () => {
-		const { findAllByTestId } = render(PromptInspector, { props: { prompt_id: "p1", project: "default" } });
+		const { findAllByTestId } = render(PromptInspector, { props: { prompt_id: "p1", workspace: "default" } });
 		const rows = await findAllByTestId("version-row");
 		expect(rows[0].textContent).toContain("head");
 	});
 
-	it("createOrVersionPrompt with id grows the chain (sends POST with id)", async () => {
-		// PromptInspector's New-version button submits via createOrVersionPrompt
-		// passing the prompt's id; the API contract is what matters here.
+	it("PromptStore.put sends id+body POST to the prompts endpoint", async () => {
 		const calls: { url: string; init: RequestInit }[] = [];
 		const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
 			calls.push({ url, init: init ?? {} });
 			return { ok: true, json: async () => PROMPT } as unknown as Response;
 		});
-		const { createOrVersionPrompt } = await import("$lib/api");
-		await createOrVersionPrompt(
-			"default",
-			{ id: "p1", body: "fresh body" },
-			fakeFetch as unknown as typeof fetch
-		);
-		expect(calls[0].url).toBe("/api/projects/default/prompts");
+		const { PromptStore } = await import("$lib/assets/PromptStore");
+		const s = new PromptStore(fakeFetch as unknown as typeof fetch);
+		await s.put({ workspace: "default", prompt: { id: "p1", body: "fresh body" } });
+		expect(calls[0].url).toBe("/api/workspaces/default/prompts");
 		expect(calls[0].init.method).toBe("POST");
 		const body = JSON.parse(calls[0].init.body as string);
 		expect(body.id).toBe("p1");

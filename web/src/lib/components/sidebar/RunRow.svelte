@@ -51,7 +51,7 @@
 			kind: "run",
 			id: run.run_id,
 			session_id: run.session_id,
-			project: run.project,
+			workspace: run.workspace,
 		};
 	}
 </script>

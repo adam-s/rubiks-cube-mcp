@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { listPrompts, listAgents, type Agent, type PromptListItem } from "$lib/api";
+	import type { Agent, PromptListItem } from "$lib/api";
+	import { promptStore } from "$lib/assets/PromptStore";
+	import { agentStore } from "$lib/assets/AgentStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { Badge } from "$lib/components/ui/badge";
 	import { Button } from "$lib/components/ui/button";
@@ -14,11 +16,11 @@
 	let loadVersion = $state(0);
 
 	$effect(() => {
-		const proj = ui.selectedProjectId;
+		const ws = ui.selectedWorkspaceId;
 		void loadVersion;
-		if (!proj) return;
-		listPrompts(proj).then((p) => (prompts = p)).catch(() => {});
-		listAgents(proj).then((a) => (agents = a)).catch(() => {});
+		if (!ws) return;
+		promptStore.list({ workspace: ws }).then((p) => (prompts = p)).catch(() => {});
+		agentStore.list({ workspace: ws }).then((a) => (agents = a)).catch(() => {});
 	});
 
 	function refresh() { loadVersion += 1; }

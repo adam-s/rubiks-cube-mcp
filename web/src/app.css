@@ -268,3 +268,78 @@ body {
 	font-size: 10.5px; color: var(--text-muted); justify-self: end;
 }
 
+
+/* RunNotes (inspector tail) */
+.dash-run-notes {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border-top: 1px solid var(--border-soft);
+	font-size: 11px;
+}
+.dash-run-notes .th {
+	font-size: 10px;
+	letter-spacing: 0.06em;
+	color: var(--text-muted);
+}
+.dash-run-notes .err { color: var(--status-error); }
+.dash-run-notes .row {
+	display: grid;
+	grid-template-columns: 64px 1fr;
+	align-items: start;
+	gap: 6px;
+}
+.dash-run-notes .row > span:first-child {
+	color: var(--text-muted);
+	text-transform: uppercase;
+	font-size: 9.5px;
+	letter-spacing: 0.06em;
+	padding-top: 4px;
+}
+.dash-run-notes input[type="text"], .dash-run-notes textarea {
+	background: var(--surface-1);
+	border: 1px solid var(--border-soft);
+	border-radius: 4px;
+	padding: 4px 6px;
+	font: inherit;
+	color: inherit;
+}
+.dash-run-notes .chips {
+	display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+}
+.dash-run-notes .chip {
+	background: var(--surface-2);
+	border: 1px solid var(--border-soft);
+	border-radius: 999px;
+	padding: 2px 8px;
+	font-size: 10px;
+}
+.dash-run-notes .chip-input {
+	min-width: 60px;
+	flex: 1;
+}
+.dash-run-notes .muted { color: var(--text-muted); }
+.dash-run-notes .comments {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.dash-run-notes .comment {
+	display: flex; gap: 6px; font-size: 11px;
+}
+.dash-run-notes .comment .author { color: var(--text-muted); }
+.dash-run-notes .composer {
+	display: flex; gap: 6px; align-items: flex-start;
+}
+.dash-run-notes .composer textarea { flex: 1; }
+.dash-run-notes .composer button {
+	background: var(--surface-2);
+	border: 1px solid var(--border-soft);
+	border-radius: 4px;
+	padding: 4px 10px;
+	font-size: 11px;
+}

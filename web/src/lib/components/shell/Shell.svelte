@@ -12,7 +12,7 @@
 	let socket = $state<SessionSocket | null>(null);
 
 	$effect(() => {
-		const p = ui.selectedProjectId;
+		const p = ui.selectedWorkspaceId;
 		const s = ui.selectedSessionId;
 		if (!p || !s) {
 			socket = null;

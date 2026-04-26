@@ -21,7 +21,7 @@ class FakeWS {
 	send(_: string) {}
 }
 
-describe("project socket run_ended handling", () => {
+describe("workspace socket run_ended handling", () => {
 	beforeEach(() => {
 		FakeWS.instances = [];
 		ui.activeRuns = new Map();
@@ -34,9 +34,8 @@ describe("project socket run_ended handling", () => {
 	});
 
 	it("removes run from ui.activeRuns when run_ended arrives", async () => {
-		const { createProjectSocket } = await import("$lib/realtime/socket.svelte");
-		const sock = createProjectSocket("default");
-		// Wait microtask so WS instance exists.
+		const { createWorkspaceSocket } = await import("$lib/realtime/socket.svelte");
+		const sock = createWorkspaceSocket("default");
 		const ws = FakeWS.instances[0];
 		expect(ws).toBeTruthy();
 		ws.onopen?.(new Event("open"));
@@ -44,7 +43,7 @@ describe("project socket run_ended handling", () => {
 		const started = {
 			type: "run_started",
 			run_id: "r1",
-			project: "default",
+			workspace: "default",
 			session_id: "s1",
 			meta: {},
 		};
@@ -54,7 +53,7 @@ describe("project socket run_ended handling", () => {
 		const ended = {
 			type: "run_ended",
 			run_id: "r1",
-			project: "default",
+			workspace: "default",
 			session_id: "s1",
 		};
 		ws.onmessage?.(new MessageEvent("message", { data: JSON.stringify(ended) }));

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import * as Dialog from "$lib/components/ui/dialog";
 	import { Button } from "$lib/components/ui/button";
-	import { createOrVersionPrompt, type Prompt } from "$lib/api";
+	import type { Prompt } from "$lib/api";
+	import { promptStore } from "$lib/assets/PromptStore";
 	import { ui } from "$lib/stores/ui.svelte";
 
 	interface Props {
@@ -23,8 +24,8 @@
 		submitting = true;
 		error = null;
 		try {
-			const proj = ui.selectedProjectId ?? "default";
-			const p = await createOrVersionPrompt(proj, { id: promptId, body });
+			const ws = ui.selectedWorkspaceId ?? "default";
+			const p = await promptStore.put({ workspace: ws, prompt: { id: promptId, body } });
 			onCreated?.(p);
 			setOpen(false);
 		} catch (e) {

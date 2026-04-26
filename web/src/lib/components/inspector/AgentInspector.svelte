@@ -1,13 +1,8 @@
 <script lang="ts">
-	import {
-		getAgent,
-		listPrompts,
-		listRecentRuns,
-		createAgent,
-		type Agent,
-		type PromptListItem,
-		type RecentRun,
-	} from "$lib/api";
+	import type { Agent, PromptListItem, RecentRun } from "$lib/api";
+	import { agentStore } from "$lib/assets/AgentStore";
+	import { promptStore } from "$lib/assets/PromptStore";
+	import { runStore } from "$lib/assets/RunStore";
 	import { Badge } from "$lib/components/ui/badge";
 	import { Button } from "$lib/components/ui/button";
 	import { ui } from "$lib/stores/ui.svelte";
@@ -17,9 +12,9 @@
 
 	interface Props {
 		agent_id: string;
-		project: string;
+		workspace: string;
 	}
-	let { agent_id, project }: Props = $props();
+	let { agent_id, workspace }: Props = $props();
 
 	let agent = $state<Agent | null>(null);
 	let prompts = $state<PromptListItem[]>([]);
@@ -36,12 +31,12 @@
 
 	$effect(() => {
 		const id = agent_id;
-		const p = project;
+		const ws = workspace;
 		void reload;
 		let cancelled = false;
-		getAgent(p, id).then((a) => { if (!cancelled) agent = a; }).catch((e) => { if (!cancelled) error = (e as Error).message; });
-		listPrompts(p).then((pp) => { if (!cancelled) prompts = pp; }).catch(() => {});
-		listRecentRuns(p, 50).then((rr) => { if (!cancelled) recentRuns = rr; }).catch(() => {});
+		agentStore.get(id, { workspace: ws }).then((a) => { if (!cancelled) agent = a; }).catch((e) => { if (!cancelled) error = (e as Error).message; });
+		promptStore.list({ workspace: ws }).then((pp) => { if (!cancelled) prompts = pp; }).catch(() => {});
+		runStore.recent(ws, 50).then((rr) => { if (!cancelled) recentRuns = rr; }).catch(() => {});
 		return () => { cancelled = true; };
 	});
 
@@ -63,16 +58,19 @@
 
 	async function duplicate() {
 		if (!agent) return;
-		const proj = ui.selectedProjectId ?? project;
+		const ws = ui.selectedWorkspaceId ?? workspace;
 		try {
-			const dup = await createAgent(proj, {
-				name: agent.name + " (copy)",
-				provider: agent.provider,
-				model: agent.model,
-				tool_set: agent.tool_set,
-				prompt_id: agent.prompt_id,
-				kind: agent.kind,
-				default_config: agent.default_config,
+			const dup = await agentStore.put({
+				workspace: ws,
+				agent: {
+					name: agent.name + " (copy)",
+					provider: agent.provider,
+					model: agent.model,
+					tool_set: agent.tool_set,
+					prompt_id: agent.prompt_id,
+					kind: agent.kind,
+					default_config: agent.default_config,
+				},
 			});
 			ui.focused = { kind: "agent", id: dup.id };
 		} catch (e) {
