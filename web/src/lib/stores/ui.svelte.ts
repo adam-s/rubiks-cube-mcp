@@ -1,0 +1,200 @@
+// Svelte 5 runes-based UI store. Exported as a single mutable object so other
+// modules can import { ui } and read/write fields reactively.
+import { browser } from "$app/environment";
+import type { ActiveRunMeta } from "$lib/api";
+
+const LS_PREFIX = "rubiks-dash:";
+
+function loadLS<T>(key: string, fallback: T): T {
+	if (!browser) return fallback;
+	try {
+		const raw = localStorage.getItem(LS_PREFIX + key);
+		if (raw === null) return fallback;
+		return JSON.parse(raw) as T;
+	} catch {
+		return fallback;
+	}
+}
+function saveLS(key: string, val: unknown): void {
+	if (!browser) return;
+	try {
+		localStorage.setItem(LS_PREFIX + key, JSON.stringify(val));
+	} catch {
+		/* ignore */
+	}
+}
+
+function loadSet(key: string): Set<string> {
+	const arr = loadLS<string[]>(key, []);
+	return new Set(arr);
+}
+function saveSet(key: string, val: Set<string>): void {
+	saveLS(key, Array.from(val));
+}
+
+export type FocusKind = "run" | "prompt" | "agent" | "event";
+export interface FocusedRef {
+	kind: FocusKind;
+	id: string;
+	// Run focus carries the session for the WS subscription.
+	session_id?: string;
+	project?: string;
+}
+
+export interface SidebarFilters {
+	providers: Set<string>;
+	statuses: Set<string>;
+	projects: Set<string>;
+}
+
+function createUiStore() {
+	let selectedProjectId = $state<string | null>(null);
+	let selectedSessionId = $state<string | null>(null);
+	let selectedRunId = $state<string | null>(null);
+	let selectedEventId = $state<string | null>(null);
+	let expandedEventIds = $state<Set<string>>(new Set());
+	let activeKindFilters = $state<Set<string>>(new Set());
+	let activeToolFilters = $state<Set<string>>(new Set());
+	let searchQuery = $state<string>("");
+	let autoFollow = $state<boolean>(true);
+	let mobileNavOpen = $state<boolean>(false);
+	let sidebarWidth = $state<number>(loadLS<number>("sidebarWidth", 280));
+	let theme = $state<"light" | "dark">(loadLS<"light" | "dark">("theme", "dark"));
+
+	let focused = $state<FocusedRef | null>(null);
+	let launchDialogOpen = $state<boolean>(false);
+	let librarySection = $state<"runs" | "prompts" | "agents">("runs");
+	let activeRuns = $state<Map<string, ActiveRunMeta>>(new Map());
+	let sidebarFilters = $state<SidebarFilters>({
+		providers: loadSet("filters.providers"),
+		statuses: loadSet("filters.statuses"),
+		projects: loadSet("filters.projects"),
+	});
+	let currentT = $state<number | null>(null);
+	let expandedTrace = $state<Set<string>>(new Set());
+	let playing = $state<boolean>(false);
+	let playbackSpeed = $state<number>(1);
+	let timecodeMode = $state<"wall" | "index">("wall");
+
+	function persistFilters() {
+		saveSet("filters.providers", sidebarFilters.providers);
+		saveSet("filters.statuses", sidebarFilters.statuses);
+		saveSet("filters.projects", sidebarFilters.projects);
+	}
+
+	return {
+		get selectedProjectId() { return selectedProjectId; },
+		set selectedProjectId(v) { selectedProjectId = v; },
+		get selectedSessionId() { return selectedSessionId; },
+		set selectedSessionId(v) { selectedSessionId = v; },
+		get selectedRunId() { return selectedRunId; },
+		set selectedRunId(v) {
+			selectedRunId = v;
+			if (v) focused = { kind: "run", id: v, session_id: selectedSessionId ?? undefined, project: selectedProjectId ?? undefined };
+			else if (focused?.kind === "run") focused = null;
+		},
+		get selectedEventId() { return selectedEventId; },
+		set selectedEventId(v) {
+			selectedEventId = v;
+			if (v) focused = { kind: "event", id: v };
+			else if (focused?.kind === "event") focused = null;
+		},
+		get expandedEventIds() { return expandedEventIds; },
+		set expandedEventIds(v) { expandedEventIds = v; },
+		get activeKindFilters() { return activeKindFilters; },
+		set activeKindFilters(v) { activeKindFilters = v; },
+		get activeToolFilters() { return activeToolFilters; },
+		set activeToolFilters(v) { activeToolFilters = v; },
+		get searchQuery() { return searchQuery; },
+		set searchQuery(v) { searchQuery = v; },
+		get autoFollow() { return autoFollow; },
+		set autoFollow(v) { autoFollow = v; },
+		get mobileNavOpen() { return mobileNavOpen; },
+		set mobileNavOpen(v) { mobileNavOpen = v; },
+		get sidebarWidth() { return sidebarWidth; },
+		set sidebarWidth(v) {
+			sidebarWidth = v;
+			saveLS("sidebarWidth", v);
+		},
+		get theme() { return theme; },
+		set theme(v) {
+			theme = v;
+			saveLS("theme", v);
+		},
+
+		get focused() { return focused; },
+		set focused(v) {
+			focused = v;
+			if (v?.kind === "run") {
+				selectedRunId = v.id;
+				if (v.session_id) selectedSessionId = v.session_id;
+				if (v.project) selectedProjectId = v.project;
+				selectedEventId = null;
+			} else if (v?.kind === "event") {
+				selectedEventId = v.id;
+			} else if (v === null) {
+				selectedRunId = null;
+				selectedEventId = null;
+			}
+		},
+		get launchDialogOpen() { return launchDialogOpen; },
+		set launchDialogOpen(v) { launchDialogOpen = v; },
+		get librarySection() { return librarySection; },
+		set librarySection(v) { librarySection = v; },
+		get activeRuns() { return activeRuns; },
+		set activeRuns(v) { activeRuns = v; },
+		get sidebarFilters() { return sidebarFilters; },
+		set sidebarFilters(v) { sidebarFilters = v; persistFilters(); },
+		get currentT() { return currentT; },
+		set currentT(v) { currentT = v; },
+		get expandedTrace() { return expandedTrace; },
+		set expandedTrace(v) { expandedTrace = v; },
+		toggleTrace(id: string) {
+			const next = new Set(expandedTrace);
+			if (next.has(id)) next.delete(id); else next.add(id);
+			expandedTrace = next;
+		},
+		get playing() { return playing; },
+		set playing(v) { playing = v; },
+		get playbackSpeed() { return playbackSpeed; },
+		set playbackSpeed(v) { playbackSpeed = v; },
+		get timecodeMode() { return timecodeMode; },
+		set timecodeMode(v) { timecodeMode = v; },
+
+		toggleExpanded(id: string) {
+			const next = new Set(expandedEventIds);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			expandedEventIds = next;
+		},
+		toggleKindFilter(kind: string) {
+			const next = new Set(activeKindFilters);
+			if (next.has(kind)) next.delete(kind);
+			else next.add(kind);
+			activeKindFilters = next;
+		},
+		toggleToolFilter(tool: string) {
+			const next = new Set(activeToolFilters);
+			if (next.has(tool)) next.delete(tool);
+			else next.add(tool);
+			activeToolFilters = next;
+		},
+		clearKindFilters() { activeKindFilters = new Set(); },
+		clearToolFilters() { activeToolFilters = new Set(); },
+
+		toggleSidebarFilter(group: keyof SidebarFilters, value: string) {
+			const cur = new Set(sidebarFilters[group]);
+			if (cur.has(value)) cur.delete(value);
+			else cur.add(value);
+			sidebarFilters = { ...sidebarFilters, [group]: cur };
+			persistFilters();
+		},
+		clearSidebarFilters() {
+			sidebarFilters = { providers: new Set(), statuses: new Set(), projects: new Set() };
+			persistFilters();
+		},
+	};
+}
+
+export const ui = createUiStore();
+export type UiStore = ReturnType<typeof createUiStore>;

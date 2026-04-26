@@ -1,0 +1,545 @@
+"""Control plane: launch + register + cancel runs.
+
+Runs come from one of two execution backends:
+
+- In-process: `harness.Runner.run()` (OpenAI / fake providers). One asyncio
+  Task per run, tracked in `RunRegistry`. Cancelling cancels the Task; the
+  runner records `status="cancelled"` in its `finally:` block.
+- Subprocess: `harness.run_claude_code()`. Same Task wrapping, but the
+  registry also keeps a handle to the `asyncio.subprocess.Process` so an
+  external cancel can `terminate()` it directly.
+
+The launcher resolves Agent + Prompt artifacts (when referenced by id),
+expands `axes` into a cartesian sweep, and emits `run_started` /
+`run_cancelled` lifecycle messages on the project channel of the Hub.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import os
+import secrets
+import time
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable
+
+import observe
+from fastapi import HTTPException
+from harness import Budget, RunConfig, Runner
+from harness.claude_code import run_claude_code
+from harness.providers.fake import (
+    scenario_flail_then_quit,
+    scenario_perfect_solve,
+    scenario_use_hint,
+)
+
+
+def assert_launch_allowed() -> None:
+    """403 unless `RUBIKS_DASHBOARD_ALLOW_LAUNCH=1`. Default off — the
+    dashboard is read-only by default to guard against an unauthenticated
+    listener accepting commands."""
+    if os.environ.get("RUBIKS_DASHBOARD_ALLOW_LAUNCH") != "1":
+        raise HTTPException(
+            status_code=403,
+            detail="control endpoints disabled; set RUBIKS_DASHBOARD_ALLOW_LAUNCH=1",
+        )
+
+
+@dataclass
+class LaunchSpec:
+    project: str
+    agent_id: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    prompt_id: str | None = None
+    prompt_version_id: str | None = None
+    prompt_text: str | None = None
+    tools: list[str] | None = None
+    config_override: dict[str, Any] = field(default_factory=dict)
+    axes: dict[str, list[Any]] | None = None
+    parent_run_id: str | None = None
+    max_turns: int | None = None
+    wall_seconds: float | None = None
+    # Fake-provider scenarios for tests + smoke runs without spending money.
+    fake_scenario: str | None = None
+    fake_seed: int = 42
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "LaunchSpec":
+        allowed = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        return cls(**{k: v for k, v in d.items() if k in allowed})
+
+
+@dataclass
+class RunHandle:
+    run_id: str
+    project: str
+    session_id: str
+    kind: str  # 'openai' | 'claude_code' | 'fake'
+    task: asyncio.Task[Any]
+    parent_run_id: str | None = None
+    sweep_id: str | None = None
+    proc: asyncio.subprocess.Process | None = None
+    started_ns: int = 0
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    async def cancel(self) -> None:
+        if self.proc is not None:
+            try:
+                self.proc.terminate()
+            except ProcessLookupError:
+                pass
+        if not self.task.done():
+            self.task.cancel()
+            try:
+                await self.task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+
+
+class RunRegistry:
+    def __init__(self) -> None:
+        self._by_id: dict[str, RunHandle] = {}
+        self._lock = asyncio.Lock()
+
+    async def register(self, handle: RunHandle) -> None:
+        async with self._lock:
+            self._by_id[handle.run_id] = handle
+
+    async def unregister(self, run_id: str) -> None:
+        async with self._lock:
+            self._by_id.pop(run_id, None)
+
+    def get(self, run_id: str) -> RunHandle | None:
+        return self._by_id.get(run_id)
+
+    def active(self) -> list[dict[str, Any]]:
+        out = []
+        for h in self._by_id.values():
+            out.append(
+                {
+                    "run_id": h.run_id,
+                    "project": h.project,
+                    "session_id": h.session_id,
+                    "kind": h.kind,
+                    "started_ns": h.started_ns,
+                    "parent_run_id": h.parent_run_id,
+                    "sweep_id": h.sweep_id,
+                    "meta": h.meta,
+                }
+            )
+        return out
+
+    async def cancel(self, run_id: str) -> bool:
+        h = self._by_id.get(run_id)
+        if h is None:
+            return False
+        await h.cancel()
+        await self.unregister(run_id)
+        return True
+
+    async def cancel_descendants(self, run_id: str) -> list[str]:
+        """Cancel any active handles whose parent_run_id chains back to run_id."""
+        cancelled_ids: list[str] = []
+        frontier = {run_id}
+        while frontier:
+            # Snapshot under the lock, then await cancels outside it (cancel
+            # can take time; holding the lock across awaits would serialize
+            # unrelated registry ops and risk deadlock with task `finally:`
+            # blocks calling unregister()).
+            async with self._lock:
+                victims = [
+                    (rid, self._by_id[rid])
+                    for rid in list(self._by_id)
+                    if self._by_id[rid].parent_run_id in frontier
+                ]
+            next_frontier: set[str] = set()
+            for rid, h in victims:
+                await h.cancel()
+                cancelled_ids.append(rid)
+                next_frontier.add(rid)
+            frontier = next_frontier
+        return cancelled_ids
+
+
+def _new_id() -> str:
+    return f"{int(time.time())}-{secrets.token_hex(8)}"
+
+
+def _resolve_prompt(spec: LaunchSpec) -> tuple[str, str | None, str | None]:
+    """Return (prompt_text, prompt_id, prompt_version_id).
+
+    If the caller named a specific `prompt_version_id` that doesn't exist,
+    raise — silently falling back to head would run a different prompt than
+    the caller asked for.
+    """
+    if spec.prompt_id:
+        prompt = observe.get_prompt(spec.project, spec.prompt_id)
+        if spec.prompt_version_id is None:
+            version = prompt.head
+        else:
+            version = next(
+                (v for v in prompt.versions if v.id == spec.prompt_version_id), None
+            )
+            if version is None:
+                raise ValueError(
+                    f"prompt version not found: {spec.prompt_id}/{spec.prompt_version_id}"
+                )
+        return version.body, prompt.id, version.id
+    return (spec.prompt_text or "", None, None)
+
+
+def _resolve_agent(spec: LaunchSpec) -> dict[str, Any]:
+    """Fold an Agent's defaults under the spec. Spec values override."""
+    if not spec.agent_id:
+        return {}
+    agent = observe.get_agent(spec.project, spec.agent_id)
+    out: dict[str, Any] = {
+        "provider": agent.provider,
+        "model": agent.model,
+        "tool_set": agent.tool_set,
+        "default_config": dict(agent.default_config),
+        "prompt_id": agent.prompt_id,
+    }
+    return out
+
+
+def _expand_axes(axes: dict[str, list[Any]] | None) -> list[dict[str, Any]]:
+    if not axes:
+        return [{}]
+    keys = list(axes.keys())
+    grids = [axes[k] for k in keys]
+    for k, g in zip(keys, grids):
+        if not isinstance(g, list) or len(g) == 0:
+            raise HTTPException(status_code=400, detail=f"axes['{k}'] must be a non-empty list")
+    return [dict(zip(keys, combo)) for combo in itertools.product(*grids)]
+
+
+# Hard cap on cartesian sweep size. A typo like `seed: list(range(10000))`
+# would otherwise fan out into thousands of paid runs / OOM the dashboard.
+# Mirror this constant in `web/src/lib/launcher/estimate.ts`.
+_MAX_SWEEP_COMBOS = 64
+
+FAKE_SCENARIOS = ("perfect", "hint", "flail")
+
+# `tool_set` is a tag gating which MCP tools the agent is allowed to call.
+# Today only the cube tool set exists; reject anything else at the API
+# boundary rather than silently ignoring it.
+_SUPPORTED_TOOL_SETS = ("cube",)
+
+
+def _fake_provider_for(scenario: str, seed: int):
+    if scenario == "perfect":
+        return scenario_perfect_solve(scramble_seed=seed, scramble_length=4)
+    if scenario == "hint":
+        return scenario_use_hint(scramble_seed=seed, scramble_length=4)
+    if scenario == "flail":
+        return scenario_flail_then_quit(turns=2, seed=seed)
+    raise ValueError(f"unknown fake scenario: {scenario}")
+
+
+async def _run_in_process_fake(
+    *,
+    spec: LaunchSpec,
+    project: str,
+    session_id: str,
+    run_id: str,
+    prompt_text: str,
+    prompt_id: str | None,
+    prompt_version_id: str | None,
+    sweep_id: str | None,
+    combo: dict[str, Any],
+    max_turns: int | None = None,
+    budget_usd: float = 1.0,
+    seed: int | None = None,
+) -> None:
+    """In-process Runner.run with the fake provider. Used by tests + sweeps."""
+    from harness.tools import MCPSession
+
+    scenario = spec.fake_scenario or "perfect"
+    eff_seed = int(seed if seed is not None else combo.get("seed", spec.fake_seed))
+    provider = _fake_provider_for(scenario, eff_seed)
+    cfg = RunConfig(
+        provider=provider,
+        prompt=prompt_text or "solve",
+        max_turns=int(max_turns if max_turns is not None else (spec.max_turns or 6)),
+        project=project,
+        session_id=session_id,
+        run_id=run_id,
+        prompt_id=prompt_id,
+        prompt_version_id=prompt_version_id,
+        agent_id=spec.agent_id,
+        parent_run_id=spec.parent_run_id,
+        sweep_id=sweep_id,
+        run_meta={"provider": "fake", **combo},
+    )
+    runner = Runner(budget=Budget(cap_usd=float(budget_usd)))
+    async with MCPSession() as session:
+        await runner.run(cfg, session)
+
+
+async def launch(
+    spec: LaunchSpec,
+    *,
+    registry: RunRegistry,
+    publish: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
+) -> list[dict[str, Any]]:
+    """Resolve agent/prompt, expand sweep, kick off one tracked task per combo.
+
+    Returns a list of `{run_id, project, session_id, sweep_id?}` dicts (one per
+    cartesian combo, or one if no axes).
+    """
+    agent_resolved = _resolve_agent(spec)
+    agent_default_config: dict[str, Any] = {}
+    if agent_resolved:
+        if spec.provider is None:
+            spec.provider = agent_resolved["provider"]
+        if spec.model is None:
+            spec.model = agent_resolved.get("model")
+        if spec.prompt_id is None:
+            spec.prompt_id = agent_resolved.get("prompt_id")
+        agent_default_config = dict(agent_resolved.get("default_config") or {})
+        agent_tool_set = agent_resolved.get("tool_set")
+        if agent_tool_set is not None and agent_tool_set not in _SUPPORTED_TOOL_SETS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"unsupported tool_set: {agent_tool_set!r}; supported: {list(_SUPPORTED_TOOL_SETS)}",
+            )
+
+    prompt_text, prompt_id, prompt_version_id = _resolve_prompt(spec)
+
+    combos = _expand_axes(spec.axes)
+    if len(combos) > _MAX_SWEEP_COMBOS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"sweep too large: {len(combos)} combos exceeds cap of {_MAX_SWEEP_COMBOS}",
+        )
+    sweep_id = _new_id() if (spec.axes and len(combos) > 1) else None
+    provider_name = (spec.provider or "fake").lower()
+
+    out: list[dict[str, Any]] = []
+    for combo in combos:
+        # Mint a fresh session per launch so sweep entries are siblings
+        # under one project (the existing CLI session model is per-launch).
+        session_id = observe.start_session(
+            project=spec.project,
+            meta={"provider": provider_name, "sweep_id": sweep_id, **combo},
+        )
+        run_id = _new_id()
+        # Layered config: agent default → spec.config_override → combo (sweep).
+        # Later wins. Used to derive max_turns / wall_seconds / budget_usd / seed.
+        merged_cfg: dict[str, Any] = {**agent_default_config, **(spec.config_override or {}), **combo}
+        eff_max_turns = int(merged_cfg.get("max_turns", spec.max_turns or 6))
+        eff_wall_seconds = float(merged_cfg.get("wall_seconds", spec.wall_seconds or 120.0))
+        eff_budget_usd = float(merged_cfg.get("budget_usd", merged_cfg.get("budget", 1.0)))
+        eff_seed = int(merged_cfg.get("seed", spec.fake_seed))
+        # Apply axes overrides at the spec layer so both providers honor them.
+        combo_model = combo.get("model", spec.model)
+
+        if provider_name == "claude_code":
+            kind = "claude_code"
+
+            async def _drive(
+                *,
+                run_id=run_id,
+                session_id=session_id,
+                prompt_text=prompt_text,
+                prompt_id=prompt_id,
+                prompt_version_id=prompt_version_id,
+                sweep_id=sweep_id,
+                model=combo_model,
+                _spec=spec,
+                _max_turns=eff_max_turns,
+                _wall_seconds=eff_wall_seconds,
+                _on_proc,
+            ) -> None:
+                cfg = RunConfig(
+                    project=_spec.project,
+                    session_id=session_id,
+                    run_id=run_id,
+                    prompt=prompt_text or "solve the cube",
+                    max_turns=_max_turns,
+                    prompt_id=prompt_id,
+                    prompt_version_id=prompt_version_id,
+                    agent_id=_spec.agent_id,
+                    parent_run_id=_spec.parent_run_id,
+                    sweep_id=sweep_id,
+                )
+                await run_claude_code(
+                    cfg,
+                    model=model,
+                    wall_seconds=_wall_seconds,
+                    on_proc=_on_proc,
+                )
+        elif provider_name == "fake":
+            kind = "fake"
+
+            async def _drive(
+                *,
+                combo=combo,
+                session_id=session_id,
+                run_id=run_id,
+                prompt_text=prompt_text,
+                prompt_id=prompt_id,
+                prompt_version_id=prompt_version_id,
+                sweep_id=sweep_id,
+                _spec=spec,
+                _max_turns=eff_max_turns,
+                _budget_usd=eff_budget_usd,
+                _seed=eff_seed,
+                _on_proc=None,
+            ) -> None:
+                await _run_in_process_fake(
+                    spec=_spec,
+                    project=_spec.project,
+                    session_id=session_id,
+                    run_id=run_id,
+                    prompt_text=prompt_text or "",
+                    prompt_id=prompt_id,
+                    prompt_version_id=prompt_version_id,
+                    sweep_id=sweep_id,
+                    combo=combo,
+                    max_turns=_max_turns,
+                    budget_usd=_budget_usd,
+                    seed=_seed,
+                )
+        elif provider_name == "openai":
+            kind = "openai"
+
+            async def _drive(
+                *,
+                combo=combo,
+                session_id=session_id,
+                run_id=run_id,
+                prompt_text=prompt_text,
+                prompt_id=prompt_id,
+                prompt_version_id=prompt_version_id,
+                sweep_id=sweep_id,
+                model=combo_model,
+                _spec=spec,
+                _max_turns=eff_max_turns,
+                _budget_usd=eff_budget_usd,
+                _on_proc=None,
+            ) -> None:
+                from harness.providers.openai import OpenAIProvider
+                from harness.tools import MCPSession
+
+                if not model:
+                    raise HTTPException(status_code=400, detail="openai provider requires a model")
+                provider = OpenAIProvider(model=model)
+                cfg = RunConfig(
+                    provider=provider,
+                    prompt=prompt_text or "solve the cube",
+                    max_turns=_max_turns,
+                    project=_spec.project,
+                    session_id=session_id,
+                    run_id=run_id,
+                    prompt_id=prompt_id,
+                    prompt_version_id=prompt_version_id,
+                    agent_id=_spec.agent_id,
+                    parent_run_id=_spec.parent_run_id,
+                    sweep_id=sweep_id,
+                    pricing_key=model,
+                    run_meta={"provider": "openai", "model": model, **combo},
+                )
+                runner = Runner(budget=Budget(cap_usd=_budget_usd))
+                async with MCPSession() as session:
+                    await runner.run(cfg, session)
+        elif provider_name == "anthropic":
+            raise HTTPException(
+                status_code=400,
+                detail="provider 'anthropic' is not supported; use 'claude_code' (the Claude CLI subprocess path)",
+            )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"provider '{provider_name}' not yet wired into control plane",
+            )
+
+        async def _wrapped(
+            *,
+            driver=_drive,
+            run_id=run_id,
+            session_id=session_id,
+            project=spec.project,
+            kind=kind,
+        ) -> None:
+            try:
+                if kind == "claude_code":
+                    def _on_proc(p, *, _rid=run_id) -> None:
+                        h = registry.get(_rid)
+                        if h is not None:
+                            h.proc = p
+                    await driver(_on_proc=_on_proc)
+                else:
+                    await driver()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                import logging
+                logging.getLogger("dashboard.control").exception(
+                    "control launch task failed for run %s", run_id
+                )
+            finally:
+                await registry.unregister(run_id)
+                if publish is not None:
+                    try:
+                        await publish(
+                            project,
+                            {
+                                "type": "run_ended",
+                                "run_id": run_id,
+                                "session_id": session_id,
+                                "project": project,
+                            },
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+
+        task = asyncio.create_task(_wrapped(), name=f"control:{run_id}")
+        handle = RunHandle(
+            run_id=run_id,
+            project=spec.project,
+            session_id=session_id,
+            kind=kind,
+            task=task,
+            parent_run_id=spec.parent_run_id,
+            sweep_id=sweep_id,
+            started_ns=time.time_ns(),
+            meta={"provider": provider_name, "model": combo_model, **combo},
+        )
+
+        await registry.register(handle)
+        if publish is not None:
+            await publish(
+                spec.project,
+                {
+                    "type": "run_started",
+                    "run_id": run_id,
+                    "session_id": session_id,
+                    "project": spec.project,
+                    "sweep_id": sweep_id,
+                    "kind": kind,
+                    "meta": handle.meta,
+                },
+            )
+        out.append(
+            {
+                "run_id": run_id,
+                "project": spec.project,
+                "session_id": session_id,
+                "sweep_id": sweep_id,
+            }
+        )
+
+    return out
+
+
+__all__ = [
+    "LaunchSpec",
+    "RunHandle",
+    "RunRegistry",
+    "assert_launch_allowed",
+    "launch",
+]

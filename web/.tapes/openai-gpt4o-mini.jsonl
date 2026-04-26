@@ -1,0 +1,22 @@
+{"ts_ns":1777099493949867000,"kind":"run_start","run_id":"1777099493-6c68d4","project":"default","session_id":"1777099493-a18e6f","scramble":"R U' D2 F2 L' B' L2 B' L2 U D B' D' B2 F L2 R' D R L F' R F' B R2","meta":{"scramble_length":25,"seed":null,"source":"harness"}}
+{"ts_ns":1777099493950220000,"kind":"tool_call","tool":"start_run","args":{"scramble":true,"scramble_length":25,"seed":null},"result_state":"BBULULDUUFDFFRLFDLFBLLFULULBRDRDBBFBRURFLFRDURRUBBRDDD","result":{"scramble_moves":"R U' D2 F2 L' B' L2 B' L2 U D B' D' B2 F L2 R' D R L F' R F' B R2"}}
+{"ts_ns":1777099494655432000,"kind":"tool_call","tool":"get_state","args":{},"result_state":"BBULULDUUFDFFRLFDLFBLLFULULBRDRDBBFBRURFLFRDURRUBBRDDD"}
+{"ts_ns":1777099496056260000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"R U' D2 F2 L' B' L2 B' L2 U D B' D' B2 F L2 R' D R L F' R F' B R2"},"result_state":"RBUUUDDBDFRLBRFLFRLRRFFURLUUDBDDDDUDFLFULLLBBFLURBFBRB"}
+{"ts_ns":1777099497243121000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"U D' F' L F B D B L D' L2 F U' L' F2 U L2 D' F' D U2 F R D B2 R' L2 F R U'"},"result_state":"BLLRUUDFFRFFDRRDLBBLDUFBFDBUFRBDUDFUUULRLBFLRUDLBBDRRL"}
+{"ts_ns":1777099498344345000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"L B' F' D2 F' L2 D L' U B' R' D2 F B D U' F U L D' B2"},"result_state":"URDUUFDRRURLFRBBDFFUBLFDULRRBDUDBBLLFLRDLDLFFBBLUBRDFU"}
+{"ts_ns":1777099499981409000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"L R' F D L2 R D' L' F2 U' F U B' D L' R2 D' B D L2 R' U'"},"result_state":"URFUUBDRLUDRLRRDRRRFFLFDDBFBLLUDBRDBLFBULFFLLUDBUBBUFD"}
+{"ts_ns":1777099501494014000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"R U R' U R U2 R' U R U R' U R U2 R' D R D'"},"result_state":"BBFRUDUULDLRBRFBRRFFBLFLFRLDUUUDBRDBDDLULFFLLUDRRBBUFD"}
+{"ts_ns":1777099503053821000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"U R U' R' U' R U R' D R D' U'"},"result_state":"BBLLUDRRLDLDRRFBRRFDBLFULFLURUUDBRDBDBUULFFLFFDRUBBUFD"}
+{"ts_ns":1777099504486899000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"D' R U R' U R U2 R' U R U R' U R U2 R'"},"result_state":"UDRBURDLFDDDRRFUFDBBLLFUBRRUBBRDDUURRDLULFLFLBLFUBBFLF"}
+{"ts_ns":1777099505408421000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"D' R U R' U R U2 R' U R U R' U R U2 R' D"},"result_state":"LRFDULDBBDBRRRFUFDLDRLFUBRRUBBRDDUURDLFULFLFLUDBUBBFLF"}
+{"ts_ns":1777099506430401000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"F R U R' U' F' U' F R U R' U' F' D F D'"},"result_state":"FDBLULFFRBDDBRFUFDLLDFFDRRRFBBRDDBURDBUULRLUULRLUBBFLU"}
+{"ts_ns":1777099507908234000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"D' F R U R' U' F' U R U' R' D"},"result_state":"FDBLULRRFRDDFRFUFUBDDFFLRRRFBBRDDBULDBDULRLUULBLUBBFLU"}
+{"ts_ns":1777099509300931000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"F R U R' U' F' U' F R U R' U' F' U R U' R' D"},"result_state":"DLDLUBFRUBDBLRFRRDRDRFFBLUUBRFUDBLDLLDDULRFLURFFUBBBFU"}
+{"ts_ns":1777099510632609000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"D' F R U R' U' F' U R U' R' D F D'"},"result_state":"DBDLUBURRUDBFRFFFULFBUFLBRDLBRRDDRULLDBULRUDDRLFUBBFLF"}
+{"ts_ns":1777099512576143000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"F' U L F L' U' F' U L F L' U'"},"result_state":"DBDLUDDFLBBLLRFBFURRURFFRRUDBRRDDRULLDBULUUDFBLFUBBFLF"}
+{"ts_ns":1777099515037051000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"F' R U' R U R' U' R U R' F"},"result_state":"DBBLUDDFULFURRBDFLRRBRFBFLRLFFRDURUBLDBULUUDURLFDBBDLF"}
+{"ts_ns":1777099516143478000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"F' R' F R U R' U' F R F' R' F U F' R'"},"result_state":"RLLUUUFFBLFUBRLDFUDLDRFDBDBRFRRDRRULDRLULBUDUBDFBBBFLF"}
+{"ts_ns":1777099517187765000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"U' R U R' U R U2 R' U R U R' U R U2 R' D R D'"},"result_state":"FFBUUDDLUBBDDRRUFULDRRFFBLBDBLRDRRULRFFULBUDRLLDUBBFLF"}
+{"ts_ns":1777099519082396000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"D R' U' R D' R' U R D R' U' R D'} />}   \n{"},"result":{"error":"unknown move: \"D'}\""}}
+{"ts_ns":1777099520123560000,"kind":"tool_call","tool":"apply_moves","args":{"moves":"U R U' R' U R U' R' D R D'"},"result_state":"DDUUUFDLRBLRLRDDFULDDRFBURLLUBRDRRULFFFULBUDBBBRFBBFLF"}
+{"ts_ns":1777099520124413000,"kind":"run_end","status":"max_turns"}

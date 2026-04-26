@@ -1,0 +1,19 @@
+[project]
+name = "harness"
+version = "0.1.0"
+description = "Agent harness: drives providers against the cube tools."
+requires-python = ">=3.12"
+dependencies = ["cube", "mcp>=1.2", "openai>=1.50"]
+
+[project.scripts]
+rubiks-harness = "harness.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/harness"]
+
+[tool.uv.sources]
+cube = { workspace = true }

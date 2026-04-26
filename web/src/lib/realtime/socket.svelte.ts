@@ -1,0 +1,282 @@
+import {
+	listActiveRuns,
+	listRecentRuns,
+	wsProjectUrl,
+	wsUrl,
+	type ActiveRunMeta,
+	type RealtimeMessage,
+	type RecentRun,
+	type RunEvent,
+} from "$lib/api";
+import { ui } from "$lib/stores/ui.svelte";
+
+export type SocketStatus = "idle" | "connecting" | "live" | "reconnecting" | "closed";
+
+export interface SessionSocket {
+	readonly events: RunEvent[];
+	readonly status: SocketStatus;
+	disconnect(): void;
+}
+
+export function createSessionSocket(project: string, session: string): SessionSocket {
+	let events = $state<RunEvent[]>([]);
+	let status = $state<SocketStatus>("idle");
+	let ws: WebSocket | null = null;
+	let buffer: RunEvent[] = [];
+	let flushScheduled = false;
+	let reconnectAttempts = 0;
+	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	let closed = false;
+
+	function scheduleFlush() {
+		if (flushScheduled) return;
+		flushScheduled = true;
+		const cb = () => {
+			flushScheduled = false;
+			flush();
+		};
+		if (typeof requestAnimationFrame !== "undefined") {
+			setTimeout(() => requestAnimationFrame(cb), 100);
+		} else {
+			setTimeout(cb, 100);
+		}
+	}
+
+	function flush() {
+		if (buffer.length === 0) return;
+		events = [...events, ...buffer];
+		buffer = [];
+	}
+
+	function handleMessage(msg: RealtimeMessage) {
+		switch (msg.type) {
+			case "snapshot_start":
+				events = [];
+				buffer = [];
+				return;
+			case "event":
+				buffer.push({ ...msg.event, run_id: msg.run_id });
+				scheduleFlush();
+				return;
+			case "snapshot_end":
+				flush();
+				return;
+			case "run_start":
+				buffer.push({
+					ts_ns: msg.ts_ns ?? Date.now() * 1e6,
+					kind: "run_start",
+					run_id: msg.run_id,
+				});
+				scheduleFlush();
+				return;
+			case "run_end":
+				buffer.push({
+					ts_ns: msg.ts_ns ?? Date.now() * 1e6,
+					kind: "run_end",
+					run_id: msg.run_id,
+				});
+				scheduleFlush();
+				return;
+			case "run_started":
+			case "run_cancelled":
+			case "ping":
+				return;
+		}
+	}
+
+	function scheduleReconnect() {
+		if (closed) return;
+		status = "reconnecting";
+		reconnectAttempts += 1;
+		const delay = Math.min(30000, 3000 * Math.pow(1.5, reconnectAttempts - 1));
+		reconnectTimer = setTimeout(connect, delay);
+	}
+
+	function connect() {
+		if (closed) return;
+		status = reconnectAttempts === 0 ? "connecting" : "reconnecting";
+		try {
+			ws = new WebSocket(wsUrl(project, session));
+		} catch {
+			scheduleReconnect();
+			return;
+		}
+		ws.onopen = () => {
+			reconnectAttempts = 0;
+			status = "live";
+		};
+		ws.onmessage = (ev) => {
+			let msg: RealtimeMessage;
+			try {
+				msg = JSON.parse(ev.data) as RealtimeMessage;
+			} catch {
+				return;
+			}
+			handleMessage(msg);
+		};
+		ws.onerror = () => {
+			// onclose handles reconnect
+		};
+		ws.onclose = () => {
+			ws = null;
+			if (closed) {
+				status = "closed";
+				return;
+			}
+			scheduleReconnect();
+		};
+	}
+
+	connect();
+
+	return {
+		get events() {
+			return events;
+		},
+		get status() {
+			return status;
+		},
+		disconnect() {
+			closed = true;
+			if (reconnectTimer) {
+				clearTimeout(reconnectTimer);
+				reconnectTimer = null;
+			}
+			if (ws) {
+				try {
+					ws.close();
+				} catch {
+					/* ignore */
+				}
+				ws = null;
+			}
+			status = "closed";
+		},
+	};
+}
+
+export interface ProjectSocket {
+	readonly recent: RecentRun[];
+	readonly status: SocketStatus;
+	disconnect(): void;
+	refresh(): Promise<void>;
+}
+
+export function createProjectSocket(project: string): ProjectSocket {
+	let recent = $state<RecentRun[]>([]);
+	let status = $state<SocketStatus>("idle");
+	let ws: WebSocket | null = null;
+	let reconnectAttempts = 0;
+	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	let closed = false;
+
+	async function refresh() {
+		try {
+			const [rs, active] = await Promise.all([
+				listRecentRuns(project, 50),
+				listActiveRuns(),
+			]);
+			recent = rs;
+			const next = new Map<string, ActiveRunMeta>();
+			for (const a of active) {
+				if (a.project === project) next.set(a.run_id, a);
+			}
+			ui.activeRuns = next;
+		} catch {
+			/* ignore */
+		}
+	}
+
+	function scheduleReconnect() {
+		if (closed) return;
+		status = "reconnecting";
+		reconnectAttempts += 1;
+		const delay = Math.min(30000, 3000 * Math.pow(1.5, reconnectAttempts - 1));
+		reconnectTimer = setTimeout(connect, delay);
+	}
+
+	function handleMessage(msg: RealtimeMessage) {
+		if (msg.type === "run_started") {
+			const next = new Map(ui.activeRuns);
+			next.set(msg.run_id, {
+				run_id: msg.run_id,
+				project: msg.project,
+				session_id: msg.session_id,
+				kind: "openai",
+				started_ns: msg.ts_ns ?? Date.now() * 1e6,
+				parent_run_id: null,
+				sweep_id: null,
+				meta: msg.meta ?? {},
+			});
+			ui.activeRuns = next;
+			void refresh();
+		} else if (msg.type === "run_cancelled" || msg.type === "run_ended") {
+			const next = new Map(ui.activeRuns);
+			next.delete(msg.run_id);
+			ui.activeRuns = next;
+			void refresh();
+		}
+	}
+
+	function connect() {
+		if (closed) return;
+		status = reconnectAttempts === 0 ? "connecting" : "reconnecting";
+		try {
+			ws = new WebSocket(wsProjectUrl(project));
+		} catch {
+			scheduleReconnect();
+			return;
+		}
+		ws.onopen = () => {
+			reconnectAttempts = 0;
+			status = "live";
+			void refresh();
+		};
+		ws.onmessage = (ev) => {
+			let msg: RealtimeMessage;
+			try {
+				msg = JSON.parse(ev.data) as RealtimeMessage;
+			} catch {
+				return;
+			}
+			handleMessage(msg);
+		};
+		ws.onerror = () => {};
+		ws.onclose = () => {
+			ws = null;
+			if (closed) {
+				status = "closed";
+				return;
+			}
+			scheduleReconnect();
+		};
+	}
+
+	connect();
+
+	return {
+		get recent() {
+			return recent;
+		},
+		get status() {
+			return status;
+		},
+		refresh,
+		disconnect() {
+			closed = true;
+			if (reconnectTimer) {
+				clearTimeout(reconnectTimer);
+				reconnectTimer = null;
+			}
+			if (ws) {
+				try {
+					ws.close();
+				} catch {
+					/* ignore */
+				}
+				ws = null;
+			}
+			status = "closed";
+		},
+	};
+}

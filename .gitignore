@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# uv / venv
+.venv/
+.python-version
+# (uv.lock IS committed)
+
+# Node / Svelte
+web/node_modules/
+web/build/
+web/.svelte-kit/
+web/.snapshots/
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Local data — runs live in $XDG_DATA_HOME, never in repo
+data/
+
+# Claude Code (per-user, not the project-shared .claude/)
+.claude/settings.local.json
+.hypothesis/
+.env
