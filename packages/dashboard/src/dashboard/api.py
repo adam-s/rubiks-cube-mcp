@@ -8,7 +8,7 @@ from typing import Any
 
 import observe
 from cube import SOLVED
-from fastapi import APIRouter, Body, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 
 from dashboard.control import FAKE_SCENARIOS, LaunchSpec, RunRegistry, assert_launch_allowed, launch
 from dashboard.realtime import Hub
@@ -371,26 +371,200 @@ def api_recent_runs(workspace: str, limit: int = 50) -> list[dict[str, Any]]:
 # ---- Run notes (sidecar) ----------------------------------------------------
 
 
-def _find_run_jsonl(run_id: str) -> Path | None:
-    """Scan workspaces/*/sessions/*/runs/<run_id>.jsonl. Returns first match."""
+# Notes payload limits.
+_NOTES_MAX_BODY_BYTES = 256 * 1024
+_NOTES_MAX_LABEL = 200
+_NOTES_MAX_TAG = 64
+_NOTES_MAX_TAGS = 64
+_NOTES_MAX_COMMENTS = 1000
+_NOTES_MAX_COMMENT_BODY = 8 * 1024
+
+
+def _find_run_jsonl_matches(run_id: str) -> list[Path]:
+    """Enumerate every workspaces/*/sessions/*/runs/<run_id>.jsonl match.
+
+    Workspace and session directory names are validated with `_safe_slug`;
+    dirs that fail validation are skipped silently.
+    """
     try:
         _safe_slug(run_id)
     except ValueError:
-        return None
+        return []
     root = workspaces_root()
     if not root.exists():
-        return None
+        return []
+    matches: list[Path] = []
     for ws in root.iterdir():
         if not ws.is_dir():
+            continue
+        try:
+            _safe_slug(ws.name)
+        except ValueError:
             continue
         sessions = ws / "sessions"
         if not sessions.exists():
             continue
         for s in sessions.iterdir():
+            if not s.is_dir():
+                continue
+            try:
+                _safe_slug(s.name)
+            except ValueError:
+                continue
             candidate = s / "runs" / f"{run_id}.jsonl"
             if candidate.exists():
-                return candidate
-    return None
+                matches.append(candidate)
+    return matches
+
+
+def _resolve_run_jsonl_unique(run_id: str) -> Path:
+    """Return the single matching run JSONL or raise.
+
+    404 if no match, 409 if multiple matches across workspaces.
+    """
+    matches = _find_run_jsonl_matches(run_id)
+    if not matches:
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    if len(matches) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail=f"run id {run_id!r} is ambiguous: {len(matches)} matches across workspaces",
+        )
+    return matches[0]
+
+
+def _scoped_run_jsonl(workspace: str, session_id: str, run_id: str) -> Path:
+    p = observe.run_path(workspace, session_id, run_id)
+    if not p.exists():
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    return p
+
+
+def _pick(d: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
+    return {k: d[k] for k in allowed if k in d}
+
+
+def _coerce_int(v: Any, field: str) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=f"{field} must be int-coercible") from e
+
+
+def _coerce_score(v: Any) -> float | None:
+    if v is None:
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail="score must be float or null") from e
+
+
+def _build_run_notes(run_id: str, body: dict[str, Any]) -> RunNotes:
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="notes body must be an object")
+
+    label = body.get("label", "") or ""
+    if not isinstance(label, str):
+        raise HTTPException(status_code=400, detail="label must be a string")
+    if len(label) > _NOTES_MAX_LABEL:
+        raise HTTPException(
+            status_code=400, detail=f"label exceeds {_NOTES_MAX_LABEL} chars"
+        )
+
+    raw_tags = body.get("tags") or []
+    if not isinstance(raw_tags, list):
+        raise HTTPException(status_code=400, detail="tags must be a list")
+    if len(raw_tags) > _NOTES_MAX_TAGS:
+        raise HTTPException(status_code=400, detail=f"too many tags (max {_NOTES_MAX_TAGS})")
+    tags: list[str] = []
+    for t in raw_tags:
+        if not isinstance(t, str):
+            raise HTTPException(status_code=400, detail="each tag must be a string")
+        if len(t) > _NOTES_MAX_TAG:
+            raise HTTPException(
+                status_code=400, detail=f"tag exceeds {_NOTES_MAX_TAG} chars"
+            )
+        tags.append(t)
+
+    score = _coerce_score(body.get("score"))
+
+    raw_comments = body.get("comments", []) or []
+    if not isinstance(raw_comments, list):
+        raise HTTPException(status_code=400, detail="comments must be a list")
+    if len(raw_comments) > _NOTES_MAX_COMMENTS:
+        raise HTTPException(
+            status_code=400, detail=f"too many comments (max {_NOTES_MAX_COMMENTS})"
+        )
+    comments: list[Comment] = []
+    for c in raw_comments:
+        if not isinstance(c, dict):
+            raise HTTPException(status_code=400, detail="each comment must be an object")
+        picked = _pick(c, ("ts_ns", "author", "body"))
+        if "ts_ns" not in picked or "author" not in picked or "body" not in picked:
+            raise HTTPException(
+                status_code=400,
+                detail="each comment requires ts_ns, author, body",
+            )
+        if not isinstance(picked["author"], str) or not isinstance(picked["body"], str):
+            raise HTTPException(
+                status_code=400, detail="comment author/body must be strings"
+            )
+        if len(picked["body"]) > _NOTES_MAX_COMMENT_BODY:
+            raise HTTPException(
+                status_code=400,
+                detail=f"comment body exceeds {_NOTES_MAX_COMMENT_BODY} bytes",
+            )
+        picked["ts_ns"] = _coerce_int(picked["ts_ns"], "ts_ns")
+        try:
+            comments.append(Comment(**picked))
+        except (TypeError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=f"invalid comment: {e}") from e
+
+    try:
+        return RunNotes(
+            run_id=run_id,
+            label=label,
+            tags=tags,
+            score=score,
+            comments=comments,
+        )
+    except (TypeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=f"invalid notes: {e}") from e
+
+
+async def _read_notes_body(request: Request) -> dict[str, Any]:
+    """Enforce the 256 KiB cap before JSON parsing.
+
+    Trusts Content-Length when present; otherwise reads the raw body and
+    enforces the cap on the bytes we actually received.
+    """
+    cl = request.headers.get("content-length")
+    if cl is not None:
+        try:
+            if int(cl) > _NOTES_MAX_BODY_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"request body exceeds {_NOTES_MAX_BODY_BYTES} bytes",
+                )
+        except ValueError:
+            pass
+    raw = await request.body()
+    if len(raw) > _NOTES_MAX_BODY_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"request body exceeds {_NOTES_MAX_BODY_BYTES} bytes",
+        )
+    if not raw:
+        return {}
+    import json as _json
+    try:
+        doc = _json.loads(raw)
+    except _json.JSONDecodeError as e:
+        raise HTTPException(status_code=400, detail=f"invalid JSON: {e}") from e
+    if not isinstance(doc, dict):
+        raise HTTPException(status_code=400, detail="notes body must be a JSON object")
+    return doc
 
 
 @router.get("/api/runs/{run_id}/notes")
@@ -399,9 +573,7 @@ def api_get_run_notes(run_id: str) -> dict[str, Any]:
         _safe_slug(run_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    jsonl = _find_run_jsonl(run_id)
-    if jsonl is None:
-        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    jsonl = _resolve_run_jsonl_unique(run_id)
     notes = read_notes(notes_path(jsonl), run_id=run_id)
     return asdict(notes)
 
@@ -410,22 +582,45 @@ def api_get_run_notes(run_id: str) -> dict[str, Any]:
     "/api/runs/{run_id}/notes",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_put_run_notes(run_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def api_put_run_notes(run_id: str, request: Request) -> dict[str, Any]:
     try:
         _safe_slug(run_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    jsonl = _find_run_jsonl(run_id)
-    if jsonl is None:
-        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
-    comments = [Comment(**c) for c in body.get("comments", [])]
-    notes = RunNotes(
-        run_id=run_id,
-        label=body.get("label", ""),
-        tags=list(body.get("tags") or []),
-        score=body.get("score"),
-        comments=comments,
-    )
+    body = await _read_notes_body(request)
+    jsonl = _resolve_run_jsonl_unique(run_id)
+    notes = _build_run_notes(run_id, body)
+    written = write_notes(notes_path(jsonl), notes)
+    return asdict(written)
+
+
+@router.get(
+    "/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/notes",
+)
+def api_get_run_notes_scoped(
+    workspace: str, session_id: str, run_id: str
+) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
+    jsonl = _scoped_run_jsonl(workspace, session_id, run_id)
+    notes = read_notes(notes_path(jsonl), run_id=run_id)
+    return asdict(notes)
+
+
+@router.put(
+    "/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/notes",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_put_run_notes_scoped(
+    workspace: str, session_id: str, run_id: str, request: Request
+) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
+    body = await _read_notes_body(request)
+    jsonl = _scoped_run_jsonl(workspace, session_id, run_id)
+    notes = _build_run_notes(run_id, body)
     written = write_notes(notes_path(jsonl), notes)
     return asdict(written)
 
