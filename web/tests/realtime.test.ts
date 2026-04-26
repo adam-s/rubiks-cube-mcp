@@ -60,4 +60,47 @@ describe("workspace socket run_ended handling", () => {
 		expect(ui.activeRuns.has("r1")).toBe(false);
 		sock.disconnect();
 	});
+
+	it("drops stale refresh response when workspace selection changed", async () => {
+		// Simulate rapid A -> B switch: A's refresh is in-flight, user selects
+		// B, A's response lands -- it must NOT overwrite ui.activeRuns.
+		let resolveActive: ((v: { ok: boolean; json: () => Promise<unknown> }) => void) | null = null;
+		(globalThis as any).fetch = vi.fn(async (url: string) => {
+			if (url.includes("/active")) {
+				return new Promise((r) => {
+					resolveActive = r as typeof resolveActive;
+				});
+			}
+			return { ok: true, json: async () => [] };
+		});
+
+		ui.selectedWorkspaceId = "A";
+		const { createWorkspaceSocket } = await import("$lib/realtime/socket.svelte");
+		const sockA = createWorkspaceSocket("A");
+		const wsA = FakeWS.instances[0];
+		wsA.onopen?.(new Event("open"));
+		// refresh() is now awaiting the /active fetch.
+
+		// User switches to B before A's response arrives.
+		ui.selectedWorkspaceId = "B";
+		// Pre-seed B's runs to assert they are NOT clobbered.
+		ui.activeRuns = new Map([
+			["b1", { run_id: "b1", workspace: "B", session_id: "s", kind: "openai", started_ns: 1, parent_run_id: null, sweep_id: null, meta: {} }],
+		]);
+
+		// Now A's /active resolves with an A-run -- must be dropped.
+		resolveActive!({
+			ok: true,
+			json: async () => [
+				{ run_id: "a1", workspace: "A", session_id: "s", kind: "openai", started_ns: 0, parent_run_id: null, sweep_id: null, meta: {} },
+			],
+		});
+		// Yield so the awaited Promise.all settles.
+		await new Promise((r) => setTimeout(r, 0));
+
+		expect(ui.activeRuns.has("a1")).toBe(false);
+		expect(ui.activeRuns.has("b1")).toBe(true);
+		sockA.disconnect();
+		ui.selectedWorkspaceId = null;
+	});
 });

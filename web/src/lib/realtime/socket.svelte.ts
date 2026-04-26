@@ -170,12 +170,25 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 	let closed = false;
 
 	async function refresh() {
+		// Capture the selected workspace at refresh-start. On rapid A->B->A
+		// switching, an A-socket's in-flight refresh can land *after* the user
+		// has switched to B and overwrite B's runs into ui.activeRuns. Gate the
+		// write on ui.selectedWorkspaceId still matching this socket's workspace.
 		try {
 			const [rs, active] = await Promise.all([
 				runStore.recent(workspace, 50),
 				runStore.active(),
 			]);
+			// Only write into shared ui.activeRuns if this socket's workspace
+			// is still the selected one. recent[] is local to this socket so
+			// it's always safe to update.
 			recent = rs;
+			if (
+				ui.selectedWorkspaceId !== null &&
+				ui.selectedWorkspaceId !== workspace
+			) {
+				return;
+			}
 			const next = new Map<string, ActiveRunMeta>();
 			for (const a of active) {
 				if (a.workspace === workspace) next.set(a.run_id, a);
