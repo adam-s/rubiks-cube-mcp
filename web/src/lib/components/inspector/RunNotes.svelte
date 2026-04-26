@@ -3,8 +3,8 @@
 	import { runStore } from "$lib/assets/RunStore";
 	import { timeago } from "$lib/format";
 
-	interface Props { run_id: string; }
-	let { run_id }: Props = $props();
+	interface Props { run_id: string; workspace: string; session_id: string; }
+	let { run_id, workspace, session_id }: Props = $props();
 
 	let notes = $state<RunNotes | null>(null);
 	let label = $state("");
@@ -16,7 +16,7 @@
 	$effect(() => {
 		const id = run_id;
 		let cancelled = false;
-		runStore.notes(id)
+		runStore.notes(workspace, session_id, id)
 			.then((n) => {
 				if (cancelled) return;
 				notes = n;
@@ -37,7 +37,7 @@
 			...partial,
 		};
 		try {
-			const out = await runStore.updateNotes(run_id, body);
+			const out = await runStore.updateNotes(workspace, session_id, run_id, body);
 			notes = out;
 		} catch (e) {
 			error = (e as Error).message;

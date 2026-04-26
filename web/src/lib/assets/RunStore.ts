@@ -110,15 +110,24 @@ export class RunStore {
 
 	// ---- Notes sidecar ----------------------------------------------------
 
-	notes(run_id: string): Promise<RunNotes> {
+	private notesUrl(workspace: string, session_id: string, run_id: string): string {
+		return `/api/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session_id)}/runs/${encodeURIComponent(run_id)}/notes`;
+	}
+
+	notes(workspace: string, session_id: string, run_id: string): Promise<RunNotes> {
 		return apiFetch<RunNotes>(
-			`/api/runs/${encodeURIComponent(run_id)}/notes`,
+			this.notesUrl(workspace, session_id, run_id),
 			undefined,
 			this.fetchFn,
 		);
 	}
 
-	updateNotes(run_id: string, partial: Partial<RunNotes>): Promise<RunNotes> {
+	updateNotes(
+		workspace: string,
+		session_id: string,
+		run_id: string,
+		partial: Partial<RunNotes>,
+	): Promise<RunNotes> {
 		// Dedup identical consecutive payloads within DEDUP_MS. The previous
 		// in-flight chain entry already holds the latest server state, so
 		// returning it is safe and gives callers the same RunNotes shape.
@@ -145,7 +154,7 @@ export class RunStore {
 			// each other.
 			const body = base ? { ...base, ...partial } : partial;
 			return apiFetch<RunNotes>(
-				`/api/runs/${encodeURIComponent(run_id)}/notes`,
+				this.notesUrl(workspace, session_id, run_id),
 				{
 					method: "PUT",
 					headers: { "content-type": "application/json" },

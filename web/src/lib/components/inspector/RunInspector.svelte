@@ -82,6 +82,6 @@
 			<button type="button" class="act" onclick={onOpenJsonl} data-testid="run-act-jsonl">Open JSONL</button>
 		</div>
 
-		<RunNotes {run_id} />
+		<RunNotes {run_id} {workspace} {session_id} />
 	{/if}
 </div>

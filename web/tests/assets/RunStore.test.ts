@@ -57,23 +57,25 @@ describe("RunStore", () => {
 		expect(captured!.init.method).toBe("POST");
 	});
 
-	it("notes(runId) GETs /api/runs/{id}/notes", async () => {
+	it("notes() GETs the workspace-scoped notes path", async () => {
 		const f = fakeFetch(() => ({ ok: true, json: async () => NOTES }) as unknown as Response);
 		const s = new RunStore(f);
-		const n = await s.notes("r1");
+		const n = await s.notes("ws", "sess", "r1");
 		expect(n.run_id).toBe("r1");
-		expect((f as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0]).toBe("/api/runs/r1/notes");
+		expect((f as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][0]).toBe(
+			"/api/workspaces/ws/sessions/sess/runs/r1/notes",
+		);
 	});
 
-	it("updateNotes() PUTs payload to /api/runs/{id}/notes", async () => {
+	it("updateNotes() PUTs payload to the workspace-scoped notes path", async () => {
 		let captured: { url: string; init: RequestInit } | null = null;
 		const f = fakeFetch((url, init) => {
 			captured = { url, init: init ?? {} };
 			return { ok: true, json: async () => ({ ...NOTES, label: "hi" }) } as unknown as Response;
 		});
 		const s = new RunStore(f);
-		const out = await s.updateNotes("r1", { label: "hi" });
-		expect(captured!.url).toBe("/api/runs/r1/notes");
+		const out = await s.updateNotes("ws", "sess", "r1", { label: "hi" });
+		expect(captured!.url).toBe("/api/workspaces/ws/sessions/sess/runs/r1/notes");
 		expect(captured!.init.method).toBe("PUT");
 		expect(JSON.parse(captured!.init.body as string)).toEqual({ label: "hi" });
 		expect(out.label).toBe("hi");
@@ -97,8 +99,8 @@ describe("RunStore", () => {
 		}) as unknown as typeof fetch;
 
 		const s = new RunStore(f);
-		const p1 = s.updateNotes("r1", { label: "alpha" });
-		const p2 = s.updateNotes("r1", { tags: ["x", "y"] });
+		const p1 = s.updateNotes("ws", "sess", "r1", { label: "alpha" });
+		const p2 = s.updateNotes("ws", "sess", "r1", { tags: ["x", "y"] });
 		resolveFirst!({ ok: true, json: async () => ({ ...NOTES, label: "alpha" }) } as unknown as Response);
 		const [a, b] = await Promise.all([p1, p2]);
 		expect(a.label).toBe("alpha");
@@ -114,8 +116,8 @@ describe("RunStore", () => {
 	it("updateNotes() dedupes identical consecutive payloads within 300ms", async () => {
 		const f = fakeFetch(() => ({ ok: true, json: async () => NOTES }) as unknown as Response);
 		const s = new RunStore(f);
-		const p1 = s.updateNotes("r1", { label: "same" });
-		const p2 = s.updateNotes("r1", { label: "same" });
+		const p1 = s.updateNotes("ws", "sess", "r1", { label: "same" });
+		const p2 = s.updateNotes("ws", "sess", "r1", { label: "same" });
 		await Promise.all([p1, p2]);
 		expect((f as unknown as { mock: { calls: unknown[][] } }).mock.calls.length).toBe(1);
 	});
@@ -123,6 +125,6 @@ describe("RunStore", () => {
 	it("notes(runId) throws on 404", async () => {
 		const f = fakeFetch(() => ({ ok: false, status: 404, text: async () => "x" }) as unknown as Response);
 		const s = new RunStore(f);
-		await expect(s.notes("missing")).rejects.toMatchObject({ status: 404 });
+		await expect(s.notes("ws", "sess", "missing")).rejects.toMatchObject({ status: 404 });
 	});
 });
