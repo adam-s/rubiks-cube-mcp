@@ -20,8 +20,9 @@ import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Iterator
 
+from observe._io import atomic_write_json
 from observe.paths import _safe_slug, data_dir
 
 
@@ -90,13 +91,6 @@ class Workspace:
     updated_ns: int = 0
 
 
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
-
-
 class WorkspaceStore:
     """Global store: lists/creates/updates/deletes workspaces.
 
@@ -157,7 +151,7 @@ class WorkspaceStore:
                 created_ns=existing.created_ns if existing else (asset.created_ns or now),
                 updated_ns=now,
             )
-            _atomic_write_json(path, asdict(merged))
+            atomic_write_json(path, asdict(merged))
             return merged
 
     def delete(self, asset_id: str, *, workspace: str | None = None) -> None:  # noqa: ARG002

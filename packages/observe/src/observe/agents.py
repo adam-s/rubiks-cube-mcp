@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
-import secrets
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from observe._io import atomic_write_json, new_id
 from observe.paths import workspace_dir
 
 
@@ -17,10 +16,6 @@ def agents_dir(workspace: str) -> Path:
     p = workspace_dir(workspace) / "agents"
     p.mkdir(parents=True, exist_ok=True)
     return p
-
-
-def _new_id() -> str:
-    return f"{int(time.time())}-{secrets.token_hex(8)}"
 
 
 @dataclass(frozen=True)
@@ -39,13 +34,6 @@ class Agent:
 
 def _path(workspace: str, agent_id: str) -> Path:
     return agents_dir(workspace) / f"{agent_id}.json"
-
-
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 class AgentStore:
@@ -81,7 +69,7 @@ class AgentStore:
             raise TypeError("tool_set must be a string registry name (e.g. 'cube')")
         now = time.time_ns()
         if not asset.id:
-            aid = _new_id()
+            aid = new_id()
             agent = Agent(
                 id=aid,
                 name=asset.name,
@@ -94,7 +82,7 @@ class AgentStore:
                 created_ns=now,
                 updated_ns=now,
             )
-            _atomic_write_json(_path(workspace, aid), asdict(agent))
+            atomic_write_json(_path(workspace, aid), asdict(agent))
             return agent
 
         p = _path(workspace, asset.id)
@@ -113,7 +101,7 @@ class AgentStore:
             created_ns=cur.created_ns,
             updated_ns=now,
         )
-        _atomic_write_json(p, asdict(merged))
+        atomic_write_json(p, asdict(merged))
         return merged
 
     def delete(self, asset_id: str, *, workspace: str | None = None) -> None:

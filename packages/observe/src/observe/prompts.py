@@ -9,13 +9,12 @@ prev.id`; identical bodies are idempotent and return the head.
 from __future__ import annotations
 
 import json
-import os
-import secrets
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from observe._io import atomic_write_json, new_id
 from observe.paths import workspace_dir
 
 
@@ -23,10 +22,6 @@ def prompts_dir(workspace: str) -> Path:
     p = workspace_dir(workspace) / "prompts"
     p.mkdir(parents=True, exist_ok=True)
     return p
-
-
-def _new_id() -> str:
-    return f"{int(time.time())}-{secrets.token_hex(8)}"
 
 
 @dataclass(frozen=True)
@@ -58,13 +53,6 @@ class Prompt:
 
 def _path(workspace: str, prompt_id: str) -> Path:
     return prompts_dir(workspace) / f"{prompt_id}.json"
-
-
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def _doc_to_prompt(doc: dict[str, Any]) -> Prompt:
@@ -144,8 +132,8 @@ class PromptStore:
 
         # New prompt path: mint ids, write doc.
         if not asset.id:
-            pid = _new_id()
-            version_id = _new_id()
+            pid = new_id()
+            version_id = new_id()
             head = PromptVersion(
                 id=version_id,
                 name=name,
@@ -162,7 +150,7 @@ class PromptStore:
                 "head_version_id": version_id,
                 "versions": [asdict(head)],
             }
-            _atomic_write_json(_path(workspace, pid), doc)
+            atomic_write_json(_path(workspace, pid), doc)
             return _doc_to_prompt(doc)
 
         # Existing prompt: load, idempotency check, append on body/name change.
@@ -178,7 +166,7 @@ class PromptStore:
         if body == head_dict.get("body") and name == head_dict.get("name"):
             return _doc_to_prompt(doc)
 
-        new_version_id = _new_id()
+        new_version_id = new_id()
         new_head = PromptVersion(
             id=new_version_id,
             name=name,
@@ -193,7 +181,7 @@ class PromptStore:
         doc["versions"] = versions
         doc["head_version_id"] = new_version_id
         doc["name"] = name
-        _atomic_write_json(path, doc)
+        atomic_write_json(path, doc)
         return _doc_to_prompt(doc)
 
     def delete(self, asset_id: str, *, workspace: str | None = None) -> None:

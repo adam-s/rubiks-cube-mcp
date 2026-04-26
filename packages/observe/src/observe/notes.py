@@ -12,7 +12,8 @@ import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+
+from observe._io import atomic_write_json
 
 
 @dataclass(frozen=True)
@@ -76,11 +77,7 @@ def write_notes(path: Path, notes: RunNotes) -> RunNotes:
         comments=list(notes.comments),
         updated_ns=time.time_ns(),
     )
-    payload: dict[str, Any] = asdict(updated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write_json(path, asdict(updated))
     return updated
 
 
