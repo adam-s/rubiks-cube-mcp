@@ -47,6 +47,18 @@ const HEADED = flag("headed", false) === true;
 const INTERCEPT = flag("intercept-network", false) === true;
 const OUT = flag("out", null);
 const STEP_TIMEOUT = Number(flag("timeout", 5000));
+// Viewport WxH; default is desktop. Agents debugging mobile bugs can pass
+// e.g. `--viewport=390x844`. Smaller viewports also yield smaller default
+// screenshots, which is gentler on LLM context.
+const VIEWPORT = (() => {
+	const v = flag("viewport", "1440x900");
+	const m = String(v).match(/^(\d+)x(\d+)$/);
+	if (!m) {
+		process.stderr.write(`bad --viewport=${v} (expected WIDTHxHEIGHT)\n`);
+		process.exit(2);
+	}
+	return { width: Number(m[1]), height: Number(m[2]) };
+})();
 
 if (!STEPS) {
 	process.stderr.write("usage: probe.mjs --steps=<path|-> [--base=URL] [--headed] [--intercept-network] [--out=PATH]\n");
@@ -122,8 +134,50 @@ async function runStep(page, step, idx) {
 			return;
 		}
 		if (step.screenshot !== undefined) {
-			const buf = await page.screenshot({ fullPage: !!step.fullPage });
-			emit({ ts_ns: nowNs(), src: "probe", loc, msg: "screenshot", data: { path: step.screenshot, bytes: buf.length } });
+			// Three capture modes, in priority order:
+			//   element  — crop to a single element's bbox (smallest, sharpest;
+			//              best for LLM consumption — focuses attention).
+			//   region   — crop to {x,y,width,height} viewport-space rect.
+			//   fullPage — capture the entire scrollable page (largest).
+			//   default  — current viewport.
+			//
+			// `padding` (px) expands the element's bbox so its surrounding
+			// context is visible. Default 8 px.
+			let buf;
+			let captured;
+			if (step.element) {
+				const locator = page.locator(step.element).first();
+				const handle = await locator.elementHandle({ timeout: STEP_TIMEOUT });
+				if (!handle) throw new Error(`element not found: ${step.element}`);
+				const box = await handle.boundingBox();
+				if (!box) throw new Error(`element not visible: ${step.element}`);
+				const pad = step.padding ?? 8;
+				buf = await page.screenshot({
+					clip: {
+						x: Math.max(0, box.x - pad),
+						y: Math.max(0, box.y - pad),
+						width: box.width + pad * 2,
+						height: box.height + pad * 2,
+					},
+				});
+				captured = { mode: "element", selector: step.element, box };
+			} else if (step.region) {
+				buf = await page.screenshot({ clip: step.region });
+				captured = { mode: "region", region: step.region };
+			} else if (step.fullPage) {
+				buf = await page.screenshot({ fullPage: true });
+				captured = { mode: "fullPage" };
+			} else {
+				buf = await page.screenshot();
+				captured = { mode: "viewport" };
+			}
+			emit({
+				ts_ns: nowNs(),
+				src: "probe",
+				loc,
+				msg: "screenshot",
+				data: { path: step.screenshot, bytes: buf.length, ...captured },
+			});
 			if (typeof step.screenshot === "string") {
 				await writeFile(step.screenshot, buf);
 			}
@@ -153,7 +207,7 @@ async function runStep(page, step, idx) {
 async function main() {
 	const steps = await readSteps();
 	const browser = await chromium.launch({ headless: !HEADED });
-	const ctx = await browser.newContext();
+	const ctx = await browser.newContext({ viewport: VIEWPORT });
 	const page = await ctx.newPage();
 
 	page.on("console", (m) => {

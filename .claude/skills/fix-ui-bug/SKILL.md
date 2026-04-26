@@ -80,7 +80,27 @@ Step kinds: `goto`, `click`, `fill`, `waitFor`, `evaluate`, `screenshot`,
 `sleep`. Each emits a `{src:"probe"}` line; the browser console adds
 `{src:"ts"}` lines; thrown errors add `level:"error"`. Add
 `--intercept-network` to log every `/api/*` request and response body.
-`--headed` runs visibly.
+`--headed` runs visibly. `--viewport=WxH` (default 1440x900) sizes the
+window — pass a small viewport (e.g. `--viewport=800x600`) to keep
+default screenshots compact.
+
+**Screenshots: focus on the bug, not the page.** A full-page capture
+of a 1440×900 dashboard is ~2 MB and noisy. Three sharper modes:
+
+    {"screenshot": "out.png", "element": "[data-testid=launcher-dialog]"}
+                                          # crops to that element's bbox + 8px padding
+
+    {"screenshot": "out.png", "region": {"x":1100,"y":40,"width":340,"height":400}}
+                                          # explicit viewport-space rect
+
+    {"screenshot": "out.png", "fullPage": true}
+                                          # whole scrollable page (largest)
+
+Default (no `element`/`region`/`fullPage`) is the current viewport.
+Prefer `element` when the bug has a single home — the resulting PNG is
+typically a few hundred KB and the LLM can read it without distraction.
+Use `padding: <px>` on an `element` capture if the surrounding context
+matters.
 
 Save bug-specific step files under
 `web/scripts/_steps/<bug-slug>.json` (slug per `_safe_slug`: alnum, dot,
