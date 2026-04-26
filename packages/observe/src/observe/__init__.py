@@ -38,6 +38,7 @@ from observe.reader import (
     read_events,
     summarize_run,
 )
+from observe.debug import DEBUG, debug_path, log, log_err
 from observe.workspaces import Workspace, WorkspaceStore
 from observe.writer import Run, start_run, start_session
 
@@ -48,6 +49,10 @@ __all__ = [
     "Agent",
     "AgentStore",
     "Capabilities",
+    "DEBUG",
+    "debug_path",
+    "log",
+    "log_err",
     "ModelInfo",
     "Pricing",
     "Prompt",
