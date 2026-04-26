@@ -162,7 +162,7 @@ export type RealtimeMessage =
 	| { type: "event"; run_id: string; event: RunEvent }
 	| { type: "run_start"; run_id: string; ts_ns?: number }
 	| { type: "run_end"; run_id: string; ts_ns?: number }
-	| { type: "run_started"; run_id: string; workspace: string; session_id: string; meta?: Record<string, unknown>; ts_ns?: number }
+	| { type: "run_started"; run_id: string; workspace: string; session_id: string; kind?: string; meta?: Record<string, unknown>; ts_ns?: number }
 	| { type: "run_cancelled"; run_id: string; workspace: string; ts_ns?: number }
 	| { type: "run_ended"; run_id: string; workspace: string; session_id: string; ts_ns?: number }
 	| { type: "ping" };

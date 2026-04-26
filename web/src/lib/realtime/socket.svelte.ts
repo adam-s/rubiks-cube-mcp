@@ -218,15 +218,21 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 	function handleMessage(msg: RealtimeMessage) {
 		if (msg.type === "run_started") {
 			const next = new Map(ui.activeRuns);
+			const meta = msg.meta ?? {};
+			const inferredKind =
+				msg.kind ??
+				(typeof meta.kind === "string" ? meta.kind : undefined) ??
+				(typeof meta.provider === "string" ? meta.provider : undefined) ??
+				"unknown";
 			next.set(msg.run_id, {
 				run_id: msg.run_id,
 				workspace: msg.workspace,
 				session_id: msg.session_id,
-				kind: "openai",
+				kind: inferredKind,
 				started_ns: msg.ts_ns ?? Date.now() * 1e6,
 				parent_run_id: null,
 				sweep_id: null,
-				meta: msg.meta ?? {},
+				meta,
 			});
 			ui.activeRuns = next;
 			void refresh();

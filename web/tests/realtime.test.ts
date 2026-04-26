@@ -103,4 +103,41 @@ describe("workspace socket run_ended handling", () => {
 		sockA.disconnect();
 		ui.selectedWorkspaceId = null;
 	});
+
+	it("uses msg.kind from run_started rather than hardcoding 'openai'", async () => {
+		const { createWorkspaceSocket } = await import("$lib/realtime/socket.svelte");
+		const sock = createWorkspaceSocket("default");
+		const ws = FakeWS.instances[0];
+		ws.onopen?.(new Event("open"));
+
+		const started = {
+			type: "run_started",
+			run_id: "r-anthropic",
+			workspace: "default",
+			session_id: "s1",
+			kind: "anthropic",
+			meta: { provider: "anthropic", model: "claude" },
+		};
+		ws.onmessage?.(new MessageEvent("message", { data: JSON.stringify(started) }));
+		expect(ui.activeRuns.get("r-anthropic")?.kind).toBe("anthropic");
+		sock.disconnect();
+	});
+
+	it("falls back to 'unknown' kind when run_started omits kind", async () => {
+		const { createWorkspaceSocket } = await import("$lib/realtime/socket.svelte");
+		const sock = createWorkspaceSocket("default");
+		const ws = FakeWS.instances[0];
+		ws.onopen?.(new Event("open"));
+
+		const started = {
+			type: "run_started",
+			run_id: "r-bare",
+			workspace: "default",
+			session_id: "s1",
+			meta: {},
+		};
+		ws.onmessage?.(new MessageEvent("message", { data: JSON.stringify(started) }));
+		expect(ui.activeRuns.get("r-bare")?.kind).toBe("unknown");
+		sock.disconnect();
+	});
 });
