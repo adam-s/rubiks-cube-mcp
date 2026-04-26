@@ -269,6 +269,31 @@ body {
 }
 
 
+/* Filter row — a dim line of words above the run list */
+.dash-filter-row {
+	padding: 6px 10px 4px;
+	font-family: "JetBrains Mono", ui-monospace, monospace;
+	font-size: 10px;
+	letter-spacing: 0.04em;
+	color: var(--text-muted);
+	line-height: 1.6;
+	word-spacing: 2px;
+}
+.dash-filter-word {
+	background: transparent;
+	border: 0;
+	padding: 0;
+	margin: 0;
+	font: inherit;
+	color: var(--text-muted);
+	cursor: pointer;
+	transition: color 80ms ease-out;
+}
+.dash-filter-word:hover { color: var(--text-secondary); }
+.dash-filter-word.active { color: var(--text-primary); }
+.dash-filter-sep { color: transparent; }
+.dash-filter-gap { display: inline-block; width: 1.2em; }
+
 /* Workspace switcher (TopBar disclosure) */
 .dash-ws-switcher {
 	position: relative;

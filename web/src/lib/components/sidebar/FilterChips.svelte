@@ -2,12 +2,11 @@
 	import { ui, type SidebarFilters } from "$lib/stores/ui.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import { cn } from "$lib/utils";
 
 	const STATUSES = ["live", "solved", "error", "cancelled", "abandoned"];
 	const PROVIDERS = ["openai", "claude_code", "fake"];
 
-	function chipActive(group: keyof SidebarFilters, v: string): boolean {
+	function isActive(group: keyof SidebarFilters, v: string): boolean {
 		return ui.sidebarFilters[group].has(v);
 	}
 
@@ -32,33 +31,26 @@
 	}
 </script>
 
-<div class="flex flex-wrap gap-1 px-2 pb-1.5" data-testid="filter-chips">
-	{#each STATUSES as s (s)}
+<div class="dash-filter-row" data-testid="filter-chips">
+	{#each STATUSES as s, i (s)}
 		<button
 			type="button"
 			data-testid="chip-status-{s}"
-			data-active={chipActive("statuses", s) ? "true" : "false"}
+			data-active={isActive("statuses", s) ? "true" : "false"}
+			class="dash-filter-word"
+			class:active={isActive("statuses", s)}
 			onclick={() => toggle("statuses", s)}
-			class={cn(
-				"rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide",
-				chipActive("statuses", s)
-					? "border-primary bg-primary text-primary-foreground"
-					: "border-border text-muted-foreground hover:bg-accent"
-			)}
-		>{s}</button>
+		>{s}</button>{#if i < STATUSES.length - 1}<span class="dash-filter-sep"> </span>{/if}
 	{/each}
-	{#each PROVIDERS as p (p)}
+	<span class="dash-filter-gap"> </span>
+	{#each PROVIDERS as p, i (p)}
 		<button
 			type="button"
 			data-testid="chip-provider-{p}"
-			data-active={chipActive("providers", p) ? "true" : "false"}
+			data-active={isActive("providers", p) ? "true" : "false"}
+			class="dash-filter-word"
+			class:active={isActive("providers", p)}
 			onclick={() => toggle("providers", p)}
-			class={cn(
-				"rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide font-mono",
-				chipActive("providers", p)
-					? "border-primary bg-primary text-primary-foreground"
-					: "border-border text-muted-foreground hover:bg-accent"
-			)}
-		>{p}</button>
+		>{p}</button>{#if i < PROVIDERS.length - 1}<span class="dash-filter-sep"> </span>{/if}
 	{/each}
 </div>
