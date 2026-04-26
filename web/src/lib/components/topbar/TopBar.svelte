@@ -36,7 +36,8 @@
 	});
 
 	let workspaces = $state<Workspace[]>([]);
-	let loaded = false;
+	let listLoaded = $state(false);
+	let started = false;
 	let menuOpen = $state(false);
 	let creating = $state(false);
 	let newId = $state("");
@@ -44,12 +45,13 @@
 	async function loadList() {
 		try {
 			workspaces = await workspaceStore.list();
+			listLoaded = true;
 		} catch { /* ignore */ }
 	}
 
 	$effect(() => {
-		if (loaded) return;
-		loaded = true;
+		if (started) return;
+		started = true;
 		void loadList();
 	});
 
@@ -70,7 +72,7 @@
 
 	async function commitCreate() {
 		const id = newId.trim();
-		if (!id) {
+		if (!id || !listLoaded) {
 			creating = false;
 			return;
 		}
@@ -127,18 +129,21 @@
 		</button>
 		{#if menuOpen}
 			<div class="dash-ws-menu" role="menu" data-testid="workspace-menu">
-				{#each workspaces as w (w.id)}
-					<button
-						type="button"
-						class="dash-ws-item"
-						class:selected={w.id === ui.selectedWorkspaceId}
-						onclick={() => pick(w.id)}
-						data-testid="workspace-item-{w.id}"
-						role="menuitem"
-					>{w.name}</button>
-				{/each}
-				<div class="dash-ws-sep"></div>
-				{#if creating}
+				{#if !listLoaded}
+					<div class="dash-ws-item dash-ws-loading" data-testid="workspace-loading">loading…</div>
+				{:else}
+					{#each workspaces as w (w.id)}
+						<button
+							type="button"
+							class="dash-ws-item"
+							class:selected={w.id === ui.selectedWorkspaceId}
+							onclick={() => pick(w.id)}
+							data-testid="workspace-item-{w.id}"
+							role="menuitem"
+						>{w.name}</button>
+					{/each}
+					<div class="dash-ws-sep"></div>
+					{#if creating}
 					<input
 						class="dash-ws-newinput"
 						placeholder="workspace id"
@@ -156,6 +161,7 @@
 						data-testid="workspace-new"
 						role="menuitem"
 					>+ New workspace</button>
+					{/if}
 				{/if}
 			</div>
 		{/if}
