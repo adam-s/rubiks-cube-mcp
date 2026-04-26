@@ -17,6 +17,7 @@ web/node_modules/
 web/build/
 web/.svelte-kit/
 web/.snapshots/
+web/scripts/_steps/
 
 # Editor / OS
 .DS_Store

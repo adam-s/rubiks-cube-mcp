@@ -17,8 +17,25 @@ Exceptions are allowed but require a strong reason — a hard constraint, safety
 
 ## MANDATE — debug discipline
 
-**Until a bug is solved, keep adding logs.** No theorizing without data. Use
-the project's `log()` helper from [web/src/lib/debug.ts](../../Projects/rubiks-cube-mcp/web/src/lib/debug.ts)
-(format: `[class.method] message {data} <epoch-ms> ######`). Flip `DEBUG=true`
-in that file when investigating; revert before shipping. Every layer in the
-suspect call chain gets at least one log before guessing.
+**Until a bug is solved, keep adding logs.** No theorizing without data.
+
+The project has two mirrored helpers, both writing into one timeline at
+`$RUBIKS_DATA_DIR/debug.jsonl` (typically `~/.local/share/rubiks-cube-mcp/debug.jsonl`):
+
+- TypeScript: `import { log, logErr } from "$lib/debug"` —
+  `log(loc, msg, () => ({...}))` (lazy data factory; zero cost when off).
+- Python: `from observe import log, log_err` —
+  `log(loc, msg, {...})` or `log("loc", "msg", lambda: {...})`.
+
+Both emit the same JSONL envelope `{ts_ns, src, loc, msg, data}` so a
+single `tail -f` (or `jq` filter) shows browser, server, and probe lines
+interleaved by timestamp. The TS-side console string format
+(`[loc] msg {data} <epoch-ms> ######`) is preserved for human reading.
+
+`DEBUG` is on by default; set `RUBIKS_DEBUG=0` (server) or flip
+`DEBUG=false` in `web/src/lib/debug.ts` (client) to silence. Every layer
+in the suspect call chain gets at least one log before guessing.
+
+For UI bugs specifically: `/fix-ui-bug "<description>"` invokes the
+fix-ui-bug skill which drives Playwright via `web/scripts/probe.mjs`,
+fuses the timeline, instruments, patches, and iterates until clean.
