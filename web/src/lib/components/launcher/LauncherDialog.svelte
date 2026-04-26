@@ -19,6 +19,7 @@
 			agent_id: string;
 			prompt_id: string;
 			prompt_version_id: string;
+			mode: "single" | "sweep";
 		}>;
 	}
 	let { prefill }: Props = $props();
@@ -62,6 +63,7 @@
 		if (prefill?.agent_id) agentId = prefill.agent_id;
 		if (prefill?.prompt_id) promptId = prefill.prompt_id;
 		if (prefill?.prompt_version_id) promptVersionId = prefill.prompt_version_id;
+		if (prefill?.mode) mode = prefill.mode;
 	});
 
 	const selectedAgent = $derived(agents.find((a) => a.id === agentId) ?? null);

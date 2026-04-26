@@ -6,6 +6,8 @@ Do not use "kill" except for the Unix `kill` command. Use stop / end / halt / ex
 
 ## Guiding principles
 
+Simple, clean, and elegant. We create elegant code. We create elegant user experience.
+
 Default to the lighter thing; justify the heavier one. Two expressions of this:
 
 - **Generalize over specify** (in `.claude/` files): steer the agent toward good judgment rather than forcing a narrow procedure. Write the principle, not the recipe.

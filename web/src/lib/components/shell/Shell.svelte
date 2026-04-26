@@ -50,17 +50,25 @@
 	<main class="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
 		<TopBar {events} {status} />
 		<div class="flex flex-1 min-h-0 overflow-hidden">
-			<div class="flex flex-1 min-w-0 flex-col gap-3 overflow-hidden p-3">
+			<div class="center-col flex flex-1 min-w-0 flex-col overflow-hidden">
 				{#if hasFocusedRun && ui.selectedSessionId}
-					<CubePanel events={focusEvents} />
-					<TimeStrip events={focusEvents} />
-					<div class="flex-1 min-h-0">
+					<div class="cube-slot">
+						<CubePanel events={focusEvents} />
+					</div>
+					<div class="time-slot">
+						<TimeStrip events={focusEvents} />
+					</div>
+					<div class="trace-slot">
 						<TraceTree events={focusEvents} />
 					</div>
 				{:else}
-					<div class="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-						Pick a run from the sidebar.
+					<div class="cube-slot ghost-slot" data-testid="empty-cube-slot">
+						<CubePanel events={[]} ghost />
 					</div>
+					<div class="time-slot ghost-slot" data-testid="empty-time-slot">
+						<TimeStrip events={[]} />
+					</div>
+					<div class="trace-slot ghost-slot" data-testid="empty-trace-slot"></div>
 				{/if}
 			</div>
 			<Inspector events={focusEvents} />
@@ -69,5 +77,36 @@
 </div>
 
 {#if ui.launchDialogOpen}
-	<LauncherDialog />
+	<LauncherDialog prefill={ui.launchPrefill ?? undefined} />
 {/if}
+
+<style>
+	.center-col {
+		background: var(--surface-1);
+	}
+	.cube-slot {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		border-bottom: 1px solid var(--border-soft);
+	}
+	.time-slot {
+		flex: 0 0 auto;
+		border-bottom: 1px solid var(--border-soft);
+	}
+	.time-slot :global(.strip) { border: 0; }
+	.trace-slot {
+		flex: 0 0 38%;
+		min-height: 0;
+		display: flex;
+	}
+	.trace-slot :global([data-testid="trace-tree"]) {
+		flex: 1;
+		border: 0;
+	}
+	.ghost-slot {
+		opacity: 1;
+	}
+	.ghost-slot.time-slot { opacity: 0.35; pointer-events: none; }
+	.ghost-slot.trace-slot { opacity: 0.35; }
+</style>

@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { getRunSummary, cancelRun, type RunSummaryDetail } from "$lib/api";
-	import { Badge } from "$lib/components/ui/badge";
-	import { Button } from "$lib/components/ui/button";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
 
@@ -34,59 +32,52 @@
 	async function onCancel() {
 		try { await cancelRun(run_id); } catch { /* ignore */ }
 	}
+	function onRerun() {
+		ui.launchPrefill = { mode: "single" };
+		ui.launchDialogOpen = true;
+	}
+	function onSweep() {
+		ui.launchPrefill = { mode: "sweep" };
+		ui.launchDialogOpen = true;
+	}
+	async function onCopyId() {
+		try { await navigator.clipboard?.writeText?.(run_id); } catch { /* ignore */ }
+	}
+	function onOpenJsonl() {
+		const url = `/api/projects/${encodeURIComponent(project)}/sessions/${encodeURIComponent(session_id)}/runs/${encodeURIComponent(run_id)}`;
+		window.open(url, "_blank", "noopener");
+	}
 </script>
 
-<div class="grid gap-3 p-3 text-xs" data-testid="run-inspector">
+<div class="dash-ins" data-testid="run-inspector">
 	{#if error}
-		<p class="text-destructive">{error}</p>
+		<p class="err">{error}</p>
 	{:else if !summary}
-		<p class="text-muted-foreground">Loading run…</p>
+		<p class="muted">Loading run…</p>
 	{:else}
-		<div class="grid gap-1.5">
-			<div class="flex items-center gap-2">
-				<span class="text-muted-foreground uppercase tracking-wide">Run</span>
-				{#if live}
-					<Badge variant="default">live</Badge>
-				{:else}
-					<Badge variant="secondary">{summary.status}</Badge>
-				{/if}
-			</div>
-			<div class="font-mono text-[10px] text-muted-foreground truncate">{run_id}</div>
+		<div class="head">
+			<span class="lbl">RUN</span>
+			<span class="status" data-status={live ? "live" : summary.status}>{live ? "live" : summary.status}</span>
 		</div>
+		<div class="id">{run_id}</div>
 
-		<div class="grid grid-cols-2 gap-2">
-			<div>
-				<div class="text-muted-foreground uppercase tracking-wide">Provider</div>
-				<div class="font-mono">{summary.provider ?? "—"}</div>
-			</div>
-			<div>
-				<div class="text-muted-foreground uppercase tracking-wide">Model</div>
-				<div class="font-mono">{summary.model ?? "—"}</div>
-			</div>
-			<div>
-				<div class="text-muted-foreground uppercase tracking-wide">Turns</div>
-				<div>{summary.turns}</div>
-			</div>
-			<div>
-				<div class="text-muted-foreground uppercase tracking-wide">Spent</div>
-				<div>{cost}</div>
-			</div>
-			<div>
-				<div class="text-muted-foreground uppercase tracking-wide">Tokens in/out</div>
-				<div>{summary.tokens_in}/{summary.tokens_out}</div>
-			</div>
-			<div>
-				<div class="text-muted-foreground uppercase tracking-wide">Started</div>
-				<div>{summary.started_ns ? timeago(summary.started_ns) : "—"}</div>
-			</div>
-		</div>
+		<dl class="grid">
+			<dt>provider</dt><dd>{summary.provider ?? "—"}</dd>
+			<dt>model</dt><dd>{summary.model ?? "—"}</dd>
+			<dt>turns</dt><dd>{summary.turns}</dd>
+			<dt>spent</dt><dd>{cost}</dd>
+			<dt>tok in/out</dt><dd>{summary.tokens_in}/{summary.tokens_out}</dd>
+			<dt>started</dt><dd>{summary.started_ns ? timeago(summary.started_ns) : "—"}</dd>
+		</dl>
 
-		<div class="flex flex-col gap-1.5">
+		<div class="actions" data-testid="run-actions">
+			<button type="button" class="act" onclick={onRerun} data-testid="run-act-rerun">Re-run</button>
+			<button type="button" class="act" onclick={onSweep} data-testid="run-act-sweep">Sweep…</button>
 			{#if live}
-				<Button variant="destructive" size="sm" onclick={onCancel}>Cancel run</Button>
-			{:else}
-				<Button variant="outline" size="sm" disabled>Run again (Slice 2)</Button>
+				<button type="button" class="act danger" onclick={onCancel} data-testid="run-act-cancel">Cancel</button>
 			{/if}
+			<button type="button" class="act" onclick={onCopyId} data-testid="run-act-copy">Copy run id</button>
+			<button type="button" class="act" onclick={onOpenJsonl} data-testid="run-act-jsonl">Open JSONL</button>
 		</div>
 	{/if}
 </div>

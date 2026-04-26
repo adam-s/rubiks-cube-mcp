@@ -6,10 +6,12 @@
 
 	interface Props {
 		events: RunEvent[];
+		ghost?: boolean;
 	}
-	let { events }: Props = $props();
+	let { events, ghost = false }: Props = $props();
 
 	const facelet = $derived.by(() => {
+		if (ghost) return SOLVED;
 		const t = ui.currentT;
 		let last: string | null = null;
 		for (const e of events) {
@@ -19,7 +21,6 @@
 			}
 		}
 		if (last) return last;
-		// Fallback to final_facelet if we ran past run_end
 		for (let i = events.length - 1; i >= 0; i--) {
 			const e = events[i];
 			if (t !== null && e.ts_ns > t) continue;
@@ -28,61 +29,78 @@
 		return SOLVED;
 	});
 
-	const isSolved = $derived(facelet === SOLVED);
-
-	const activeTool = $derived.by(() => {
-		const t = ui.currentT;
+	const status = $derived.by<{ word: string; color: string }>(() => {
+		if (ghost) return { word: "", color: "var(--text-muted)" };
+		const runId = ui.selectedRunId;
+		if (runId && ui.activeRuns.has(runId)) return { word: "live", color: "var(--status-live)" };
+		let endStatus: string | null = null;
 		for (let i = events.length - 1; i >= 0; i--) {
 			const e = events[i];
-			if (t !== null && e.ts_ns > t) continue;
-			if (e.kind === "tool_call" && typeof e.tool === "string") return e.tool;
+			if (e.kind === "run_end" && typeof e.status === "string") { endStatus = e.status; break; }
 		}
-		return null;
+		if (endStatus === "solved") return { word: "solved", color: "var(--status-ok)" };
+		if (endStatus === "abandoned") return { word: "abandoned", color: "var(--status-warn)" };
+		if (endStatus === "cancelled") return { word: "cancelled", color: "var(--status-cancel)" };
+		if (endStatus === "error") return { word: "error", color: "var(--status-error)" };
+		if (facelet === SOLVED) return { word: "solved", color: "var(--status-ok)" };
+		return { word: "scrambled", color: "var(--text-secondary)" };
 	});
 </script>
 
-<section class="panel" data-testid="cube-panel">
-	<header class="th">
-		<span class="lbl">cube state</span>
-		<div class="meta">
-			{#if activeTool}<span class="tool">{activeTool}</span>{/if}
-			<span class="status" class:ok={isSolved}>{isSolved ? "solved" : "scrambled"}</span>
-		</div>
-	</header>
-	<div class="body">
-		<CubeNet {facelet} />
+<section class="cube-stage" data-testid="cube-panel" class:ghost>
+	<span class="spine" aria-hidden="true"></span>
+	<div class="net">
+		<CubeNet facelet={facelet} />
 	</div>
+	{#if status.word}
+		<div class="status" data-testid="cube-status" style:color={status.color}>{status.word}</div>
+	{/if}
 </section>
 
 <style>
-	.panel {
-		background: var(--surface-1);
-		border: 1px solid var(--border-soft);
+	.cube-stage {
+		position: relative;
 		display: flex;
 		flex-direction: column;
-	}
-	.th {
-		height: 24px;
-		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		padding: 0 8px;
-		background: var(--surface-2);
-		border-bottom: 1px solid var(--border-soft);
-		color: var(--text-secondary);
-		font-size: 11px;
+		justify-content: center;
+		gap: 6px;
+		width: 100%;
+		min-height: 0;
+		flex: 1 1 auto;
+		padding: 8px 0 4px;
+		background: var(--surface-1);
 	}
-	.lbl { font-family: "JetBrains Mono", ui-monospace, monospace; }
-	.meta { display: flex; gap: 8px; align-items: center; }
-	.tool {
-		font-family: "JetBrains Mono", ui-monospace, monospace;
-		color: var(--text-primary);
+	.spine {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: var(--accent);
+		opacity: 0.9;
 	}
-	.status { color: var(--text-muted); }
-	.status.ok { color: var(--status-ok); }
-	.body {
+	.cube-stage.ghost .spine { display: none; }
+	.net {
 		display: flex;
 		justify-content: center;
-		padding: 6px;
+		align-items: center;
+		min-height: 0;
+		flex: 1 1 auto;
+		width: 100%;
+	}
+	.net :global(svg) {
+		display: block;
+		height: 100%;
+		max-height: 100%;
+		width: auto;
+		max-width: 95%;
+	}
+	.cube-stage.ghost .net { opacity: 0.30; }
+	.status {
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 11px;
+		letter-spacing: 0.04em;
+		text-transform: lowercase;
 	}
 </style>

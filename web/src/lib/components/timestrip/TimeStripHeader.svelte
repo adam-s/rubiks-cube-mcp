@@ -77,6 +77,7 @@
 		</select>
 	</div>
 	<div class="right">
+		<span class="hint" data-testid="key-hint">Space · ←/→ · Home/End</span>
 		<button type="button" class="tab" class:on={mode === "dopesheet"} onclick={() => setMode("dopesheet")} data-testid="tr-mode-dope">Dopesheet</button>
 		<button type="button" class="tab" class:on={mode === "graph"} onclick={() => setMode("graph")} data-testid="tr-mode-graph">Graph</button>
 	</div>
@@ -133,4 +134,11 @@
 		cursor: pointer;
 	}
 	.tab.on { color: var(--text-primary); border-bottom: 1px solid var(--accent); }
+	.hint {
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 11px;
+		color: var(--text-muted);
+		padding: 0 6px;
+		letter-spacing: 0.02em;
+	}
 </style>

@@ -63,6 +63,7 @@ function createUiStore() {
 
 	let focused = $state<FocusedRef | null>(null);
 	let launchDialogOpen = $state<boolean>(false);
+	let launchPrefill = $state<{ agent_id?: string; prompt_id?: string; prompt_version_id?: string; mode?: "single" | "sweep" } | null>(null);
 	let librarySection = $state<"runs" | "prompts" | "agents">("runs");
 	let activeRuns = $state<Map<string, ActiveRunMeta>>(new Map());
 	let sidebarFilters = $state<SidebarFilters>({
@@ -138,7 +139,9 @@ function createUiStore() {
 			}
 		},
 		get launchDialogOpen() { return launchDialogOpen; },
-		set launchDialogOpen(v) { launchDialogOpen = v; },
+		set launchDialogOpen(v) { launchDialogOpen = v; if (!v) launchPrefill = null; },
+		get launchPrefill() { return launchPrefill; },
+		set launchPrefill(v) { launchPrefill = v; },
 		get librarySection() { return librarySection; },
 		set librarySection(v) { librarySection = v; },
 		get activeRuns() { return activeRuns; },

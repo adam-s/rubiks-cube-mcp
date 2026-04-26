@@ -15,6 +15,7 @@
 		if (focused?.kind !== "event") return null;
 		return events.find((e) => eventKey(e) === focused.id) ?? null;
 	});
+	const onEvent = $derived(focused?.kind === "event");
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	let PromptInspector = $state<any>(null);
@@ -32,15 +33,15 @@
 </script>
 
 <aside
-	class="bg-card flex h-full w-[340px] shrink-0 flex-col border-l overflow-y-auto"
+	class="dash-inspector"
+	class:on-event={onEvent}
 	data-testid="inspector"
 >
-	<div class="border-b px-3 py-2 text-xs uppercase tracking-wide text-muted-foreground">
-		Inspector
-	</div>
+	<span class="spine" aria-hidden="true"></span>
+	<div class="th">INSPECTOR</div>
 	{#if !focused}
-		<div class="text-muted-foreground p-3 text-xs" data-testid="inspector-empty">
-			Select a run or event.
+		<div class="empty" data-testid="inspector-empty">
+			Pick a run from the sidebar — selection drives this pane.
 		</div>
 	{:else if focused.kind === "run"}
 		<RunInspector
@@ -54,13 +55,13 @@
 		{#if PromptInspector}
 			<PromptInspector prompt_id={focused.id} project={focused.project ?? ui.selectedProjectId ?? "default"} />
 		{:else}
-			<div class="text-muted-foreground p-3 text-xs">Loading…</div>
+			<div class="empty">Loading…</div>
 		{/if}
 	{:else if focused.kind === "agent"}
 		{#if AgentInspector}
 			<AgentInspector agent_id={focused.id} project={focused.project ?? ui.selectedProjectId ?? "default"} />
 		{:else}
-			<div class="text-muted-foreground p-3 text-xs">Loading…</div>
+			<div class="empty">Loading…</div>
 		{/if}
 	{/if}
 </aside>

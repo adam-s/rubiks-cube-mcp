@@ -1,0 +1,142 @@
+"""Workspaces — top-level user containers for prompts, agents, sessions, runs.
+
+A workspace is a real entity (not a bare slug): it carries a display name,
+description, and resolution defaults (default_provider / default_model /
+default_tool_set) that ad-hoc launches inherit.
+
+On-disk layout:
+    <data_root>/workspaces/<id>/workspace.json
+    <data_root>/workspaces/<id>/{prompts,agents,sessions}/...
+
+Existing on-disk projects/<id>/ trees are NOT migrated. Wipe and start fresh.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from observe.paths import _safe_slug, data_dir
+
+
+def workspaces_root() -> Path:
+    p = data_dir() / "workspaces"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def workspace_dir(workspace_id: str) -> Path:
+    p = workspaces_root() / _safe_slug(workspace_id)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _meta_path(workspace_id: str) -> Path:
+    return workspace_dir(workspace_id) / "workspace.json"
+
+
+@dataclass(frozen=True)
+class Workspace:
+    id: str
+    name: str
+    description: str = ""
+    default_provider: str | None = None
+    default_model: str | None = None
+    default_tool_set: str | None = None
+    tags: list[str] = field(default_factory=list)
+    created_ns: int = 0
+    updated_ns: int = 0
+
+
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+class WorkspaceStore:
+    """Global store: lists/creates/updates/deletes workspaces.
+
+    `workspace=` kwarg is unused on this store (workspace IS the asset)
+    but the AssetStore Protocol shape is preserved for symmetry.
+    """
+
+    def list(self, *, workspace: str | None = None) -> list[Workspace]:  # noqa: ARG002
+        out: list[Workspace] = []
+        root = workspaces_root()
+        if not root.exists():
+            return out
+        for d in root.iterdir():
+            if not d.is_dir():
+                continue
+            meta = d / "workspace.json"
+            if not meta.exists():
+                continue
+            try:
+                out.append(Workspace(**json.loads(meta.read_text("utf-8"))))
+            except (json.JSONDecodeError, TypeError):
+                continue
+        return out
+
+    def get(self, asset_id: str, *, workspace: str | None = None) -> Workspace:  # noqa: ARG002
+        path = _meta_path(asset_id)
+        if not path.exists():
+            raise FileNotFoundError(f"workspace not found: {asset_id}")
+        return Workspace(**json.loads(path.read_text("utf-8")))
+
+    def put(self, asset: Workspace, *, workspace: str | None = None) -> Workspace:  # noqa: ARG002
+        _safe_slug(asset.id)
+        now = time.time_ns()
+        existing = None
+        path = _meta_path(asset.id)
+        if path.exists():
+            try:
+                existing = Workspace(**json.loads(path.read_text("utf-8")))
+            except (json.JSONDecodeError, TypeError):
+                existing = None
+        merged = Workspace(
+            id=asset.id,
+            name=asset.name,
+            description=asset.description,
+            default_provider=asset.default_provider,
+            default_model=asset.default_model,
+            default_tool_set=asset.default_tool_set,
+            tags=list(asset.tags),
+            created_ns=existing.created_ns if existing else (asset.created_ns or now),
+            updated_ns=now,
+        )
+        _atomic_write_json(path, asdict(merged))
+        return merged
+
+    def delete(self, asset_id: str, *, workspace: str | None = None) -> None:  # noqa: ARG002
+        path = _meta_path(asset_id)
+        if path.exists():
+            path.unlink()
+
+    def exists(self, asset_id: str, *, workspace: str | None = None) -> bool:  # noqa: ARG002
+        try:
+            _safe_slug(asset_id)
+        except ValueError:
+            return False
+        return _meta_path(asset_id).exists()
+
+    def ensure(self, workspace_id: str, *, name: str | None = None) -> Workspace:
+        """Get or create. Used to auto-create the `default` workspace."""
+        if self.exists(workspace_id):
+            return self.get(workspace_id)
+        return self.put(
+            Workspace(id=workspace_id, name=name or workspace_id)
+        )
+
+
+__all__ = [
+    "Workspace",
+    "WorkspaceStore",
+    "workspaces_root",
+    "workspace_dir",
+]
