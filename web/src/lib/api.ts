@@ -186,7 +186,10 @@ export async function apiFetch<T>(
 	init?: RequestInit,
 	fetchFn?: typeof fetch,
 ): Promise<T> {
-	const f = fetchFn ?? (globalThis.fetch as typeof fetch);
+	const f = fetchFn ?? (globalThis.fetch as typeof fetch | undefined);
+	if (typeof f !== "function") {
+		throw new Error("apiFetch: no fetch available (running in SSR or pre-bootstrap?)");
+	}
 	const r = await f(path, init);
 	if (!r.ok) {
 		let body = "";
