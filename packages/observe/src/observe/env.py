@@ -16,6 +16,11 @@ from importlib import metadata
 from pathlib import Path
 from typing import TypedDict
 
+# (mtime_ns, sha) for the most-recent successful read of models.yaml.
+# Recomputed when the file's mtime advances — `lru_cache` would otherwise
+# pin a stale fingerprint across mid-process edits.
+_MODELS_YAML_CACHE: tuple[int, str] | None = None
+
 
 class EnvFingerprint(TypedDict):
     harness_git_sha: str
@@ -29,8 +34,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[4]
 _MODELS_YAML = Path(__file__).resolve().parents[1] / "data" / "models.yaml"
 
 
-@lru_cache(maxsize=1)
 def _git_sha() -> str:
+    # No cache: subprocess is fast (~5ms) and a cached value goes stale on
+    # any commit / branch switch mid-process.
     try:
         out = subprocess.run(
             ["git", "rev-parse", "HEAD"],
@@ -47,11 +53,19 @@ def _git_sha() -> str:
     return out.stdout.strip() or "unknown"
 
 
-@lru_cache(maxsize=1)
 def _models_yaml_sha() -> str:
+    global _MODELS_YAML_CACHE
     if not _MODELS_YAML.exists():
         return "unknown"
-    return hashlib.sha256(_MODELS_YAML.read_bytes()).hexdigest()
+    try:
+        mtime_ns = _MODELS_YAML.stat().st_mtime_ns
+    except OSError:
+        return "unknown"
+    if _MODELS_YAML_CACHE is not None and _MODELS_YAML_CACHE[0] == mtime_ns:
+        return _MODELS_YAML_CACHE[1]
+    sha = hashlib.sha256(_MODELS_YAML.read_bytes()).hexdigest()
+    _MODELS_YAML_CACHE = (mtime_ns, sha)
+    return sha
 
 
 @lru_cache(maxsize=1)

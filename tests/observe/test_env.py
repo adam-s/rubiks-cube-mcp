@@ -34,3 +34,21 @@ def test_python_version_format():
     parts = fp["python_version"].split(".")
     assert len(parts) >= 2
     assert all(p.isdigit() for p in parts[:2])
+
+
+def test_models_yaml_sha_invalidates_on_edit(tmp_path, monkeypatch):
+    """Mid-process edits to models.yaml must produce a fresh sha (finding #10)."""
+    fake = tmp_path / "models.yaml"
+    fake.write_text("a: 1\n", encoding="utf-8")
+    monkeypatch.setattr(env, "_MODELS_YAML", fake)
+    monkeypatch.setattr(env, "_MODELS_YAML_CACHE", None)
+
+    sha1 = env._models_yaml_sha()
+    # Bump mtime so the cache key changes even if write happens in same nanosecond.
+    import os
+    fake.write_text("a: 2\n", encoding="utf-8")
+    new_mt = fake.stat().st_mtime + 1
+    os.utime(fake, (new_mt, new_mt))
+    sha2 = env._models_yaml_sha()
+    assert sha1 != sha2
+    assert len(sha1) == 64 and len(sha2) == 64
