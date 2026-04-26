@@ -54,7 +54,7 @@ async def test_wallclock_timeout_does_not_leak_stderr_task(monkeypatch, isolated
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake)
 
-    cfg = RunConfig(prompt="solve", project="default")
+    cfg = RunConfig(prompt="solve", workspace="default")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = await claude_code.run_claude_code(cfg, wall_seconds=0.05)

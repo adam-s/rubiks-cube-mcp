@@ -35,5 +35,5 @@ def test_start_run_explicit_id_rejects_existing_file(isolated_data_dir):
     run.end(status="solved")
     with pytest.raises(FileExistsError):
         observe.start_run(
-            session_id=run.session_id, project=run.project, run_id="fixed-id-001"
+            session_id=run.session_id, workspace=run.workspace, run_id="fixed-id-001"
         )

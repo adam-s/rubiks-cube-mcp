@@ -45,7 +45,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--max-tokens", type=int, default=512)
     p.add_argument("--prompt", type=Path, default=None, help="Path to a prompt file.")
-    p.add_argument("--project", default="default")
+    p.add_argument("--workspace", default="default")
     p.add_argument("--wall-seconds", type=float, default=120.0,
                    help="Wallclock cap for the claude subprocess. Hard kill if exceeded.")
     return p
@@ -113,7 +113,7 @@ async def _run_mcp(args, prompt: str, model: str, budget: Budget) -> list:
         "provider": args.provider,
         "prompt_name": _prompt_name(args.prompt),
     }
-    sid = observe.start_session(project=args.project, meta=session_meta)
+    sid = observe.start_session(workspace=args.workspace, meta=session_meta)
     pricing_key = model if args.provider == "openai" and model in PRICING else None
 
     results = []
@@ -123,7 +123,7 @@ async def _run_mcp(args, prompt: str, model: str, budget: Budget) -> list:
                 provider=_make_provider(args, model),
                 prompt=prompt,
                 max_turns=args.turns,
-                project=args.project,
+                workspace=args.workspace,
                 session_id=sid,
                 run_meta={"model": model, "provider": args.provider},
                 pricing_key=pricing_key,
@@ -136,7 +136,7 @@ async def _run_claude(args, prompt: str, model: str) -> list:
     from harness.claude_code import run_claude_code
 
     sid = observe.start_session(
-        project=args.project,
+        workspace=args.workspace,
         meta={"model": model, "provider": "claude", "prompt_name": _prompt_name(args.prompt)},
     )
     results = []
@@ -144,7 +144,7 @@ async def _run_claude(args, prompt: str, model: str) -> list:
         cfg = RunConfig(
             prompt=prompt,
             max_turns=args.turns,
-            project=args.project,
+            workspace=args.workspace,
             session_id=sid,
             run_meta={"model": model, "provider": "claude"},
         )

@@ -1,4 +1,4 @@
-"""JSONL run logger with project/session/run hierarchy."""
+"""JSONL run logger with workspace/session/run hierarchy."""
 
 from observe.models import (
     Capabilities,
@@ -20,11 +20,11 @@ from observe.agents import (
 )
 from observe.paths import (
     data_dir,
-    project_dir,
-    projects_root,
     run_path,
     runs_dir,
     session_dir,
+    workspace_dir,
+    workspaces_root,
 )
 from observe.prompts import (
     Prompt,
@@ -36,12 +36,13 @@ from observe.prompts import (
     save_prompt,
 )
 from observe.reader import (
-    list_projects,
+    list_workspaces,
     list_runs,
     list_sessions,
     read_events,
     summarize_run,
 )
+from observe.workspaces import Workspace, WorkspaceStore
 from observe.writer import Run, start_run, start_session
 
 __all__ = [
@@ -52,6 +53,8 @@ __all__ = [
     "Prompt",
     "PromptVersion",
     "Run",
+    "Workspace",
+    "WorkspaceStore",
     "agents_dir",
     "all_models",
     "capabilities",
@@ -60,14 +63,14 @@ __all__ = [
     "get_prompt",
     "get_version",
     "list_agents",
-    "list_projects",
+    "list_workspaces",
     "list_prompts",
     "list_runs",
     "list_sessions",
     "load_models",
     "pricing_for",
-    "project_dir",
-    "projects_root",
+    "workspace_dir",
+    "workspaces_root",
     "prompts_dir",
     "read_events",
     "resolve_alias",

@@ -1,4 +1,4 @@
-"""Filesystem paths for the project/session/run hierarchy."""
+"""Filesystem paths for the workspace/session/run hierarchy."""
 
 from __future__ import annotations
 
@@ -37,29 +37,30 @@ def data_dir() -> Path:
     return d
 
 
-def projects_root() -> Path:
-    p = data_dir() / "projects"
+def workspaces_root() -> Path:
+    # Delegate to workspaces.py to avoid duplicating the path literal.
+    from observe.workspaces import workspaces_root as _root
+
+    return _root()
+
+
+def workspace_dir(slug: str) -> Path:
+    from observe.workspaces import workspace_dir as _dir
+
+    return _dir(slug)
+
+
+def session_dir(workspace: str, session_id: str) -> Path:
+    p = workspace_dir(workspace) / "sessions" / _safe_slug(session_id)
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 
-def project_dir(slug: str) -> Path:
-    p = projects_root() / _safe_slug(slug)
+def runs_dir(workspace: str, session_id: str) -> Path:
+    p = session_dir(workspace, session_id) / "runs"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 
-def session_dir(project: str, session_id: str) -> Path:
-    p = project_dir(project) / "sessions" / _safe_slug(session_id)
-    p.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def runs_dir(project: str, session_id: str) -> Path:
-    p = session_dir(project, session_id) / "runs"
-    p.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def run_path(project: str, session_id: str, run_id: str) -> Path:
-    return runs_dir(project, session_id) / f"{_safe_slug(run_id)}.jsonl"
+def run_path(workspace: str, session_id: str, run_id: str) -> Path:
+    return runs_dir(workspace, session_id) / f"{_safe_slug(run_id)}.jsonl"

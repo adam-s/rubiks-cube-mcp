@@ -91,7 +91,7 @@ async def test_happy_path_reads_solved_run(monkeypatch, isolated_data_dir: Path)
         env = config["mcpServers"]["cube"]["env"]
         rid = env["RUBIKS_RUN_ID"]
         sid = env["RUBIKS_SESSION_ID"]
-        proj = env["RUBIKS_PROJECT"]
+        proj = env["RUBIKS_WORKSPACE"]
         # Replay-truthful events: scramble with a known seed, then apply the
         # exact inverse so the cube engine confirms a solved final state.
         from cube import scramble as _scramble
@@ -170,7 +170,7 @@ async def test_happy_path_reads_solved_run(monkeypatch, isolated_data_dir: Path)
         on_run=_on_run,
     )
 
-    cfg = RunConfig(prompt="solve the cube", project="default")
+    cfg = RunConfig(prompt="solve the cube", workspace="default")
     result = await claude_code.run_claude_code(cfg)
 
     assert result.status == "solved"
@@ -192,8 +192,8 @@ async def test_happy_path_reads_solved_run(monkeypatch, isolated_data_dir: Path)
     # The run is under default/<sid>/<rid>.jsonl; sid was minted by run_claude_code.
     # We can find it by globbing.
     import glob
-    from observe.paths import projects_root
-    matches = glob.glob(str(projects_root() / "default" / "sessions" / "*" / "runs" / f"{result.run_id}.jsonl"))
+    from observe.paths import workspaces_root
+    matches = glob.glob(str(workspaces_root() / "default" / "sessions" / "*" / "runs" / f"{result.run_id}.jsonl"))
     assert matches, "run jsonl not found"
     events = [json.loads(line) for line in Path(matches[0]).read_text().splitlines() if line.strip()]
     kinds = [e["kind"] for e in events]
@@ -211,7 +211,7 @@ async def test_subprocess_failure_no_jsonl(monkeypatch, isolated_data_dir: Path)
         monkeypatch,
         proc=_FakeProc(returncode=1, stderr=b"claude: not authenticated"),
     )
-    cfg = RunConfig(prompt="solve", project="default")
+    cfg = RunConfig(prompt="solve", workspace="default")
     result = await claude_code.run_claude_code(cfg)
     assert result.status == "error"
     # Run id is always minted now (harness owns lifecycle), even on failure.
@@ -259,7 +259,7 @@ async def test_external_cancel_terminates_subprocess(monkeypatch, isolated_data_
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_create_subprocess_exec)
 
-    cfg = RunConfig(prompt="solve", project="default")
+    cfg = RunConfig(prompt="solve", workspace="default")
     task = asyncio.create_task(claude_code.run_claude_code(cfg))
     await asyncio.sleep(0.05)
     task.cancel()
@@ -267,8 +267,8 @@ async def test_external_cancel_terminates_subprocess(monkeypatch, isolated_data_
         await task
 
     assert terminated["called"] is True
-    from observe.paths import projects_root
-    matches = glob.glob(str(projects_root() / "default" / "sessions" / "*" / "runs" / "*.jsonl"))
+    from observe.paths import workspaces_root
+    matches = glob.glob(str(workspaces_root() / "default" / "sessions" / "*" / "runs" / "*.jsonl"))
     assert matches, "expected a run jsonl on disk"
     found_cancelled = False
     for m in matches:
@@ -317,7 +317,7 @@ async def test_external_cancel_invokes_on_proc_callback(monkeypatch, isolated_da
     def grab(p):
         captured["proc"] = p
 
-    cfg = RunConfig(prompt="solve", project="default")
+    cfg = RunConfig(prompt="solve", workspace="default")
     await claude_code.run_claude_code(cfg, on_proc=grab)
     assert captured.get("proc") is proc
 
@@ -327,7 +327,7 @@ async def test_binary_not_found_returns_error(monkeypatch, isolated_data_dir: Pa
         raise FileNotFoundError(2, "No such file or directory: 'claude'")
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _raise)
-    cfg = RunConfig(prompt="solve", project="default")
+    cfg = RunConfig(prompt="solve", workspace="default")
     result = await claude_code.run_claude_code(cfg, binary="claude-not-real")
     assert result.status == "error"
     assert result.error and "claude-not-real" in result.error

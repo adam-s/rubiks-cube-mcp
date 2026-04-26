@@ -9,11 +9,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from observe.paths import project_dir
+from observe.paths import workspace_dir
 
 
-def agents_dir(project: str) -> Path:
-    p = project_dir(project) / "agents"
+def agents_dir(workspace: str) -> Path:
+    p = workspace_dir(workspace) / "agents"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -36,13 +36,13 @@ class Agent:
     updated_ns: int = 0
 
 
-def _path(project: str, agent_id: str) -> Path:
-    return agents_dir(project) / f"{agent_id}.json"
+def _path(workspace: str, agent_id: str) -> Path:
+    return agents_dir(workspace) / f"{agent_id}.json"
 
 
-def list_agents(project: str) -> list[Agent]:
+def list_agents(workspace: str) -> list[Agent]:
     out: list[Agent] = []
-    for f in agents_dir(project).glob("*.json"):
+    for f in agents_dir(workspace).glob("*.json"):
         try:
             out.append(Agent(**json.loads(f.read_text("utf-8"))))
         except (json.JSONDecodeError, TypeError):
@@ -51,15 +51,15 @@ def list_agents(project: str) -> list[Agent]:
     return out
 
 
-def get_agent(project: str, agent_id: str) -> Agent:
-    p = _path(project, agent_id)
+def get_agent(workspace: str, agent_id: str) -> Agent:
+    p = _path(workspace, agent_id)
     if not p.exists():
-        raise FileNotFoundError(f"agent not found: {project}/{agent_id}")
+        raise FileNotFoundError(f"agent not found: {workspace}/{agent_id}")
     return Agent(**json.loads(p.read_text("utf-8")))
 
 
 def save_agent(
-    project: str,
+    workspace: str,
     *,
     name: str,
     provider: str,
@@ -85,14 +85,14 @@ def save_agent(
         created_ns=now,
         updated_ns=now,
     )
-    _path(project, aid).write_text(
+    _path(workspace, aid).write_text(
         json.dumps(asdict(agent), separators=(",", ":")), encoding="utf-8"
     )
     return agent
 
 
 def update_agent(
-    project: str,
+    workspace: str,
     agent_id: str,
     *,
     name: str | None = None,
@@ -104,7 +104,7 @@ def update_agent(
 ) -> Agent:
     if tool_set is not None and not isinstance(tool_set, str):
         raise TypeError("tool_set must be a string registry name (e.g. 'cube')")
-    cur = get_agent(project, agent_id)
+    cur = get_agent(workspace, agent_id)
     updated = Agent(
         id=cur.id,
         name=name if name is not None else cur.name,
@@ -117,7 +117,7 @@ def update_agent(
         created_ns=cur.created_ns,
         updated_ns=time.time_ns(),
     )
-    _path(project, agent_id).write_text(
+    _path(workspace, agent_id).write_text(
         json.dumps(asdict(updated), separators=(",", ":")), encoding="utf-8"
     )
     return updated

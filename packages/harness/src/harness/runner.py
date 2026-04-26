@@ -48,7 +48,7 @@ class RunConfig:
     provider: Provider | None = None  # Required for in-process runner; None for CLI-driven paths (claude_code).
     prompt: str = DEFAULT_PROMPT
     max_turns: int = 20
-    project: str = "default"
+    workspace: str = "default"
     session_id: str | None = None
     run_id: str | None = None
     run_meta: dict[str, Any] = field(default_factory=dict)
@@ -114,7 +114,7 @@ class Runner:
 
         meta = {**cfg.run_meta, **_provenance_meta(cfg)}
         run = observe.start_run(
-            project=cfg.project,
+            workspace=cfg.workspace,
             session_id=cfg.session_id,
             meta=meta,
             run_id=cfg.run_id,

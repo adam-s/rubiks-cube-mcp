@@ -1,20 +1,20 @@
-"""Read JSONL events from project/session/run files."""
+"""Read JSONL events from workspace/session/run files."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from observe.paths import project_dir, projects_root, run_path, runs_dir, session_dir
+from observe.paths import run_path, runs_dir, session_dir, workspace_dir, workspaces_root
 
 
-def list_projects() -> list[str]:
-    root = projects_root()
+def list_workspaces() -> list[str]:
+    root = workspaces_root()
     return sorted(p.name for p in root.iterdir() if p.is_dir())
 
 
-def list_sessions(project: str) -> list[dict[str, Any]]:
-    sroot = project_dir(project) / "sessions"
+def list_sessions(workspace: str) -> list[dict[str, Any]]:
+    sroot = workspace_dir(workspace) / "sessions"
     if not sroot.exists():
         return []
     out: list[dict[str, Any]] = []
@@ -52,18 +52,18 @@ def _summarize(p) -> dict[str, Any]:
     return {"run_id": rid, "started_ns": started_ns, "status": status, "n_events": n}
 
 
-def list_runs(project: str, session_id: str) -> list[dict[str, Any]]:
-    rdir = runs_dir(project, session_id)
+def list_runs(workspace: str, session_id: str) -> list[dict[str, Any]]:
+    rdir = runs_dir(workspace, session_id)
     if not rdir.exists():
         return []
     paths = sorted(rdir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
     return [_summarize(p) for p in paths]
 
 
-def read_events(project: str, session_id: str, run_id: str) -> list[dict[str, Any]]:
-    p = run_path(project, session_id, run_id)
+def read_events(workspace: str, session_id: str, run_id: str) -> list[dict[str, Any]]:
+    p = run_path(workspace, session_id, run_id)
     if not p.exists():
-        raise FileNotFoundError(f"run not found: {project}/{session_id}/{run_id}")
+        raise FileNotFoundError(f"run not found: {workspace}/{session_id}/{run_id}")
     out = []
     for line in p.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -72,15 +72,15 @@ def read_events(project: str, session_id: str, run_id: str) -> list[dict[str, An
     return out
 
 
-def summarize_run(project: str, session_id: str, run_id: str) -> dict[str, Any]:
+def summarize_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
     """Derive a run-level summary from the JSONL event stream.
 
     Single pass. Aggregates status, turn count, token totals, cost, tool-call
     counts, duration, and the model/provider stamped onto run_start.meta.
     """
-    p = run_path(project, session_id, run_id)
+    p = run_path(workspace, session_id, run_id)
     if not p.exists():
-        raise FileNotFoundError(f"run not found: {project}/{session_id}/{run_id}")
+        raise FileNotFoundError(f"run not found: {workspace}/{session_id}/{run_id}")
 
     started_ns: int | None = None
     ended_ns: int | None = None
@@ -138,8 +138,6 @@ def summarize_run(project: str, session_id: str, run_id: str) -> dict[str, Any]:
             except (TypeError, ValueError):
                 pass
         elif kind == "provider_summary":
-            # Claude Code path: one terminal summary instead of per-turn
-            # model_response events. Mirror the same fields.
             n = e.get("num_turns")
             if isinstance(n, int) and n > turns:
                 turns = n
@@ -159,7 +157,7 @@ def summarize_run(project: str, session_id: str, run_id: str) -> dict[str, Any]:
 
     return {
         "run_id": run_id,
-        "project": project,
+        "workspace": workspace,
         "session_id": session_id,
         "status": status,
         "is_solved": is_solved_flag,
@@ -183,9 +181,8 @@ def summarize_run(project: str, session_id: str, run_id: str) -> dict[str, Any]:
     }
 
 
-# Touch session_dir so importers can locate sessions if needed.
 __all__ = [
-    "list_projects",
+    "list_workspaces",
     "list_sessions",
     "list_runs",
     "read_events",

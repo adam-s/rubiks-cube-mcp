@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from observe.env import fingerprint
 from observe.paths import run_path, session_dir
 
 # Hard cap on a single `thinking` field to keep individual JSONL lines short
@@ -32,9 +33,9 @@ def _new_id() -> str:
     return f"{int(time.time())}-{secrets.token_hex(8)}"
 
 
-def start_session(project: str = "default", meta: dict[str, Any] | None = None) -> str:
+def start_session(workspace: str = "default", meta: dict[str, Any] | None = None) -> str:
     sid = _new_id()
-    sdir = session_dir(project, sid)
+    sdir = session_dir(workspace, sid)
     (sdir / "session.meta.json").write_text(
         json.dumps(
             {"started_ns": time.time_ns(), "meta": meta or {}},
@@ -47,13 +48,13 @@ def start_session(project: str = "default", meta: dict[str, Any] | None = None) 
 
 @dataclass(frozen=True)
 class Run:
-    project: str
+    workspace: str
     session_id: str
     run_id: str
 
     @property
     def path(self) -> Path:
-        return run_path(self.project, self.session_id, self.run_id)
+        return run_path(self.workspace, self.session_id, self.run_id)
 
     def log(self, kind: str, **data: Any) -> None:
         thinking = data.get("thinking")
@@ -80,23 +81,23 @@ class Run:
     def env(self) -> dict[str, str]:
         """Env vars sufficient to rehydrate this Run in a child process."""
         return {
-            "RUBIKS_PROJECT": self.project,
+            "RUBIKS_WORKSPACE": self.workspace,
             "RUBIKS_SESSION_ID": self.session_id,
             "RUBIKS_RUN_ID": self.run_id,
         }
 
     @classmethod
     def from_env(cls) -> Run | None:
-        proj = os.environ.get("RUBIKS_PROJECT")
+        ws = os.environ.get("RUBIKS_WORKSPACE")
         sid = os.environ.get("RUBIKS_SESSION_ID")
         rid = os.environ.get("RUBIKS_RUN_ID")
-        if not (proj and sid and rid):
+        if not (ws and sid and rid):
             return None
-        return cls(project=proj, session_id=sid, run_id=rid)
+        return cls(workspace=ws, session_id=sid, run_id=rid)
 
 
 def start_run(
-    project: str = "default",
+    workspace: str = "default",
     session_id: str | None = None,
     meta: dict[str, Any] | None = None,
     scramble: str | None = None,
@@ -108,22 +109,27 @@ def start_run(
     up-front and pass it down to the run path). Otherwise a fresh id is minted.
     """
     if session_id is None:
-        session_id = start_session(project=project)
+        session_id = start_session(workspace=workspace)
     if run_id is not None:
-        if run_path(project, session_id, run_id).exists():
+        if run_path(workspace, session_id, run_id).exists():
             raise FileExistsError(
-                f"run_id collision: {project}/{session_id}/{run_id}.jsonl already exists"
+                f"run_id collision: {workspace}/{session_id}/{run_id}.jsonl already exists"
             )
         rid = run_id
     else:
         rid = _new_id()
-    run = Run(project=project, session_id=session_id, run_id=rid)
+    run = Run(workspace=workspace, session_id=session_id, run_id=rid)
+    merged_meta: dict[str, Any] = dict(meta or {})
+    # Inject the env fingerprint into run_start.meta.env (do not clobber if
+    # caller already supplied one — they may be replaying a prior run).
+    merged_meta.setdefault("env", dict(fingerprint()))
+    merged_meta.setdefault("workspace_id", workspace)
     run.log(
         "run_start",
         run_id=rid,
-        project=project,
+        workspace=workspace,
         session_id=session_id,
         scramble=scramble,
-        meta=meta or {},
+        meta=merged_meta,
     )
     return run

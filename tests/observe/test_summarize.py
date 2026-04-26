@@ -4,10 +4,10 @@ import observe
 
 
 def test_summarize_run_aggregates_events(isolated_data_dir):
-    sid = observe.start_session(project="demo", meta={"model": "gpt-4o-mini"})
+    sid = observe.start_session(workspace="demo", meta={"model": "gpt-4o-mini"})
     run = observe.start_run(
         session_id=sid,
-        project="demo",
+        workspace="demo",
         meta={"model": "gpt-4o-mini", "provider": "openai"},
         scramble="R U",
     )
@@ -50,8 +50,8 @@ def test_summarize_run_missing_run_raises(isolated_data_dir):
 
 
 def test_summarize_falls_back_to_last_tool_state(isolated_data_dir):
-    sid = observe.start_session(project="demo")
-    run = observe.start_run(session_id=sid, project="demo")
+    sid = observe.start_session(workspace="demo")
+    run = observe.start_run(session_id=sid, workspace="demo")
     fac = "U" * 9 + "R" * 9 + "F" * 9 + "D" * 9 + "L" * 9 + "B" * 9
     run.log("tool_call", tool="apply_moves", result_state=fac)
     run.end(status="abandoned")

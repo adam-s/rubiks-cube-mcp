@@ -110,7 +110,7 @@ async def test_no_side_effects_when_run_env_unset(tmp_path: Path, monkeypatch: p
     monkeypatch.setenv("RUBIKS_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("RUBIKS_RUN_ID", raising=False)
     monkeypatch.delenv("RUBIKS_SESSION_ID", raising=False)
-    monkeypatch.delenv("RUBIKS_PROJECT", raising=False)
+    monkeypatch.delenv("RUBIKS_WORKSPACE", raising=False)
 
     from mcp_server.tools import mcp
 
@@ -118,10 +118,10 @@ async def test_no_side_effects_when_run_env_unset(tmp_path: Path, monkeypatch: p
         await session.initialize()
         await session.call_tool("apply_moves", {"facelet": SOLVED, "moves": "R"})
 
-    projects = tmp_path / "projects"
-    if projects.exists():
+    workspaces = tmp_path / "workspaces"
+    if workspaces.exists():
         # Allowed to exist (data_dir creates dirs eagerly), but no JSONL files.
-        for p in projects.rglob("*.jsonl"):
+        for p in workspaces.rglob("*.jsonl"):
             raise AssertionError(f"unexpected JSONL written: {p}")
 
 
@@ -131,8 +131,8 @@ async def test_side_channel_logs_when_run_env_set(tmp_path: Path, monkeypatch: p
     monkeypatch.setenv("RUBIKS_DATA_DIR", str(tmp_path))
     import observe
 
-    sid = observe.start_session(project="demo")
-    run = observe.start_run(project="demo", session_id=sid)
+    sid = observe.start_session(workspace="demo")
+    run = observe.start_run(workspace="demo", session_id=sid)
     for k, v in run.env().items():
         monkeypatch.setenv(k, v)
 

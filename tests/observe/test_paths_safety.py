@@ -32,9 +32,9 @@ def test_safe_slug_accepts_normal():
     assert paths._safe_slug("proj-1_v2.x") == "proj-1_v2.x"
 
 
-def test_project_dir_rejects_traversal(isolated_data_dir):
+def test_workspace_dir_rejects_traversal(isolated_data_dir):
     with pytest.raises(ValueError):
-        paths.project_dir("../etc")
+        paths.workspace_dir("../etc")
     # Confirm no directory was created outside the data root.
     assert not (isolated_data_dir.parent / "etc").exists()
 

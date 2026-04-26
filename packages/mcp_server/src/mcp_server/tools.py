@@ -1,7 +1,7 @@
 """FastMCP server: pure cube tools.
 
 Tools are stateless transformers. The driving harness owns identity and
-persistence. Optional observe side-channel: if `RUBIKS_PROJECT` /
+persistence. Optional observe side-channel: if `RUBIKS_WORKSPACE` /
 `RUBIKS_SESSION_ID` / `RUBIKS_RUN_ID` are set, every tool call is appended
 to that run's JSONL via `observe.Run.from_env()`. Used by the Claude Code
 subprocess path. Unset = no side effects.

@@ -216,10 +216,10 @@ async def run_claude_code(
     on_proc: Callable[[asyncio.subprocess.Process], None] | None = None,
 ) -> RunResult:
     sid = cfg.session_id or observe.start_session(
-        project=cfg.project, meta={"provider": "claude_code", "model": model}
+        workspace=cfg.workspace, meta={"provider": "claude_code", "model": model}
     )
     run = observe.start_run(
-        project=cfg.project,
+        workspace=cfg.workspace,
         session_id=sid,
         meta={
             "provider": "claude_code",

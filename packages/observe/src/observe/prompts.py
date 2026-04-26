@@ -1,6 +1,6 @@
 """Versioned prompt artifacts.
 
-One JSON file per prompt id under `<project>/prompts/<id>.json`. The file
+One JSON file per prompt id under `<workspace>/prompts/<id>.json`. The file
 stores the full version chain so reading a prompt is a single read. Body
 diffs append a new version with `version=prev+1` and `parent_version_id=
 prev.id`; identical bodies are idempotent and return the head.
@@ -15,11 +15,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from observe.paths import project_dir
+from observe.paths import workspace_dir
 
 
-def prompts_dir(project: str) -> Path:
-    p = project_dir(project) / "prompts"
+def prompts_dir(workspace: str) -> Path:
+    p = workspace_dir(workspace) / "prompts"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -55,19 +55,19 @@ class Prompt:
         return self.versions[-1]
 
 
-def _path(project: str, prompt_id: str) -> Path:
-    return prompts_dir(project) / f"{prompt_id}.json"
+def _path(workspace: str, prompt_id: str) -> Path:
+    return prompts_dir(workspace) / f"{prompt_id}.json"
 
 
-def _load_doc(project: str, prompt_id: str) -> dict[str, Any] | None:
-    p = _path(project, prompt_id)
+def _load_doc(workspace: str, prompt_id: str) -> dict[str, Any] | None:
+    p = _path(workspace, prompt_id)
     if not p.exists():
         return None
     return json.loads(p.read_text("utf-8"))
 
 
-def _store_doc(project: str, prompt_id: str, doc: dict[str, Any]) -> None:
-    _path(project, prompt_id).write_text(
+def _store_doc(workspace: str, prompt_id: str, doc: dict[str, Any]) -> None:
+    _path(workspace, prompt_id).write_text(
         json.dumps(doc, separators=(",", ":")), encoding="utf-8"
     )
 
@@ -82,8 +82,8 @@ def _doc_to_prompt(doc: dict[str, Any]) -> Prompt:
     )
 
 
-def list_prompts(project: str) -> list[dict[str, Any]]:
-    pdir = prompts_dir(project)
+def list_prompts(workspace: str) -> list[dict[str, Any]]:
+    pdir = prompts_dir(workspace)
     out: list[dict[str, Any]] = []
     for f in pdir.glob("*.json"):
         try:
@@ -107,15 +107,15 @@ def list_prompts(project: str) -> list[dict[str, Any]]:
     return out
 
 
-def get_prompt(project: str, prompt_id: str) -> Prompt:
-    doc = _load_doc(project, prompt_id)
+def get_prompt(workspace: str, prompt_id: str) -> Prompt:
+    doc = _load_doc(workspace, prompt_id)
     if doc is None:
-        raise FileNotFoundError(f"prompt not found: {project}/{prompt_id}")
+        raise FileNotFoundError(f"prompt not found: {workspace}/{prompt_id}")
     return _doc_to_prompt(doc)
 
 
-def get_version(project: str, prompt_id: str, version_id: str) -> PromptVersion:
-    prompt = get_prompt(project, prompt_id)
+def get_version(workspace: str, prompt_id: str, version_id: str) -> PromptVersion:
+    prompt = get_prompt(workspace, prompt_id)
     for v in prompt.versions:
         if v.id == version_id:
             return v
@@ -123,7 +123,7 @@ def get_version(project: str, prompt_id: str, version_id: str) -> PromptVersion:
 
 
 def save_prompt(
-    project: str,
+    workspace: str,
     *,
     id: str | None = None,
     name: str,
@@ -160,12 +160,12 @@ def save_prompt(
             "head_version_id": version_id,
             "versions": [asdict(version)],
         }
-        _store_doc(project, pid, doc)
+        _store_doc(workspace, pid, doc)
         return _doc_to_prompt(doc)
 
-    doc = _load_doc(project, id)
+    doc = _load_doc(workspace, id)
     if doc is None:
-        raise FileNotFoundError(f"prompt not found: {project}/{id}")
+        raise FileNotFoundError(f"prompt not found: {workspace}/{id}")
     versions = doc.get("versions", [])
     head_id = doc.get("head_version_id")
     head_dict = next((v for v in versions if v.get("id") == head_id), versions[-1])
@@ -187,7 +187,7 @@ def save_prompt(
     doc["versions"] = versions
     doc["head_version_id"] = new_version_id
     doc["name"] = name
-    _store_doc(project, id, doc)
+    _store_doc(workspace, id, doc)
     return _doc_to_prompt(doc)
 
 
