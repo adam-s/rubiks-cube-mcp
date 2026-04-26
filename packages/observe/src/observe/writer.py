@@ -21,10 +21,12 @@ from typing import Any
 from observe.env import fingerprint
 from observe.paths import run_path, session_dir
 
-# Hard cap on a single `thinking` field to keep individual JSONL lines short
-# enough that POSIX append writes interleave at line — not mid-line —
-# boundaries with concurrent writers (e.g. mcp_server subprocess).
-_MAX_THINKING_BYTES = 16 * 1024
+# Hard cap on a single `thinking` field. Sized so the full JSONL envelope
+# (timestamp + kind + other fields + thinking) stays under PIPE_BUF (4096
+# bytes on Linux) — only writes <= PIPE_BUF are guaranteed atomic for
+# O_APPEND fds with concurrent writers (e.g. the mcp_server side-channel).
+# 3 KiB leaves ~1 KiB of headroom for the JSON envelope.
+_MAX_THINKING_BYTES = 3 * 1024
 
 
 def _new_id() -> str:
