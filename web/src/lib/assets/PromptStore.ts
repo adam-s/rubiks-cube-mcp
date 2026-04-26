@@ -1,0 +1,56 @@
+import { apiFetch, type Prompt, type PromptListItem } from "$lib/api";
+
+export interface PromptPutBody {
+	id?: string;
+	name?: string;
+	body: string;
+	tags?: string[];
+	variables?: string[];
+}
+
+export class PromptStore {
+	constructor(private fetchFn?: typeof fetch) {}
+
+	list(opts: { workspace: string }): Promise<PromptListItem[]> {
+		return apiFetch<PromptListItem[]>(
+			`/api/workspaces/${encodeURIComponent(opts.workspace)}/prompts`,
+			undefined,
+			this.fetchFn,
+		);
+	}
+
+	get(prompt_id: string, opts: { workspace: string }): Promise<Prompt> {
+		return apiFetch<Prompt>(
+			`/api/workspaces/${encodeURIComponent(opts.workspace)}/prompts/${encodeURIComponent(prompt_id)}`,
+			undefined,
+			this.fetchFn,
+		);
+	}
+
+	put(payload: { workspace: string; prompt: PromptPutBody }): Promise<Prompt> {
+		return apiFetch<Prompt>(
+			`/api/workspaces/${encodeURIComponent(payload.workspace)}/prompts`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(payload.prompt),
+			},
+			this.fetchFn,
+		);
+	}
+
+	exists(prompt_id: string, opts: { workspace: string }): Promise<boolean> {
+		return this.get(prompt_id, opts)
+			.then(() => true)
+			.catch((e) => {
+				if ((e as { status?: number }).status === 404) return false;
+				throw e;
+			});
+	}
+
+	delete(_prompt_id: string, _opts: { workspace: string }): Promise<void> {
+		return Promise.reject(new Error("PromptStore.delete not implemented"));
+	}
+}
+
+export const promptStore = new PromptStore();
