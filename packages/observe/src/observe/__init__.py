@@ -12,11 +12,8 @@ from observe.models import (
 )
 from observe.agents import (
     Agent,
+    AgentStore,
     agents_dir,
-    get_agent,
-    list_agents,
-    save_agent,
-    update_agent,
 )
 from observe.paths import (
     data_dir,
@@ -28,12 +25,11 @@ from observe.paths import (
 )
 from observe.prompts import (
     Prompt,
+    PromptStore,
     PromptVersion,
-    get_prompt,
     get_version,
-    list_prompts,
+    make_prompt_input,
     prompts_dir,
-    save_prompt,
 )
 from observe.reader import (
     list_workspaces,
@@ -45,30 +41,34 @@ from observe.reader import (
 from observe.workspaces import Workspace, WorkspaceStore
 from observe.writer import Run, start_run, start_session
 
+prompt_store = PromptStore()
+agent_store = AgentStore()
+
 __all__ = [
     "Agent",
+    "AgentStore",
     "Capabilities",
     "ModelInfo",
     "Pricing",
     "Prompt",
+    "PromptStore",
     "PromptVersion",
     "Run",
     "Workspace",
     "WorkspaceStore",
+    "agent_store",
     "agents_dir",
     "all_models",
     "capabilities",
     "data_dir",
-    "get_agent",
-    "get_prompt",
     "get_version",
-    "list_agents",
     "list_workspaces",
-    "list_prompts",
     "list_runs",
     "list_sessions",
     "load_models",
+    "make_prompt_input",
     "pricing_for",
+    "prompt_store",
     "workspace_dir",
     "workspaces_root",
     "prompts_dir",
@@ -76,11 +76,8 @@ __all__ = [
     "resolve_alias",
     "run_path",
     "runs_dir",
-    "save_agent",
-    "save_prompt",
     "session_dir",
     "start_run",
     "start_session",
     "summarize_run",
-    "update_agent",
 ]

@@ -1,27 +1,31 @@
-"""Round-trip + version chain tests for observe.prompts."""
+"""Round-trip + version chain tests for observe.prompts (PromptStore shape)."""
 
 from __future__ import annotations
 
 import observe
-from observe import prompts as P
+from observe.prompts import PromptStore, get_version, make_prompt_input
+
+
+def _save(workspace: str, **kwargs):
+    return PromptStore().put(make_prompt_input(**kwargs), workspace=workspace)
 
 
 def test_save_and_get_round_trip():
-    p = P.save_prompt("default", name="solver", body="solve the cube", tags=["v1"])
+    p = _save("default", name="solver", body="solve the cube", tags=["v1"])
     assert p.id and p.head_version_id
     assert p.head.body == "solve the cube"
     assert p.head.version == 1
     assert p.head.parent_version_id is None
 
-    fetched = P.get_prompt("default", p.id)
+    fetched = PromptStore().get(p.id, workspace="default")
     assert fetched.id == p.id
     assert fetched.head.body == "solve the cube"
     assert fetched.head.tags == ["v1"]
 
 
 def test_body_change_creates_new_version():
-    head = P.save_prompt("default", name="solver", body="v1 body")
-    p2 = P.save_prompt("default", id=head.id, name="solver", body="v2 body")
+    head = _save("default", name="solver", body="v1 body")
+    p2 = _save("default", id=head.id, name="solver", body="v2 body")
     assert len(p2.versions) == 2
     assert p2.head.version == 2
     assert p2.head.body == "v2 body"
@@ -29,35 +33,43 @@ def test_body_change_creates_new_version():
 
 
 def test_idempotent_on_identical_body():
-    head = P.save_prompt("default", name="solver", body="same")
-    again = P.save_prompt("default", id=head.id, name="solver", body="same")
+    head = _save("default", name="solver", body="same")
+    again = _save("default", id=head.id, name="solver", body="same")
     assert again.head_version_id == head.head_version_id
     assert len(again.versions) == 1
 
 
 def test_list_prompts_sorted_by_created_ns():
-    a = P.save_prompt("default", name="A", body="a")
-    b = P.save_prompt("default", name="B", body="b")
-    rows = P.list_prompts("default")
+    a = _save("default", name="A", body="a")
+    b = _save("default", name="B", body="b")
+    rows = PromptStore().list(workspace="default")
     ids = [r["id"] for r in rows]
     # Newer first
     assert ids.index(b.id) < ids.index(a.id)
 
 
 def test_get_version_walks_chain():
-    head = P.save_prompt("default", name="x", body="one")
+    head = _save("default", name="x", body="one")
     v1_id = head.head_version_id
-    head2 = P.save_prompt("default", id=head.id, name="x", body="two")
-    v1 = P.get_version("default", head.id, v1_id)
+    head2 = _save("default", id=head.id, name="x", body="two")
+    v1 = get_version("default", head.id, v1_id)
     assert v1.body == "one"
     assert v1.version == 1
-    v2 = P.get_version("default", head.id, head2.head_version_id)
+    v2 = get_version("default", head.id, head2.head_version_id)
     assert v2.body == "two"
     assert v2.parent_version_id == v1_id
 
 
+def test_delete_and_exists():
+    p = _save("default", name="trash", body="bye")
+    s = PromptStore()
+    assert s.exists(p.id, workspace="default") is True
+    s.delete(p.id, workspace="default")
+    assert s.exists(p.id, workspace="default") is False
+
+
 def test_observe_namespace_exports():
-    assert hasattr(observe, "save_prompt")
-    assert hasattr(observe, "list_prompts")
+    assert hasattr(observe, "PromptStore")
     assert hasattr(observe, "Prompt")
     assert hasattr(observe, "PromptVersion")
+    assert hasattr(observe, "prompt_store")

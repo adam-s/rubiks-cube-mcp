@@ -12,8 +12,10 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, WebSocket,
 
 from dashboard.control import FAKE_SCENARIOS, LaunchSpec, RunRegistry, assert_launch_allowed, launch
 from dashboard.realtime import Hub
+from observe.agents import Agent, AgentStore
 from observe.notes import RunNotes, Comment, notes_path, read_notes, write_notes
 from observe.paths import _safe_slug, workspaces_root
+from observe.prompts import PromptStore, make_prompt_input
 from observe.workspaces import Workspace, WorkspaceStore
 
 router = APIRouter()
@@ -21,6 +23,8 @@ router = APIRouter()
 hub = Hub()
 registry = RunRegistry()
 _workspace_store = WorkspaceStore()
+_prompt_store = PromptStore()
+_agent_store = AgentStore()
 
 
 def _validate_slug(value: str, field: str) -> str:
@@ -156,7 +160,7 @@ def get_run_state(workspace: str, session_id: str, run_id: str) -> dict[str, str
 @router.get("/api/workspaces/{workspace}/prompts")
 def api_list_prompts(workspace: str) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
-    return observe.list_prompts(workspace)
+    return _prompt_store.list(workspace=workspace)
 
 
 @router.get("/api/workspaces/{workspace}/prompts/{prompt_id}")
@@ -164,7 +168,7 @@ def api_get_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(prompt_id, "prompt id")
     try:
-        prompt = observe.get_prompt(workspace, prompt_id)
+        prompt = _prompt_store.get(prompt_id, workspace=workspace)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     return {
@@ -183,13 +187,15 @@ def api_save_prompt(workspace: str, body: dict[str, Any] = Body(...)) -> dict[st
     _validate_slug(workspace, "workspace id")
     if not body.get("name") or not isinstance(body.get("body"), str):
         raise HTTPException(status_code=400, detail="name and body required")
-    prompt = observe.save_prompt(
-        workspace,
-        id=body.get("id"),
-        name=body["name"],
-        body=body["body"],
-        variables=body.get("variables"),
-        tags=body.get("tags"),
+    prompt = _prompt_store.put(
+        make_prompt_input(
+            id=body.get("id"),
+            name=body["name"],
+            body=body["body"],
+            variables=body.get("variables"),
+            tags=body.get("tags"),
+        ),
+        workspace=workspace,
     )
     return {
         "id": prompt.id,
@@ -209,7 +215,7 @@ def _agent_dict(a) -> dict[str, Any]:
 @router.get("/api/workspaces/{workspace}/agents")
 def api_list_agents(workspace: str) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
-    return [_agent_dict(a) for a in observe.list_agents(workspace)]
+    return [_agent_dict(a) for a in _agent_store.list(workspace=workspace)]
 
 
 @router.get("/api/workspaces/{workspace}/agents/{agent_id}")
@@ -217,7 +223,7 @@ def api_get_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(agent_id, "agent id")
     try:
-        return _agent_dict(observe.get_agent(workspace, agent_id))
+        return _agent_dict(_agent_store.get(agent_id, workspace=workspace))
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
@@ -230,16 +236,22 @@ def api_save_agent(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str
     _validate_slug(workspace, "workspace id")
     if not body.get("name") or not body.get("provider"):
         raise HTTPException(status_code=400, detail="name and provider required")
-    agent = observe.save_agent(
-        workspace,
-        name=body["name"],
-        provider=body["provider"],
-        model=body.get("model"),
-        tool_set=body.get("tool_set"),
-        prompt_id=body.get("prompt_id"),
-        default_config=body.get("default_config"),
-        kind=body.get("kind", "solver"),
-    )
+    try:
+        agent = _agent_store.put(
+            Agent(
+                id="",
+                name=body["name"],
+                provider=body["provider"],
+                model=body.get("model"),
+                tool_set=body.get("tool_set"),
+                prompt_id=body.get("prompt_id"),
+                default_config=dict(body.get("default_config") or {}),
+                kind=body.get("kind", "solver"),
+            ),
+            workspace=workspace,
+        )
+    except TypeError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return _agent_dict(agent)
 
 
@@ -253,18 +265,24 @@ def api_update_agent(
     _validate_slug(workspace, "workspace id")
     _validate_slug(agent_id, "agent id")
     try:
-        agent = observe.update_agent(
-            workspace,
-            agent_id,
-            name=body.get("name"),
-            model=body.get("model"),
-            tool_set=body.get("tool_set"),
-            prompt_id=body.get("prompt_id"),
-            default_config=body.get("default_config"),
-            kind=body.get("kind"),
-        )
+        cur = _agent_store.get(agent_id, workspace=workspace)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    merged = Agent(
+        id=cur.id,
+        name=body.get("name") if body.get("name") is not None else cur.name,
+        provider=cur.provider,
+        model=body.get("model") if "model" in body else cur.model,
+        tool_set=body.get("tool_set") if "tool_set" in body else cur.tool_set,
+        prompt_id=body.get("prompt_id") if "prompt_id" in body else cur.prompt_id,
+        default_config=dict(body["default_config"]) if body.get("default_config") is not None else dict(cur.default_config),
+        kind=body.get("kind") if body.get("kind") is not None else cur.kind,
+        created_ns=cur.created_ns,
+    )
+    try:
+        agent = _agent_store.put(merged, workspace=workspace)
+    except TypeError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return _agent_dict(agent)
 
 

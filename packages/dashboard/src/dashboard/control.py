@@ -183,7 +183,7 @@ def _resolve_prompt(spec: LaunchSpec) -> tuple[str, str | None, str | None]:
     the caller asked for.
     """
     if spec.prompt_id:
-        prompt = observe.get_prompt(spec.workspace, spec.prompt_id)
+        prompt = observe.prompt_store.get(spec.prompt_id, workspace=spec.workspace)
         if spec.prompt_version_id is None:
             version = prompt.head
         else:
@@ -202,7 +202,7 @@ def _resolve_agent(spec: LaunchSpec) -> dict[str, Any]:
     """Fold an Agent's defaults under the spec. Spec values override."""
     if not spec.agent_id:
         return {}
-    agent = observe.get_agent(spec.workspace, spec.agent_id)
+    agent = observe.agent_store.get(spec.agent_id, workspace=spec.workspace)
     out: dict[str, Any] = {
         "provider": agent.provider,
         "model": agent.model,
