@@ -47,6 +47,14 @@ def read_notes(path: Path, *, run_id: str) -> RunNotes:
     try:
         doc = json.loads(path.read_text("utf-8"))
     except json.JSONDecodeError:
+        # Preserve the corrupt sidecar as evidence so the next write_notes
+        # doesn't silently overwrite it. Best-effort: a rename failure is
+        # not worth blocking the read for.
+        try:
+            backup = path.with_name(f"{path.name}.bad-{int(time.time())}")
+            os.replace(path, backup)
+        except OSError:
+            pass
         return empty_notes(run_id)
     comments = [Comment(**c) for c in doc.get("comments", [])]
     return RunNotes(

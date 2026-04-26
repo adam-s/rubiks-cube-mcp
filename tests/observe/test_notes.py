@@ -55,3 +55,17 @@ def test_corrupted_file_returns_empty(tmp_path):
     p.write_text("{not valid json", encoding="utf-8")
     n = read_notes(p, run_id="abc")
     assert n == empty_notes("abc")
+
+
+def test_corrupted_file_renamed_to_bad_sidecar(tmp_path):
+    """Corrupt sidecars get renamed so the next write_notes won't clobber
+    evidence. Regression for finding #9."""
+    p = tmp_path / "abc.notes.json"
+    p.write_text("{not valid json", encoding="utf-8")
+    n = read_notes(p, run_id="abc")
+    assert n == empty_notes("abc")
+    # Original is gone; a `.bad-<ts>` sibling preserves the corrupt bytes.
+    assert not p.exists()
+    siblings = list(tmp_path.glob("abc.notes.json.bad-*"))
+    assert len(siblings) == 1
+    assert siblings[0].read_text("utf-8") == "{not valid json"
