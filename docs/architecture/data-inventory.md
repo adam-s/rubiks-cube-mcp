@@ -1,6 +1,6 @@
 # Data inventory & UI homes
 
-Every datum we collect, where it lives, and the schema that lets us add new models without UI churn. Reads alongside [style-guide.md](style-guide.md) and [dashboard-wireframes.md](dashboard-wireframes.md).
+Every datum we collect, where it lives, and the schema that lets us add new models without UI churn. Reads alongside [style-guide.md](../design/style-guide.md) and [dashboard-wireframes.md](../design/dashboard-wireframes.md).
 
 The cube domain is small but our metadata isn't — and the metadata varies per provider/model. Without a contract, the UI grows ad-hoc switches: "if Claude show thinking; if OpenAI show…". Below: the inventory, the schema, and one-line per-field "home" assignments.
 

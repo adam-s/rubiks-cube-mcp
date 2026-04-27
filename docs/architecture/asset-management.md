@@ -7,7 +7,7 @@ backend, mirrored TypeScript stores on the frontend. New buckets
 (datasets, evaluators, reports, sweeps) drop in without bespoke wiring.
 
 Reads alongside [data-inventory.md](data-inventory.md) (schemas) and
-[dashboard-wireframes.md](dashboard-wireframes.md) (UI surfaces).
+[dashboard-wireframes.md](../design/dashboard-wireframes.md) (UI surfaces).
 
 ## The buckets we have today
 

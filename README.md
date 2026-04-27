@@ -15,8 +15,8 @@ make mcp     # MCP server (stdio)
 ## Layout
 
 Five uv workspace packages under `packages/`: `cube`, `observe`, `mcp_server`,
-`harness` (stub), `dashboard`. See [`docs/LAYOUT.md`](docs/LAYOUT.md) for the
-single source of truth and [`docs/mvp.md`](docs/mvp.md) for the framing.
+`harness` (stub), `dashboard`. See [`docs/architecture/LAYOUT.md`](docs/architecture/LAYOUT.md) for the
+single source of truth and [`docs/design/mvp.md`](docs/design/mvp.md) for the framing.
 
 Run logs live in `$XDG_DATA_HOME/rubiks-cube-mcp/`
 (default `~/.local/share/rubiks-cube-mcp/`), never in the repo.

@@ -4,7 +4,7 @@ A "watch-and-learn" research tool: an agent (via MCP) attempts to manipulate a R
 
 ## What's in
 
-Five uv workspace packages under `packages/` (see [`LAYOUT.md`](LAYOUT.md) for the table):
+Five uv workspace packages under `packages/` (see [`LAYOUT.md`](../architecture/LAYOUT.md) for the table):
 
 - `cube` — `CubeState` (Pydantic, 54-char URFDLB), the 18 face turns as facelet permutations, scramble/solve helpers (kociemba). Split into `state.py`, `moves.py`, `scramble.py`, `solver.py`.
 - `observe` — JSONL run logger with a `project / session / run` hierarchy under `$XDG_DATA_HOME/rubiks-cube-mcp/`. `start_session`, `start_run`, `log_event`, `end_run`, plus a contextvar so MCP tools pick up the active run implicitly.
@@ -18,14 +18,14 @@ Plus a small Svelte 5 frontend at `web/` (SvelteKit, `adapter-static`, no Tailwi
 
 Each item below has a doc describing the destination. Add when the trigger fires, not before.
 
-| Deferred concept                  | Trigger to add                                         | Destination doc                      |
-|-----------------------------------|--------------------------------------------------------|--------------------------------------|
-| OTel ingest / OTLP receiver       | More than one client emits cube-tool events            | [`future-scale.md`](future-scale.md) |
-| SQLite read layer                 | Runs > 1000, OR cross-run analytics needed             | [`future-scale.md`](future-scale.md) |
-| `import-linter` boundaries        | More than one developer, OR package count > 5          | [`future-scale.md`](future-scale.md) |
-| Experiments + prompts as entities | Running comparison studies across runs                 | [`future-scale.md`](future-scale.md) |
-| Red-team subagents                | Shipping the cube to other researchers                 | [`future-scale.md`](future-scale.md) |
-| Multi-tenant / auth               | Anyone other than the project owner can hit the viewer | [`future-scale.md`](future-scale.md) |
+| Deferred concept                  | Trigger to add                                         | Destination doc                                      |
+|-----------------------------------|--------------------------------------------------------|------------------------------------------------------|
+| OTel ingest / OTLP receiver       | More than one client emits cube-tool events            | [`future-scale.md`](../architecture/future-scale.md) |
+| SQLite read layer                 | Runs > 1000, OR cross-run analytics needed             | [`future-scale.md`](../architecture/future-scale.md) |
+| `import-linter` boundaries        | More than one developer, OR package count > 5          | [`future-scale.md`](../architecture/future-scale.md) |
+| Experiments + prompts as entities | Running comparison studies across runs                 | [`future-scale.md`](../architecture/future-scale.md) |
+| Red-team subagents                | Shipping the cube to other researchers                 | [`future-scale.md`](../architecture/future-scale.md) |
+| Multi-tenant / auth               | Anyone other than the project owner can hit the viewer | [`future-scale.md`](../architecture/future-scale.md) |
 
 ## Upgrade path
 

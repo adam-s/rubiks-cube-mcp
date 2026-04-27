@@ -77,7 +77,7 @@ LaunchButton), the CubePanel + CubeNet, the TimeStrip and its tracks
 (MomentTrack, SpanTrack, MetricTrack, MarkerTrack), the TraceTree, the
 Inspector and its surface variants (Run / Event / Prompt / Agent), the
 LauncherDialog, the Library list. Read the constraints in
-`docs/style-guide.md` and `docs/dashboard-wireframes.md` once; they
+`docs/design/style-guide.md` and `docs/design/dashboard-wireframes.md` once; they
 are the rules you may not break. Absorb; do not enumerate.
 
 Stay inside what has been chosen. The palette is the dark grayscale in

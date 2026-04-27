@@ -1,4 +1,4 @@
-"""CubeState: Kociemba URFDLB facelet string. See docs/cube-representations.md."""
+"""CubeState: Kociemba URFDLB facelet string. See docs/reference/cube-representations.md."""
 
 from __future__ import annotations
 

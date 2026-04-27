@@ -48,4 +48,4 @@ Self-driving providers — ones that run their own agent loop, like Claude
 Code — don't fit `Provider` and live as standalone modules (see
 [`claude_code.py`](src/harness/claude_code.py)).
 
-See [`docs/LAYOUT.md`](../../docs/LAYOUT.md) for the workspace map.
+See [`docs/architecture/LAYOUT.md`](../../docs/architecture/LAYOUT.md) for the workspace map.

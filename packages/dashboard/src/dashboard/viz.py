@@ -1,7 +1,7 @@
 """SVG render of a cube state as the unfolded cross net.
 
 Pure function. The Svelte CubeNet component mirrors this layout — keep the
-two in lock-step. Colors and layout match docs/cube-representations.md.
+two in lock-step. Colors and layout match docs/reference/cube-representations.md.
 """
 
 from __future__ import annotations
