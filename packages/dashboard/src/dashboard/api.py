@@ -140,6 +140,27 @@ def update_workspace(workspace: str, body: dict[str, Any] = Body(...)) -> dict[s
     return asdict(_workspace_store.put(merged))
 
 
+# Recursive workspace delete: cancels any active runs in the workspace, then
+# rmtree's the workspace directory (sessions, runs, prompts, agents,
+# workspace.json — everything). Earlier this only unlinked workspace.json and
+# left orphan directories on disk; the list endpoint hid them via the
+# missing-meta filter, but disk grew unboundedly and re-creating a workspace
+# under the same id silently inherited the prior data.
+@router.delete(
+    "/api/workspaces/{workspace}",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def delete_workspace(workspace: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    if workspace == "default":
+        raise HTTPException(status_code=400, detail="cannot delete default workspace")
+    if not _workspace_store.exists(workspace):
+        raise HTTPException(status_code=404, detail=f"workspace not found: {workspace}")
+    cancelled = await registry.cancel_workspace(workspace)
+    counts = _workspace_store.delete(workspace)
+    return {"ok": True, "id": workspace, "cancelled_runs": cancelled, "removed": counts}
+
+
 # ---- Sessions / runs (read) -------------------------------------------------
 
 
@@ -195,6 +216,34 @@ def get_run_state(workspace: str, session_id: str, run_id: str) -> dict[str, str
     return {"facelet": facelet}
 
 
+# Run delete unlinks both the JSONL and the sibling notes sidecar (if present).
+# The empty session dir is left in place on purpose — other runs may live there.
+@router.delete(
+    "/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+def delete_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
+    p = observe.run_path(workspace, session_id, run_id)
+    if not p.exists():
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    # Refuse to delete an active run. Run.log() opens the JSONL with O_CREAT
+    # on every event, so unlinking under a live run lets the next event
+    # recreate the path with the earlier event stream gone. Cancel first.
+    if registry.get(run_id) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"run is active; cancel before deleting: {run_id}",
+        )
+    p.unlink()
+    n = notes_path(p)
+    if n.exists():
+        n.unlink()
+    return {"ok": True, "run_id": run_id}
+
+
 # ---- Prompts ----------------------------------------------------------------
 
 
@@ -218,6 +267,19 @@ def api_get_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
         "head_version_id": prompt.head_version_id,
         "versions": [asdict(v) for v in prompt.versions],
     }
+
+
+@router.delete(
+    "/api/workspaces/{workspace}/prompts/{prompt_id}",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+def api_delete_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(prompt_id, "prompt id")
+    if not _prompt_store.exists(prompt_id, workspace=workspace):
+        raise HTTPException(status_code=404, detail=f"prompt not found: {prompt_id}")
+    _prompt_store.delete(prompt_id, workspace=workspace)
+    return {"ok": True, "id": prompt_id}
 
 
 @router.post(
@@ -325,6 +387,19 @@ def api_update_agent(
     except TypeError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return _agent_dict(agent)
+
+
+@router.delete(
+    "/api/workspaces/{workspace}/agents/{agent_id}",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+def api_delete_agent(workspace: str, agent_id: str) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(agent_id, "agent id")
+    if not _agent_store.exists(agent_id, workspace=workspace):
+        raise HTTPException(status_code=404, detail=f"agent not found: {agent_id}")
+    _agent_store.delete(agent_id, workspace=workspace)
+    return {"ok": True, "id": agent_id}
 
 
 # ---- Runs control plane -----------------------------------------------------

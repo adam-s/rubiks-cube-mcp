@@ -100,6 +100,17 @@ export class RunStore {
 		);
 	}
 
+	delete(
+		run_id: string,
+		opts: { workspace: string; session: string },
+	): Promise<{ ok: boolean; run_id: string }> {
+		return apiFetch<{ ok: boolean; run_id: string }>(
+			`/api/workspaces/${encodeURIComponent(opts.workspace)}/sessions/${encodeURIComponent(opts.session)}/runs/${encodeURIComponent(run_id)}`,
+			{ method: "DELETE" },
+			this.fetchFn,
+		);
+	}
+
 	// ---- Notes sidecar ----------------------------------------------------
 
 	private notesUrl(workspace: string, session_id: string, run_id: string): string {

@@ -39,7 +39,7 @@ tools (apply_moves, scramble, solve_hint) over stdio. The harness owns
 cube state and observe writes; the Claude Code path passes a Run id to
 the server subprocess via env vars so the server appends tool_call
 events to the run's JSONL. Dashboard reads the JSONL hierarchy
-(project/session/run) and streams updates over WebSocket.
+(workspace/session/run) and streams updates over WebSocket.
 
 ## What changed since last review (if applicable)
 

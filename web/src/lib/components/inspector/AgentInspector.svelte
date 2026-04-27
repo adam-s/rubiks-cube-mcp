@@ -59,6 +59,8 @@
 	});
 
 	function newRun() {
+		if (!agent) return;
+		ui.launchPrefill = { agent_id: agent.id, mode: "single" };
 		ui.launchDialogOpen = true;
 	}
 
@@ -83,6 +85,34 @@
 			error = (e as Error).message;
 		}
 	}
+
+	let deleteArmed = $state(false);
+	let deleteTimer: ReturnType<typeof setTimeout> | null = null;
+	let deleteError = $state<string | null>(null);
+
+	function disarmDelete() {
+		deleteArmed = false;
+		if (deleteTimer) { clearTimeout(deleteTimer); deleteTimer = null; }
+	}
+
+	async function onDelete() {
+		if (!agent) return;
+		if (!deleteArmed) {
+			deleteArmed = true;
+			deleteError = null;
+			deleteTimer = setTimeout(disarmDelete, 4000);
+			return;
+		}
+		disarmDelete();
+		const id = agent.id;
+		try {
+			await agentStore.delete(id, { workspace });
+			ui.focused = null;
+			ui.bumpReload();
+		} catch (e) {
+			deleteError = (e as Error).message;
+		}
+	}
 </script>
 
 <div class="grid gap-3 p-3 text-xs" data-testid="agent-inspector">
@@ -91,18 +121,18 @@
 	{:else if !agent}
 		<p class="text-muted-foreground">Loading agent…</p>
 	{:else}
-		<div class="grid gap-1">
+		<div class="grid gap-1 min-w-0">
 			<div class="text-muted-foreground uppercase tracking-wide">Agent</div>
-			<div class="flex items-center gap-1.5">
-				<span class="font-medium">{agent.name}</span>
-				<Badge variant="secondary">{agent.kind}</Badge>
+			<div class="flex items-center gap-1.5 min-w-0">
+				<span class="font-medium truncate min-w-0">{agent.name}</span>
+				<Badge variant="secondary" class="shrink-0">{agent.kind}</Badge>
 			</div>
-			<div class="font-mono text-muted-foreground">{agent.provider}{agent.model ? "/" + agent.model : ""}</div>
+			<div class="font-mono text-muted-foreground break-all">{agent.provider}{agent.model ? "/" + agent.model : ""}</div>
 		</div>
 
-		<div class="grid gap-1">
+		<div class="grid gap-1 min-w-0">
 			<div class="text-muted-foreground uppercase tracking-wide">Tool set</div>
-			<div class="font-mono">{agent.tool_set ?? "—"}</div>
+			<div class="font-mono break-all">{agent.tool_set ?? "—"}</div>
 		</div>
 
 		<div class="grid gap-1">
@@ -157,6 +187,16 @@
 			<Button variant="default" size="sm" onclick={newRun} data-testid="agent-new-run">New run</Button>
 			<Button variant="outline" size="sm" onclick={() => (editOpen = true)} data-testid="agent-edit">Edit</Button>
 			<Button variant="outline" size="sm" onclick={duplicate} data-testid="agent-duplicate">Duplicate</Button>
+			<Button
+				variant="outline"
+				size="sm"
+				onclick={onDelete}
+				onblur={disarmDelete}
+				class="text-destructive hover:text-destructive"
+				data-testid="agent-delete-btn"
+				data-armed={deleteArmed}
+			>{deleteArmed ? "Click again to confirm" : "Delete agent"}</Button>
+			{#if deleteError}<p class="text-destructive" data-testid="agent-delete-error">{deleteError}</p>{/if}
 		</div>
 	{/if}
 </div>

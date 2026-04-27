@@ -16,12 +16,19 @@
 			if ((t / span_s) * width >= minSpacingPx) { stepS = t; break; }
 		}
 		const out: { x: number; label: string; major: boolean }[] = [];
-		const start = Math.floor((d0 / 1e9) / stepS) * stepS;
+		// Labels are RELATIVE to domain start (so the ruler reads
+		// `0s, 10s, 20s, …` like the dopesheet timecode `T+66.5s`)
+		// instead of absolute epoch seconds (`1777232110s, …`) — those
+		// are dense, ugly, and break the Blender/AE convention.
+		const d0_s = d0 / 1e9;
+		const start = Math.floor(d0_s / stepS) * stepS;
 		const end = (d1 / 1e9);
 		for (let s = start; s <= end + stepS / 2; s += stepS) {
 			const x = ((s * 1e9 - d0) / (d1 - d0)) * width;
 			if (x < -2 || x > width + 2) continue;
-			out.push({ x, label: stepS >= 1 ? `${s.toFixed(0)}s` : `${s.toFixed(2)}s`, major: true });
+			const rel = s - d0_s;
+			const label = stepS >= 1 ? `${rel.toFixed(0)}s` : `${rel.toFixed(2)}s`;
+			out.push({ x, label, major: true });
 		}
 		return out;
 	});

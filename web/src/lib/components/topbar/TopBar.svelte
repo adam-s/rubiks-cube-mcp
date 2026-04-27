@@ -4,6 +4,7 @@
 	import { ui } from "$lib/stores/ui.svelte";
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
 	import { cn } from "$lib/utils";
+	import { log, logErr } from "$lib/debug";
 	import { Menu } from "lucide-svelte";
 
 	interface Props {
@@ -36,17 +37,33 @@
 	});
 
 	let workspaces = $state<Workspace[]>([]);
-	let listLoaded = $state(false);
+	// Tri-state: covers "still fetching", "loaded successfully", and
+	// "fetch failed". A binary listLoaded flag conflates the first two
+	// and leaves the menu wedged on `loading…` forever when the backend
+	// is unreachable, with no way for the user to know what happened or
+	// retry — the symptom that triggered this rewrite.
+	let listStatus = $state<"loading" | "loaded" | "failed">("loading");
+	let listError = $state<string | null>(null);
 	let started = false;
 	let menuOpen = $state(false);
-	let creating = $state(false);
-	let newId = $state("");
 
 	async function loadList() {
+		listStatus = "loading";
+		listError = null;
+		log("TopBar.loadList", "fetch start");
 		try {
 			workspaces = await workspaceStore.list();
-			listLoaded = true;
-		} catch { /* ignore */ }
+			listStatus = "loaded";
+			log("TopBar.loadList", "ok", () => ({ n: workspaces.length }));
+		} catch (e) {
+			// Don't swallow — the timeline must record this so a user (or a
+			// future ultrareview agent) can see why the menu is empty. The
+			// failed state lets the template render an error item with a
+			// retry instead of leaving the menu stuck on `loading…`.
+			listStatus = "failed";
+			listError = (e as Error).message || String(e);
+			logErr("TopBar.loadList", "failed", e);
+		}
 	}
 
 	$effect(() => {
@@ -66,33 +83,55 @@
 	}
 
 	function startCreate() {
-		creating = true;
-		newId = "";
-	}
-
-	async function commitCreate() {
-		const id = newId.trim();
-		if (!id || !listLoaded) {
-			creating = false;
-			return;
-		}
-		try {
-			await workspaceStore.create({ id, name: id });
-			await loadList();
-			ui.selectedWorkspaceId = id;
-		} catch { /* ignore */ }
-		creating = false;
-		newId = "";
+		// Workspace creation moved to NewWorkspaceDialog (consistent with
+		// LauncherDialog and the other shell-mounted dialogs). Closing the
+		// menu first is intentional: the dialog is modal, so leaving the
+		// dropdown open underneath would stack two layers of focus traps.
 		menuOpen = false;
+		ui.newWorkspaceDialogOpen = true;
 	}
 
 	function onMenuKey(e: KeyboardEvent) {
-		if (e.key === "Escape") { menuOpen = false; creating = false; }
+		if (e.key === "Escape") { menuOpen = false; }
 	}
 
+	function onDelete(e: MouseEvent, id: string) {
+		// Hand off to the modal DeleteWorkspaceDialog. The 2-click "armed"
+		// pattern that lived here was easy to fat-finger and silently
+		// destroyed data (only `workspace.json` pre-fix; now full rmtree),
+		// and offered no copy explaining what was about to disappear. The
+		// modal is consistent with NewWorkspaceDialog and the launcher.
+		e.stopPropagation();
+		if (id === "default") return;
+		menuOpen = false;
+		ui.deleteWorkspaceTarget = id;
+	}
+
+	// React to deletes from elsewhere — keep the dropdown's list fresh.
+	$effect(() => {
+		void ui.reloadVersion;
+		if (started) void loadList();
+	});
+
 	function onDocClick(e: MouseEvent) {
-		const target = e.target as HTMLElement;
-		if (!target.closest?.("[data-testid='workspace-switcher']")) menuOpen = false;
+		// Use composedPath(), not target.closest(). When a click handler
+		// inside the menu mutates the DOM (e.g. "+ New workspace" sets
+		// creating=true and Svelte synchronously swaps the button for an
+		// input), `e.target` is the now-detached button by the time this
+		// document-level listener runs. `closest()` on a detached node
+		// returns null — and we'd erroneously close the menu, exactly the
+		// "nothing happens" the user reported. composedPath() captures
+		// the path at dispatch time, so it still contains the switcher.
+		const path = e.composedPath() as Array<EventTarget | null>;
+		const insideSwitcher = path.some((n) =>
+			n instanceof HTMLElement && n.dataset?.testid === "workspace-switcher",
+		);
+		log("TopBar.onDocClick", insideSwitcher ? "inside switcher (keep open)" : "outside (close menu)", () => ({
+			targetTag: (e.target as HTMLElement | null)?.tagName ?? null,
+			targetTestid: (e.target as HTMLElement | null)?.dataset?.testid ?? null,
+			isConnected: (e.target as Node | null)?.isConnected ?? null,
+		}));
+		if (!insideSwitcher) menuOpen = false;
 	}
 
 	$effect(() => {
@@ -129,31 +168,42 @@
 		</button>
 		{#if menuOpen}
 			<div class="dash-ws-menu" role="menu" data-testid="workspace-menu">
-				{#if !listLoaded}
+				{#if listStatus === "loading"}
 					<div class="dash-ws-item dash-ws-loading" data-testid="workspace-loading">loading…</div>
-				{:else}
-					{#each workspaces as w (w.id)}
+				{:else if listStatus === "failed"}
+					<div class="dash-ws-failed" data-testid="workspace-failed">
+						<div class="dash-ws-failed-msg">couldn't reach backend</div>
+						{#if listError}<div class="dash-ws-failed-detail" title={listError}>{listError}</div>{/if}
 						<button
 							type="button"
-							class="dash-ws-item"
-							class:selected={w.id === ui.selectedWorkspaceId}
-							onclick={() => pick(w.id)}
-							data-testid="workspace-item-{w.id}"
-							role="menuitem"
-						>{w.name}</button>
+							class="dash-ws-retry"
+							data-testid="workspace-retry"
+							onclick={(e) => { e.stopPropagation(); void loadList(); }}
+						>retry</button>
+					</div>
+				{:else}
+					{#each workspaces as w (w.id)}
+						<div class="dash-ws-row" data-testid="workspace-row-{w.id}">
+							<button
+								type="button"
+								class="dash-ws-item dash-ws-pick"
+								class:selected={w.id === ui.selectedWorkspaceId}
+								onclick={() => pick(w.id)}
+								data-testid="workspace-item-{w.id}"
+								role="menuitem"
+							>{w.name}</button>
+							{#if w.id !== "default"}
+								<button
+									type="button"
+									class="dash-ws-del"
+									title={`delete ${w.id}`}
+									onclick={(e) => onDelete(e, w.id)}
+									data-testid="workspace-delete-{w.id}"
+								>×</button>
+							{/if}
+						</div>
 					{/each}
 					<div class="dash-ws-sep"></div>
-					{#if creating}
-					<input
-						class="dash-ws-newinput"
-						placeholder="workspace id"
-						bind:value={newId}
-						onkeydown={(e) => { if (e.key === "Enter") commitCreate(); else if (e.key === "Escape") { creating = false; } }}
-						onblur={commitCreate}
-						data-testid="workspace-new-input"
-						autofocus
-					/>
-				{:else}
 					<button
 						type="button"
 						class="dash-ws-item dash-ws-new"
@@ -161,7 +211,6 @@
 						data-testid="workspace-new"
 						role="menuitem"
 					>+ New workspace</button>
-					{/if}
 				{/if}
 			</div>
 		{/if}
@@ -178,7 +227,7 @@
 				onclick={() => (ui.selectedEventId = null)}
 				class="text-muted-foreground hover:text-foreground text-[10px] uppercase tracking-wider"
 			>
-				follow live · esc
+				{ui.selectedRunId && ui.activeRuns.has(ui.selectedRunId) ? "follow live · esc" : "back to run · esc"}
 			</button>
 		{/if}
 		<span

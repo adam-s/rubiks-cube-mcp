@@ -39,6 +39,15 @@
 		return () => sock.disconnect();
 	});
 
+	// React to bumpReload() from destructive ops the WS doesn't broadcast
+	// (run delete, workspace delete, etc.). Skip the initial 0 read.
+	$effect(() => {
+		const v = ui.reloadVersion;
+		if (v === 0) return;
+		void workspaceSocket?.refresh();
+		void loadWorkspaces();
+	});
+
 	const runs = $derived(workspaceSocket?.recent ?? []);
 	const filtered = $derived.by(() => {
 		const f = ui.sidebarFilters;

@@ -50,7 +50,7 @@
 			session_id={focused.session_id ?? ui.selectedSessionId ?? ""}
 		/>
 	{:else if focused.kind === "event"}
-		<EventInspector event={focusedEvent} />
+		<EventInspector event={focusedEvent} {events} />
 	{:else if focused.kind === "prompt"}
 		{#if PromptInspector}
 			<PromptInspector prompt_id={focused.id} workspace={focused.workspace ?? ui.selectedWorkspaceId ?? "default"} />

@@ -1,8 +1,10 @@
 <script lang="ts">
 	import type { RunSummaryDetail } from "$lib/api";
+	import { ApiError } from "$lib/api";
 	import { runStore } from "$lib/assets/RunStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
+	import { log } from "$lib/debug";
 	import RunNotes from "./RunNotes.svelte";
 
 	interface Props {
@@ -24,22 +26,77 @@
 		let cancelled = false;
 		runStore.summary(id, { workspace: ws, session: s })
 			.then((r) => { if (!cancelled) summary = r; })
-			.catch((e) => { if (!cancelled) error = (e as Error).message; });
+			.catch((e) => {
+				if (cancelled) return;
+				// 404 means this (workspace, session, run) tuple doesn't
+				// exist on the backend. Typical causes: a stale URL after
+				// the user switched workspaces (the URL was written when
+				// workspace=A but now reads workspace=B + run from A);
+				// the run was deleted; the workspace was deleted. Clear
+				// the focus so the dashboard self-heals back to its empty
+				// state instead of showing a wall of errors. The +page.svelte
+				// $effect will then rewrite the URL without the stale
+				// session/run params.
+				if (e instanceof ApiError && e.status === 404) {
+					log("RunInspector.summary", "404 -- clearing stale focus", () => ({ id, ws, s }));
+					ui.focused = null;
+					return;
+				}
+				error = (e as Error).message;
+			});
 		return () => { cancelled = true; };
 	});
 
 	const live = $derived(ui.activeRuns.has(run_id));
 	const cost = $derived(summary ? `$${summary.cost_usd.toFixed(4)}` : "—");
 
+	let deleteArmed = $state(false);
+	let deleteTimer: ReturnType<typeof setTimeout> | null = null;
+	let deleteError = $state<string | null>(null);
+
+	function disarmDelete() {
+		deleteArmed = false;
+		if (deleteTimer) { clearTimeout(deleteTimer); deleteTimer = null; }
+	}
+
+	async function onDelete() {
+		if (!deleteArmed) {
+			// First click: arm the action; auto-revert after 4 s so a stray click
+			// doesn't sit primed forever.
+			deleteArmed = true;
+			deleteError = null;
+			deleteTimer = setTimeout(disarmDelete, 4000);
+			return;
+		}
+		disarmDelete();
+		try {
+			await runStore.delete(run_id, { workspace, session: session_id });
+			ui.focused = null;
+			ui.bumpReload();
+		} catch (e) {
+			deleteError = (e as Error).message;
+		}
+	}
+
 	async function onCancel() {
 		try { await runStore.cancel(run_id); } catch { /* ignore */ }
 	}
 	function onRerun() {
-		ui.launchPrefill = { mode: "single" };
+		ui.launchPrefill = {
+			mode: "single",
+			agent_id: summary?.agent_id ?? undefined,
+			prompt_id: summary?.prompt_id ?? undefined,
+			prompt_version_id: summary?.prompt_version_id ?? undefined,
+		};
 		ui.launchDialogOpen = true;
 	}
 	function onSweep() {
-		ui.launchPrefill = { mode: "sweep" };
+		ui.launchPrefill = {
+			mode: "sweep",
+			agent_id: summary?.agent_id ?? undefined,
+			prompt_id: summary?.prompt_id ?? undefined,
+			prompt_version_id: summary?.prompt_version_id ?? undefined,
+		};
 		ui.launchDialogOpen = true;
 	}
 	async function onCopyId() {
@@ -59,7 +116,7 @@
 	{:else}
 		<div class="head">
 			<span class="lbl">RUN</span>
-			<span class="status" data-status={live ? "live" : summary.status}>{live ? "live" : summary.status}</span>
+			<span class="status" data-status={live ? "live" : summary.status}>{(live ? "live" : summary.status).replace(/_/g, " ")}</span>
 		</div>
 		<div class="id">{run_id}</div>
 
@@ -80,6 +137,15 @@
 			{/if}
 			<button type="button" class="act" onclick={onCopyId} data-testid="run-act-copy">Copy run id</button>
 			<button type="button" class="act" onclick={onOpenJsonl} data-testid="run-act-jsonl">Open JSONL</button>
+			<button
+				type="button"
+				class="act danger"
+				onclick={onDelete}
+				onblur={disarmDelete}
+				data-testid="run-act-delete"
+				data-armed={deleteArmed}
+			>{deleteArmed ? "Click again to confirm" : "Delete run"}</button>
+			{#if deleteError}<span class="err" data-testid="run-delete-error">{deleteError}</span>{/if}
 		</div>
 
 		<RunNotes {run_id} {workspace} {session_id} />

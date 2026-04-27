@@ -25,7 +25,15 @@ verify-cube:
 	uv run python scripts/verify_cube_claims.py
 
 serve:
-	uv run --package dashboard uvicorn dashboard.app:app --port 8000 --reload
+	# RUBIKS_DASHBOARD_ALLOW_LAUNCH=1 is required for ANY mutating endpoint
+	# (POST/PUT/DELETE on /api/workspaces, /runs, /prompts, /agents). The
+	# default-off stance lives in dashboard.control.assert_launch_allowed
+	# to guard against an unauthenticated listener accepting commands —
+	# but `make serve` is the documented local dev entrypoint, so we set
+	# it here. Without this, "+ New workspace" / launches / deletes 403
+	# silently and the dashboard reads as broken.
+	RUBIKS_DASHBOARD_ALLOW_LAUNCH=1 \
+	  uv run --package dashboard uvicorn dashboard.app:app --port 8000 --reload
 
 # Replay the canonical tape into a fresh data dir + dashboard. Default pacing
 # is paced for human study (each event waits ≥1s, original-relative cadence

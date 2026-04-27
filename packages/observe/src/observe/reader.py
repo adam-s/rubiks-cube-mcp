@@ -8,8 +8,13 @@ from typing import Any
 from observe.paths import _safe_slug, run_path, runs_dir, session_dir, workspace_dir, workspaces_root
 
 
+_SENTINEL_NAMES = frozenset({"null", "undefined", "none", "NaN"})
+
+
 def _is_safe_dir(p) -> bool:  # type: ignore[no-untyped-def]
     if not p.is_dir():
+        return False
+    if p.name in _SENTINEL_NAMES:
         return False
     try:
         _safe_slug(p.name)
@@ -50,16 +55,56 @@ def _summarize(p) -> dict[str, Any]:
     started_ns = None
     status = "active"
     n = 0
+    meta: dict[str, Any] = {}
+    cost_usd = 0.0
+    turns = 0
     for line in p.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         n += 1
         obj = json.loads(line)
-        if obj.get("kind") == "run_start":
+        kind = obj.get("kind")
+        if kind == "run_start":
             started_ns = obj.get("ts_ns")
-        elif obj.get("kind") == "run_end":
+            m = obj.get("meta") or {}
+            if isinstance(m, dict):
+                # Surface a small fixed set + any other scalar meta keys
+                # (sweep axes land here as e.g. seed/temperature/max_turns).
+                meta = {
+                    "provider": m.get("provider"),
+                    "model": m.get("model"),
+                    "agent_id": m.get("agent_id"),
+                    "sweep_id": m.get("sweep_id"),
+                }
+                for k, v in m.items():
+                    if k in meta or k == "env":
+                        continue
+                    if isinstance(v, (str, int, float, bool)) or v is None:
+                        meta[k] = v
+        elif kind == "run_end":
             status = obj.get("status", "ended")
-    return {"run_id": rid, "started_ns": started_ns, "status": status, "n_events": n}
+        elif kind == "model_response":
+            t = obj.get("turn")
+            if isinstance(t, int) and t > turns:
+                turns = t
+            try:
+                cost_usd += float(obj.get("cost_delta_usd") or 0.0)
+            except (TypeError, ValueError):
+                pass
+        elif kind == "provider_summary":
+            t = obj.get("num_turns")
+            if isinstance(t, int) and t > turns:
+                turns = t
+            try:
+                cost_usd += float(obj.get("total_cost_usd") or 0.0)
+            except (TypeError, ValueError):
+                pass
+    # Surface aggregates inside `meta` so the sidebar's RunRow (which already
+    # reads `meta.cost_usd` / `meta.n_turns`) lights up without per-row API
+    # calls. Same JSONL scan, just more accumulators.
+    meta["cost_usd"] = cost_usd
+    meta["n_turns"] = turns
+    return {"run_id": rid, "started_ns": started_ns, "status": status, "n_events": n, "meta": meta}
 
 
 def list_runs(workspace: str, session_id: str) -> list[dict[str, Any]]:

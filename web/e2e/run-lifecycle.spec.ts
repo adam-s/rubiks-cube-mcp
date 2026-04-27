@@ -1,0 +1,165 @@
+/**
+ * Run-lifecycle e2e — covers the primary CTAs through a real browser.
+ * Each scenario runs against the fake-perfect provider so it's free,
+ * deterministic, and exercises the full launch → events-stream → UI
+ * render path.
+ *
+ * Scenarios:
+ *  1) Launcher-dialog submit — clicks "+ New run", picks defaults, hits
+ *     Launch run, asserts a new run-row appears in the sidebar. Catches
+ *     dialog-mount regressions (the lifecycle_outside_component class
+ *     of bugs that bit the project before) and broken submit wiring.
+ *  2) Wheel-zoom is preserved on scrub — guards the regression where
+ *     the TimeStrip $effect tracked ui.currentT through its log() data
+ *     factory and reset the domain on every scrub tick. Reactivity
+ *     bugs of this shape are invisible to vitest+happy-dom.
+ *  3) Run delete via inspector — clicks a run, two-step "armed" delete,
+ *     asserts the run-row disappears from the sidebar. Catches breakage
+ *     in the delete UX (arm timeout, double-click flow, run-store cache
+ *     not invalidated on success).
+ *
+ * The DELETE-while-active 409 regression is covered by a focused pytest
+ * in tests/dashboard/ — fake runs finish faster than any HTTP DELETE
+ * request can land, so e2e can't reliably win that race.
+ */
+
+import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+
+const WS = "default";
+
+async function launchFakeRun(api: APIRequestContext): Promise<{ session_id: string; run_id: string }> {
+	const r = await api.post(`/api/workspaces/${WS}/runs`, {
+		data: { provider: "fake", fake_scenario: "perfect", fake_seed: 7 },
+	});
+	expect(r.status(), await r.text()).toBe(200);
+	const body = (await r.json()) as Array<{ session_id: string; run_id: string }>;
+	return body[0];
+}
+
+async function waitForRunDrained(api: APIRequestContext, runId: string, timeoutMs = 10_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		const r = await api.get("/api/runs/active");
+		const active = (await r.json()) as Array<{ run_id: string }>;
+		if (!active.some((h) => h.run_id === runId)) return;
+		await new Promise((r) => setTimeout(r, 50));
+	}
+	throw new Error(`run ${runId} did not drain within ${timeoutMs}ms`);
+}
+
+async function openRun(page: Page, runId: string): Promise<void> {
+	await page.goto("/");
+	const row = page.locator(`[data-testid="run-row"][data-run-id="${runId}"]`);
+	await row.waitFor({ state: "visible", timeout: 10_000 });
+	await row.click();
+	await page.locator('[data-testid="timestrip"]').waitFor({ state: "visible" });
+	// State thumbs render after events stream in. Fake-perfect emits ≥3
+	// distinct cube states, so we wait for at least 2 thumbs to appear.
+	await expect(page.locator('[data-testid="state-thumb"]').nth(1)).toBeVisible({
+		timeout: 10_000,
+	});
+}
+
+test("wheel-zoom is preserved when scrubbing the playhead", async ({ page, request }) => {
+	const { run_id } = await launchFakeRun(request);
+	await waitForRunDrained(request, run_id);
+	await openRun(page, run_id);
+
+	const thumbs = page.locator('[data-testid="state-thumb"]');
+	const count = await thumbs.count();
+	expect(count).toBeGreaterThanOrEqual(2);
+
+	// Pick the last thumb as the witness — its px position is the most
+	// sensitive to a domain reset, since a reset rescales it back to the
+	// run's right edge.
+	const witness = thumbs.nth(count - 1);
+	const before = await witness.evaluate((el) => (el as HTMLElement).style.left);
+
+	// Wheel-zoom in by ~3× (factor = exp(-deltaY*0.0015), so deltaY=-800
+	// means factor≈0.30 → zoom in). Anchor at the leftmost thumb so the
+	// witness's px position changes meaningfully on zoom.
+	const strip = page.locator('[data-testid="timestrip"]');
+	const stripBox = await strip.boundingBox();
+	if (!stripBox) throw new Error("timestrip not laid out");
+	await page.mouse.move(stripBox.x + 120, stripBox.y + stripBox.height / 2);
+	for (let i = 0; i < 4; i++) {
+		await page.mouse.wheel(0, -200);
+	}
+
+	// Allow the rAF that flushes the new domain to commit.
+	await page.waitForTimeout(100);
+	const afterZoom = await witness.evaluate((el) => (el as HTMLElement).style.left);
+	expect(
+		afterZoom,
+		"wheel-zoom should change the witness thumb's px position (sanity)",
+	).not.toBe(before);
+
+	// Now scrub: click a thumb that (a) actually changes ui.currentT (the
+	// witness is the last thumb and ui.currentT defaults there for completed
+	// runs, so clicking it would be a no-op and Svelte 5 wouldn't re-fire),
+	// and (b) isn't behind the sticky-left .lhead (rules out nth(0)). The
+	// middle thumb satisfies both. Pre-fix, this scrub reran the domain
+	// effect and snapped the witness back to its pre-zoom position.
+	const scrubTarget = thumbs.nth(Math.floor(count / 2));
+	await scrubTarget.click();
+	await page.waitForTimeout(100);
+
+	const afterScrub = await witness.evaluate((el) => (el as HTMLElement).style.left);
+	expect(
+		afterScrub,
+		"scrubbing the playhead must not undo the user's wheel-zoom",
+	).toBe(afterZoom);
+});
+
+test("launcher dialog submit creates a run", async ({ page, request }) => {
+	// How many runs exist BEFORE the click — the assertion is "exactly one
+	// MORE row appears", which is robust to other tests' leftover runs in
+	// the shared per-process data dir without depending on order.
+	const before = (await (await request.get(`/api/workspaces/${WS}/runs/recent`)).json()) as Array<{ run_id: string }>;
+	const beforeIds = new Set(before.map((r) => r.run_id));
+
+	await page.goto("/");
+	await page.locator('[data-testid="launch-button"]').click();
+	const dialog = page.locator('[data-testid="launcher-dialog"]');
+	await expect(dialog).toBeVisible();
+
+	// Defaults: provider=fake, fake_scenario=perfect, mode=single. We just
+	// hit submit. Catches dialog-mount regressions (Dialog.Root context)
+	// and broken submit wiring (the click hooked to a stale onSubmit).
+	await page.locator('[data-testid="launch-submit"]').click();
+	await expect(dialog).toBeHidden({ timeout: 10_000 });
+
+	// A new run-row must appear in the sidebar within a generous window
+	// (fake-perfect finishes in <1s; we allow for ws round-trip + render).
+	await expect
+		.poll(
+			async () => {
+				const rows = await page.locator('[data-testid="run-row"]').evaluateAll((els) =>
+					els.map((e) => (e as HTMLElement).dataset.runId),
+				);
+				return rows.find((id) => id && !beforeIds.has(id)) ?? null;
+			},
+			{ timeout: 10_000, message: "no new run-row appeared after launch submit" },
+		)
+		.not.toBeNull();
+});
+
+test("delete-run from inspector removes the row from the sidebar", async ({ page, request }) => {
+	const { run_id } = await launchFakeRun(request);
+	await waitForRunDrained(request, run_id);
+	await openRun(page, run_id);
+
+	const row = page.locator(`[data-testid="run-row"][data-run-id="${run_id}"]`);
+	await expect(row).toBeVisible();
+
+	const deleteBtn = page.locator('[data-testid="run-act-delete"]');
+	await expect(deleteBtn).toBeVisible();
+	// Two-click "armed" pattern: first click changes the label and arms
+	// a 4s timeout, second click confirms. A regression in either step
+	// would leave the row visible and fail this test.
+	await deleteBtn.click();
+	await expect(deleteBtn).toHaveAttribute("data-armed", "true");
+	await deleteBtn.click();
+
+	await expect(row).toBeHidden({ timeout: 5_000 });
+});

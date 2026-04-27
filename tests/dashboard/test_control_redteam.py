@@ -160,7 +160,15 @@ async def test_cancel_descendants_no_race(isolated_data_dir):
 
     # Mid-flight cancel.
     cancelled = await registry.cancel_descendants(parent_id)
+    # The returned ids must be a subset of registered children — but subset
+    # alone is satisfied by an empty list, so it doesn't witness behavior.
+    # The real invariant: after cancel_descendants returns, every child task
+    # is .done() — either we cancelled it or it raced to completion before
+    # the snapshot. A no-op implementation that returns [] without cancelling
+    # the long-sleeping children would leave them undone and fail this.
     assert set(cancelled).issubset(set(child_ids))
+    for ct, rid in zip(child_tasks, child_ids):
+        assert ct.done(), f"child {rid} survived cancel_descendants"
     parent_task.cancel()
     for t in child_tasks:
         if not t.done():

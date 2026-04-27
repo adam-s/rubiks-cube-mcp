@@ -49,11 +49,17 @@ export interface RunSummaryDetail {
 	duration_ms: number | null;
 	model: string | null;
 	provider: string | null;
+	prompt_id: string | null;
+	prompt_version_id: string | null;
+	agent_id: string | null;
+	parent_run_id: string | null;
+	sweep_id: string | null;
 }
 
 export interface RecentRun extends RunSummary {
 	session_id: string;
 	workspace: string;
+	meta?: Record<string, unknown>;
 }
 
 export interface ActiveRunMeta {
@@ -179,6 +185,37 @@ export class ApiError extends Error {
 		this.status = status;
 		this.body = body;
 	}
+}
+
+/**
+ * Render a user-facing error message from any thrown value. Specifically
+ * handles ApiError's `HTTP <status>: <json|text>` shape — extracts the
+ * `detail` field from a FastAPI JSON body and translates known
+ * actionable failures (e.g. the launch-gate 403) into prose. Anything
+ * unrecognized passes through unchanged so we don't accidentally mask a
+ * real error behind a generic "something went wrong".
+ */
+export function humanizeApiError(err: unknown): string {
+	const msg = err instanceof Error ? err.message : String(err);
+	const m = msg.match(/^HTTP\s+(\d+):\s*(.*)$/s);
+	if (!m) return msg;
+	const status = m[1];
+	let detail = m[2];
+	try {
+		const parsed = JSON.parse(detail);
+		if (parsed && typeof parsed.detail === "string") detail = parsed.detail;
+	} catch {
+		/* leave detail as-is */
+	}
+	// Launch-gate 403 is the most user-visible failure when running the
+	// dashboard locally — `make serve` should set the env var, but if it
+	// drifts (or another entrypoint is used) the entire write surface
+	// 403s. Surface a single human-readable line instead of the raw
+	// FastAPI JSON.
+	if (status === "403" && /control endpoints disabled/i.test(detail)) {
+		return "Read-only mode — set RUBIKS_DASHBOARD_ALLOW_LAUNCH=1 (or run `make serve`) to enable writes.";
+	}
+	return `${status} · ${detail}`;
 }
 
 export async function apiFetch<T>(

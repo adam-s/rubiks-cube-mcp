@@ -17,6 +17,7 @@ import contextlib
 import fcntl
 import json
 import os
+import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -154,10 +155,42 @@ class WorkspaceStore:
             atomic_write_json(path, asdict(merged))
             return merged
 
-    def delete(self, asset_id: str, *, workspace: str | None = None) -> None:  # noqa: ARG002
-        path = _meta_path(asset_id)
-        if path.exists():
-            path.unlink()
+    def delete(
+        self, asset_id: str, *, workspace: str | None = None  # noqa: ARG002
+    ) -> dict[str, int]:
+        """Recursively delete a workspace and everything under it: sessions,
+        runs, prompts, agents, the workspace.json. Returns counts of what
+        was removed so the caller (and the e2e probes) can verify the
+        descendants actually went away — historically this only unlinked
+        workspace.json and left orphaned directories on disk that the
+        list endpoint hid via the missing-meta filter, which made
+        "is the workspace really gone?" untestable from the API surface.
+        """
+        _safe_slug(asset_id)
+        d = workspaces_root() / asset_id
+        counts = {"sessions": 0, "runs": 0, "prompts": 0, "agents": 0}
+        if not d.exists():
+            return counts
+        sessions_dir = d / "sessions"
+        if sessions_dir.exists():
+            for sess in sessions_dir.iterdir():
+                if not sess.is_dir():
+                    continue
+                counts["sessions"] += 1
+                runs_dir = sess / "runs"
+                if runs_dir.exists():
+                    counts["runs"] += sum(1 for _ in runs_dir.glob("*.jsonl"))
+        prompts_dir = d / "prompts"
+        if prompts_dir.exists():
+            counts["prompts"] = sum(1 for _ in prompts_dir.glob("*.json"))
+        agents_dir = d / "agents"
+        if agents_dir.exists():
+            counts["agents"] = sum(1 for _ in agents_dir.glob("*.json"))
+        # Per-workspace lock so a concurrent put() can't recreate
+        # workspace.json mid-rmtree and leave a half-deleted state.
+        with _workspace_lock(asset_id):
+            shutil.rmtree(d, ignore_errors=False)
+        return counts
 
     def exists(self, asset_id: str, *, workspace: str | None = None) -> bool:  # noqa: ARG002
         try:

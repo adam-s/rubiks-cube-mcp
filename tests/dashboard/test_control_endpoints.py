@@ -653,3 +653,68 @@ def test_run_notes_bad_run_id_400(gate_on, isolated_data_dir):
         json={"label": "x"},
     )
     assert r2.status_code == 400
+
+
+@pytest.mark.anyio
+async def test_delete_active_run_returns_409_not_unlink(gate_on, isolated_data_dir):
+    """Regression: deleting a run while its task is still in the registry
+    must return 409, not 200. Pre-fix the endpoint unlinked the JSONL
+    unconditionally, and Run.log() opens with O_CREAT on each event so the
+    next model/tool/end event recreated the path with the earlier event
+    stream gone — silent data loss.
+
+    Drive this directly through the registry with a stalled task so the
+    race is deterministic (a real fake run finishes before any HTTP DELETE
+    can land, which is why the e2e suite can't cover this path).
+    """
+    from dashboard.control import RunHandle
+
+    async def _stalled():
+        await asyncio.sleep(60)
+
+    task = asyncio.create_task(_stalled())
+    try:
+        # The endpoint reads the JSONL path before checking the registry,
+        # so the file has to exist for us to reach the 409 branch (a
+        # missing file short-circuits to 404 first).
+        run = observe.start_run(
+            workspace="default",
+            session_id="s-live",
+            run_id="r-live",
+            meta={"provider": "fake"},
+        )
+        handle = RunHandle(
+            run_id=run.run_id,
+            workspace=run.workspace,
+            session_id=run.session_id,
+            kind="fake",
+            task=task,
+            started_ns=time.time_ns(),
+        )
+        await api_mod.registry.register(handle)
+
+        async with _async_client() as c:
+            r = await c.delete(
+                f"/api/workspaces/{run.workspace}/sessions/{run.session_id}/runs/{run.run_id}"
+            )
+            assert r.status_code == 409, r.text
+            assert "active" in r.text.lower()
+
+        # The JSONL must still be on disk — if it isn't, the guard didn't
+        # actually short-circuit and we silently deleted the live run.
+        from observe import run_path
+        assert run_path(run.workspace, run.session_id, run.run_id).exists()
+
+        # Once unregistered, DELETE succeeds.
+        await api_mod.registry.unregister(run.run_id)
+        async with _async_client() as c:
+            r = await c.delete(
+                f"/api/workspaces/{run.workspace}/sessions/{run.session_id}/runs/{run.run_id}"
+            )
+            assert r.status_code == 200, r.text
+    finally:
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            pass

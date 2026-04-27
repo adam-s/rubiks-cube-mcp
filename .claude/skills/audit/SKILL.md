@@ -15,7 +15,7 @@ A bounded multi-run check of the harness against a real provider (OpenAI or Clau
 
 ## How it works
 
-1. **Run** the harness CLI N times with a fixed seed schedule, real provider, hard budget cap. Each run writes `~/.local/share/rubiks-cube-mcp/projects/<project>/sessions/<sid>/runs/<rid>.jsonl`.
+1. **Run** the harness CLI N times with a fixed seed schedule, real provider, hard budget cap. Each run writes `~/.local/share/rubiks-cube-mcp/workspaces/<workspace>/sessions/<sid>/runs/<rid>.jsonl`.
 2. **Analyze** the JSONLs against the cube oracle: did the agent's claimed-solved runs actually end at SOLVED? Which runs consumed the most turns? Which exhausted budget? Is the success rate stable run-to-run?
 
 The analysis is set-membership and integer arithmetic — no LLM judgment.
@@ -29,7 +29,7 @@ The analysis is set-membership and integer arithmetic — no LLM judgment.
 --turns=20                    (per-run cap)
 --budget=0.10                 (hard cap across all runs, USD)
 --seed=42                     (the harness uses this; sweep is internal)
---project=audit-$(date -u +%Y%m%d-%H%M%S)
+--workspace=audit-$(date -u +%Y%m%d-%H%M%S)
 ```
 
 ## Invocation pattern
@@ -41,10 +41,10 @@ LABEL="audit-$(date -u +%Y%m%d-%H%M%S)"
 uv run python -m harness \
   --provider openai --model gpt-4o-mini \
   --runs 8 --turns 20 --budget 0.10 \
-  --project "$LABEL"
+  --workspace "$LABEL"
 
-# 2. Analyze. Read the project's JSONL hierarchy and check against oracle.
-uv run python scripts/audit_analyze.py --project "$LABEL"
+# 2. Analyze. Read the workspace's JSONL hierarchy and check against oracle.
+uv run python scripts/audit_analyze.py --workspace "$LABEL"
 ```
 
 If `scripts/audit_analyze.py` does not yet exist, the analysis can be done inline by reading the run files via `observe.list_runs` / `observe.summarize_run` and comparing `final_facelet` to the SOLVED constant — but prefer adding the helper script over inlining.
@@ -70,7 +70,7 @@ Per-run summary (from `observe.summarize_run`):
 - `turns`, `tokens_in`, `tokens_out`, `cost_usd`
 - `tool_call_count`, `tool_call_errors`
 
-Project-level signal:
+Workspace-level signal:
 
 - **Success rate** = solved / total. A meaningful drop vs the prior audit is the headline.
 - **Cost per solve** = total cost_usd / solved count. Drift here exposes provider pricing changes or prompt regressions.
@@ -84,7 +84,7 @@ When relaying to the user: lead with success rate + cost, then phantom solves, t
 Audit data lives in the standard observe hierarchy:
 
 ```
-$RUBIKS_DATA_DIR/projects/<label>/
+$RUBIKS_DATA_DIR/workspaces/<label>/
   sessions/<sid>/
     session.meta.json
     runs/<rid>.jsonl
@@ -95,8 +95,8 @@ Audit-specific artifacts (analyzer output) go under `.audit/<label>/` if the ana
 ## Cleanup discipline
 
 - Foreground only — Ctrl+C halts the harness cleanly; verify with `ps aux | grep -E "(harness|mcp_server)"` if interrupted.
-- The observe data dir accumulates locally. Clean periodically with `rm -rf ~/.local/share/rubiks-cube-mcp/projects/audit-*` if disk pressure becomes an issue.
-- The audit and the harness fake-provider tests are independent test layers — audit does NOT touch fixtures or goldens; tests do NOT touch `~/.local/share/rubiks-cube-mcp/projects/audit-*`.
+- The observe data dir accumulates locally. Clean periodically with `rm -rf ~/.local/share/rubiks-cube-mcp/workspaces/audit-*` if disk pressure becomes an issue.
+- The audit and the harness fake-provider tests are independent test layers — audit does NOT touch fixtures or goldens; tests do NOT touch `~/.local/share/rubiks-cube-mcp/workspaces/audit-*`.
 
 ## Scripts and assets
 

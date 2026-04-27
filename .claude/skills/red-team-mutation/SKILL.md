@@ -39,8 +39,9 @@ Hand-pick from load-bearing invariants. Random mutants have terrible signal-to-n
 8. **mcp_server apply_moves error path** — in [packages/mcp_server/src/mcp_server/tools.py](../../../packages/mcp_server/src/mcp_server/tools.py), change the `except Exception` in `apply_moves` to swallow + return success. Invalid-move tests should catch this.
 9. **claude_code env propagation** — in [packages/harness/src/harness/claude_code.py](../../../packages/harness/src/harness/claude_code.py), drop the `**run.env()` from the env dict passed to the subprocess. Server-side observe writes stop happening; the claude_code happy-path test should fail.
 10. **dashboard realtime stop condition** — in [packages/dashboard/src/dashboard/realtime.py](../../../packages/dashboard/src/dashboard/realtime.py), invert a stop/continue branch. WS round-trip tests should catch this.
+11. **TimeStrip domain effect re-tracks currentT** — in [web/src/lib/components/timestrip/TimeStrip.svelte](../../../web/src/lib/components/timestrip/TimeStrip.svelte), unwrap the `untrack(() => { ... })` around the `ui.currentT` read in the domain effect (or add `currentT: ui.currentT` back into the `log()` data factory). Either re-introduces the reactivity coupling that resets timeline zoom on every scrub. The `web/e2e/run-lifecycle.spec.ts` wheel-zoom scenario must catch this; vitest+happy-dom cannot.
 
-Each targets a named invariant or a prior regression test. SURVIVED on any of them is a specific, actionable coverage gap.
+Each targets a named invariant or a prior regression test. SURVIVED on any of them is a specific, actionable coverage gap. Frontend mutations (#11 onward) require running `(cd web && pnpm e2e)` in addition to pytest.
 
 ## Prompt template
 
@@ -56,8 +57,11 @@ freely, the tree is disposable.
 
 - Apply EXACTLY the mutation specified below. Do not invent others.
 - Do not touch any test file, fixture, or unrelated module.
-- After applying the mutation, run:
+- After applying the mutation, run the suites that could plausibly
+  observe it. Backend mutations (anything outside `web/`):
     uv run ruff check . && uv run pytest -q && uv run python scripts/verify_cube_claims.py
+  Frontend mutations (anything under `web/`): also run
+    (cd web && pnpm check && pnpm test && pnpm e2e)
   Capture stdout+stderr. Note which step failed (if any).
 - Revert the mutation (`git checkout -- <file>`) before exiting so the
   worktree auto-cleans.
@@ -71,8 +75,8 @@ Reasoning-for-humans: [one sentence — which invariant this probes]
 ## Verdict
 
 Report exactly:
-- CAUGHT if any of the three commands failed after the mutation
-- SURVIVED if all three passed
+- CAUGHT if any verification command failed after the mutation
+- SURVIVED if all of them passed
 
 For CAUGHT: name the failing test(s). One to three sentence summary —
 specific to the invariant, or incidental?

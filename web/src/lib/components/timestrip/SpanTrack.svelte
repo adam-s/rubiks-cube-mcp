@@ -4,6 +4,7 @@
 	import { ui } from "$lib/stores/ui.svelte";
 	import { eventKey } from "$lib/events";
 	import { eventSummary } from "$lib/eventDigest";
+	import { log } from "$lib/debug";
 
 	interface Props { events: RunEvent[]; }
 	let { events }: Props = $props();
@@ -38,8 +39,10 @@
 	);
 
 	function focus(k: string, ts: number) {
+		try { log("SpanTrack.focus", "bar clicked", () => ({ key: k, ts, focusedBefore: ui.focused?.kind, runId: ui.selectedRunId })); } catch {}
 		ui.focused = { kind: "event", id: k };
 		ui.currentT = ts;
+		try { log("SpanTrack.focus", "after set", () => ({ key: k, focusedAfter: ui.focused?.kind, runId: ui.selectedRunId })); } catch {}
 	}
 </script>
 

@@ -6,10 +6,8 @@
 
 	interface Props {
 		events: RunEvent[];
-		mode: "dopesheet" | "graph";
-		setMode: (m: "dopesheet" | "graph") => void;
 	}
-	let { events, mode, setMode }: Props = $props();
+	let { events }: Props = $props();
 
 	const currentIdx = $derived.by(() => {
 		const t = ui.currentT;
@@ -78,8 +76,6 @@
 	</div>
 	<div class="right">
 		<span class="hint" data-testid="key-hint">Space · ←/→ · Home/End</span>
-		<button type="button" class="tab" class:on={mode === "dopesheet"} onclick={() => setMode("dopesheet")} data-testid="tr-mode-dope">Dopesheet</button>
-		<button type="button" class="tab" class:on={mode === "graph"} onclick={() => setMode("graph")} data-testid="tr-mode-graph">Graph</button>
 	</div>
 </header>
 
@@ -105,6 +101,15 @@
 		padding: 0 4px;
 		cursor: pointer;
 		font-size: 12px;
+		/* Lock the width so growing digits / mode swap (T+0.001s →
+		   T+66.505s, event 1/92 → event 92/92) can't push the transport
+		   controls right. Right-align so glyphs grow leftward into the
+		   reserved space — same convention AE / Blender use for their
+		   time-counter slots. */
+		min-width: 110px;
+		text-align: right;
+		display: inline-block;
+		box-sizing: border-box;
 	}
 	.transport { display: flex; gap: 0; }
 	.ic {
@@ -125,15 +130,6 @@
 		padding: 0 4px;
 		border-radius: 2px;
 	}
-	.tab {
-		background: transparent;
-		border: 0;
-		color: var(--text-muted);
-		font-size: 11px;
-		padding: 2px 6px;
-		cursor: pointer;
-	}
-	.tab.on { color: var(--text-primary); border-bottom: 1px solid var(--accent); }
 	.hint {
 		font-family: "JetBrains Mono", ui-monospace, monospace;
 		font-size: 11px;

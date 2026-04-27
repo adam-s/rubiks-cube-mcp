@@ -219,6 +219,59 @@ async def test_subprocess_failure_no_jsonl(monkeypatch, isolated_data_dir: Path)
     assert result.error and "claude exited rc=1" in result.error
 
 
+async def test_run_claude_code_propagates_cfg_run_meta_into_run_start(
+    monkeypatch, isolated_data_dir: Path
+):
+    """run_claude_code MUST merge cfg.run_meta into run_start.meta. Without
+    this, ad-hoc inline prompts launched via provider=claude_code lose the
+    typed text — there is no other place to recover it. Mutation testing
+    showed that dropping `**cfg.run_meta` from the start_run call survived
+    every test in the suite, including the dashboard-layer tests that stub
+    run_claude_code; the regression is invisible above the harness boundary,
+    so it has to be caught here. We use a failing subprocess (returncode=1,
+    no stdout) so the body of run_claude_code short-circuits quickly — the
+    run_start is written before the subprocess is spawned, which is what
+    the assertion actually targets.
+    """
+    import glob
+    import json
+
+    from observe.paths import run_path, workspaces_root
+
+    _patch_subprocess(
+        monkeypatch, proc=_FakeProc(returncode=1, stderr=b"unused")
+    )
+
+    cfg = RunConfig(
+        prompt="rotate U twice",
+        workspace="default",
+        run_meta={"prompt_text": "rotate U twice", "custom_marker": "load-bearing"},
+        prompt_id=None,
+    )
+    result = await claude_code.run_claude_code(cfg, model="claude-sonnet-4-6")
+    assert result.run_id is not None
+
+    matches = glob.glob(
+        str(workspaces_root() / "default" / "sessions" / "*" / "runs" / f"{result.run_id}.jsonl")
+    )
+    assert matches, "run jsonl not found"
+    events = [
+        json.loads(line)
+        for line in Path(matches[0]).read_text().splitlines()
+        if line.strip()
+    ]
+    rs = next(e for e in events if e["kind"] == "run_start")
+    meta = rs["meta"]
+    # Both keys from cfg.run_meta must survive into run_start.meta.
+    # Asserting on a custom marker (not just prompt_text) guards against a
+    # narrow fix that only special-cases prompt_text.
+    assert meta.get("prompt_text") == "rotate U twice"
+    assert meta.get("custom_marker") == "load-bearing"
+    # Provider/model are still merged (independent of cfg.run_meta).
+    assert meta.get("provider") == "claude_code"
+    assert meta.get("model") == "claude-sonnet-4-6"
+
+
 async def test_external_cancel_terminates_subprocess(monkeypatch, isolated_data_dir: Path):
     """Cancelling the wrapping task during the stream-json read terminates
     the subprocess and records status='cancelled' on the run JSONL."""

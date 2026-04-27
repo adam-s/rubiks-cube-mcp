@@ -63,6 +63,14 @@ export class WorkspaceStore {
 			this.fetchFn,
 		);
 	}
+
+	delete(id: string): Promise<{ ok: boolean; id: string }> {
+		return apiFetch<{ ok: boolean; id: string }>(
+			`/api/workspaces/${encodeURIComponent(id)}`,
+			{ method: "DELETE" },
+			this.fetchFn,
+		);
+	}
 }
 
 export const workspaceStore = new WorkspaceStore();

@@ -45,3 +45,56 @@ export function setDomainFromEvents(events: RunEvent[]): void {
 export function setRange(r0: number, r1: number): void {
 	timeline.range = [r0, r1];
 }
+
+// Set domain directly. Clamps to a sane minimum span so wheel-zoom can't
+// collapse the axis to a point. Callers that need to anchor zoom around
+// a cursor x-position should compute the new (d0, d1) pair themselves and
+// pass it in — see `zoomAround` below.
+export function setDomain(d0: number, d1: number): void {
+	const MIN_SPAN_NS = 1_000_000; // 1 ms — below this, ticks degenerate.
+	if (d1 - d0 < MIN_SPAN_NS) {
+		const mid = (d0 + d1) / 2;
+		d0 = mid - MIN_SPAN_NS / 2;
+		d1 = mid + MIN_SPAN_NS / 2;
+	}
+	timeline.domain = [d0, d1];
+}
+
+// Wheel-zoom anchored at cursor pixel `pixelAnchor`. The ts under the cursor
+// stays put; the visible window grows or shrinks around it.
+//
+//   factor < 1  → zoom in (visible span shrinks)
+//   factor > 1  → zoom out (visible span grows)
+//
+// `runBounds` is the natural [first_event, last_event] domain of the run.
+// The function caps the visible span at the run's full span and slides the
+// resulting window so it stays inside the run — preventing zoom-out from
+// drifting off-center and clipping the last thumbnail off the right edge.
+export function zoomAround(
+	pixelAnchor: number,
+	factor: number,
+	runBounds: [number, number],
+): void {
+	const [d0, d1] = timeline.domain;
+	const span = d1 - d0;
+	if (span <= 0) return;
+	const [runLo, runHi] = runBounds;
+	const runSpan = Math.max(1, runHi - runLo);
+	// 5% padding mirrors setDomainFromEvents so the natural full view is
+	// the same whether reached by `setDomainFromEvents` or by zooming out.
+	const pad = runSpan * 0.05;
+	const maxSpan = runSpan + 2 * pad;
+	const anchorTs = ns(pixelAnchor);
+	const ratio = (anchorTs - d0) / span;
+	let newSpan = span * factor;
+	if (newSpan > maxSpan) newSpan = maxSpan;
+	let newD0 = anchorTs - ratio * newSpan;
+	let newD1 = newD0 + newSpan;
+	// Slide so the visible window stays inside the run (with pad). If the
+	// span equals the run's full span the window pins to [runLo - pad, runHi + pad].
+	const lo = runLo - pad;
+	const hi = runHi + pad;
+	if (newD0 < lo) { newD0 = lo; newD1 = newD0 + newSpan; }
+	if (newD1 > hi) { newD1 = hi; newD0 = newD1 - newSpan; }
+	setDomain(newD0, newD1);
+}

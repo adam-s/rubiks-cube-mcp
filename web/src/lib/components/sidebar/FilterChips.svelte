@@ -31,26 +31,39 @@
 	}
 </script>
 
-<div class="dash-filter-row" data-testid="filter-chips">
-	{#each STATUSES as s, i (s)}
-		<button
-			type="button"
-			data-testid="chip-status-{s}"
-			data-active={isActive("statuses", s) ? "true" : "false"}
-			class="dash-filter-word"
-			class:active={isActive("statuses", s)}
-			onclick={() => toggle("statuses", s)}
-		>{s}</button>{#if i < STATUSES.length - 1}<span class="dash-filter-sep"> </span>{/if}
-	{/each}
-	<span class="dash-filter-gap"> </span>
-	{#each PROVIDERS as p, i (p)}
-		<button
-			type="button"
-			data-testid="chip-provider-{p}"
-			data-active={isActive("providers", p) ? "true" : "false"}
-			class="dash-filter-word"
-			class:active={isActive("providers", p)}
-			onclick={() => toggle("providers", p)}
-		>{p}</button>{#if i < PROVIDERS.length - 1}<span class="dash-filter-sep"> </span>{/if}
-	{/each}
-</div>
+	<div class="dash-filter-row" data-testid="filter-chips">
+		<div class="dash-filter-group" aria-label="Status filters">
+			<span class="dash-filter-label">status</span>
+			<div class="dash-filter-chips">
+				{#each STATUSES as s (s)}
+					<button
+						type="button"
+						data-testid="chip-status-{s}"
+						data-active={isActive("statuses", s) ? "true" : "false"}
+						data-status={s}
+						class="dash-filter-word"
+						class:active={isActive("statuses", s)}
+						aria-pressed={isActive("statuses", s)}
+						onclick={() => toggle("statuses", s)}
+					>{s}</button>
+				{/each}
+			</div>
+		</div>
+		<div class="dash-filter-group" aria-label="Provider filters">
+			<span class="dash-filter-label">provider</span>
+			<div class="dash-filter-chips">
+				{#each PROVIDERS as p (p)}
+					<button
+						type="button"
+						data-testid="chip-provider-{p}"
+						data-active={isActive("providers", p) ? "true" : "false"}
+						data-provider={p}
+						class="dash-filter-word"
+						class:active={isActive("providers", p)}
+						aria-pressed={isActive("providers", p)}
+						onclick={() => toggle("providers", p)}
+					>{p}</button>
+				{/each}
+			</div>
+		</div>
+	</div>

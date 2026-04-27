@@ -4,11 +4,21 @@
 	import { Input } from "$lib/components/ui/input";
 	import { Badge } from "$lib/components/ui/badge";
 	import { ui } from "$lib/stores/ui.svelte";
-	import type { Agent, LaunchSpec, PromptListItem } from "$lib/api";
+	import { humanizeApiError, type Agent, type LaunchSpec, type PromptListItem } from "$lib/api";
 	import { agentStore } from "$lib/assets/AgentStore";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { runStore } from "$lib/assets/RunStore";
 	import { worstCaseCost, cartesian, buildLaunchSpec, MAX_SWEEP_COMBOS } from "$lib/launcher/estimate";
+	import { log, logErr } from "$lib/debug";
+	import { onMount, onDestroy } from "svelte";
+
+	try { log("LauncherDialog.scriptTop", "script body entered", () => ({ open: ui.launchDialogOpen })); } catch (e) { try { logErr("LauncherDialog.scriptTop", "log failed", e); } catch {} }
+	try { log("LauncherDialog.imports", "imports resolved", () => ({ Dialog: typeof Dialog, hasRoot: typeof (Dialog as any)?.Root, hasContent: typeof (Dialog as any)?.Content, Button: typeof Button, Input: typeof Input, Badge: typeof Badge, ui: typeof ui })); } catch (e) { try { logErr("LauncherDialog.imports", "log failed", e); } catch {} }
+
+	// Breadcrumb: confirm Dialog.Root mounts once at app start, not on click.
+	// If you see this fire on every "+ New run" click, the conditional
+	// `{#if ui.launchDialogOpen}` regression has come back — see Shell.svelte.
+	try { log("LauncherDialog.init", "mount", () => ({ open: ui.launchDialogOpen })); } catch (e) { try { logErr("LauncherDialog.init", "log failed", e); } catch {} }
 
 	interface Props {
 		prefill?: Partial<{
@@ -38,6 +48,41 @@
 		{ name: "model", values: "" },
 		{ name: "seed", values: "" },
 	]);
+
+	// Suggested axis names + sample values for placeholders. The smart
+	// placeholder rotates through this list, skipping names a sibling axis
+	// already uses, so a freshly-added row never echoes an existing name
+	// (which earlier read like "+ Add axis duplicated my row").
+	const AXIS_SUGGESTIONS: { name: string; values: string }[] = [
+		{ name: "model", values: "gpt-4o-mini, haiku-4.5" },
+		{ name: "seed", values: "42, 100, 7" },
+		{ name: "max_turns", values: "5, 10, 20" },
+		{ name: "budget", values: "0.05, 0.10" },
+		{ name: "temperature", values: "0.0, 0.7, 1.0" },
+		{ name: "fake_scenario", values: "perfect, hint, flail" },
+	];
+
+	function unusedSuggestion(idx: number): { name: string; values: string } {
+		const cur = axes[idx]?.name ?? "";
+		// Names already typed by the user (not just placeholders) — must skip.
+		const typed = new Set(axes.map((a, j) => (j !== idx && a.name ? a.name : "")));
+		// And earlier empty rows already showing a placeholder — skip those too,
+		// so two blank rows never echo each other.
+		const earlierPlaceholders = new Set<string>();
+		for (let j = 0; j < idx; j++) {
+			if (!axes[j].name) {
+				const reservedTyped = new Set(axes.map((a, k) => (k !== j && a.name ? a.name : "")));
+				const used = new Set([...reservedTyped, ...earlierPlaceholders]);
+				for (const s of AXIS_SUGGESTIONS) {
+					if (!used.has(s.name)) { earlierPlaceholders.add(s.name); break; }
+				}
+			}
+		}
+		const skip = new Set([...typed, ...earlierPlaceholders]);
+		if (cur) skip.delete(cur);
+		for (const s of AXIS_SUGGESTIONS) if (!skip.has(s.name)) return s;
+		return { name: "", values: "" };
+	}
 
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
@@ -131,6 +176,12 @@
 		});
 	}
 
+	// (humanizeError used to live here; lifted to $lib/api as
+	// `humanizeApiError` so NewWorkspaceDialog and any future write-path
+	// surface get the same parsing — drift between dialogs would mean a
+	// 403 here reads "Read-only mode" while the same 403 there reads as
+	// raw JSON, which is exactly the inconsistency that prompted this.)
+
 	async function onSubmit() {
 		submitting = true;
 		error = null;
@@ -148,7 +199,7 @@
 			}
 			ui.launchDialogOpen = false;
 		} catch (e) {
-			error = (e as Error).message;
+			error = humanizeApiError(e);
 		} finally {
 			submitting = false;
 		}
@@ -160,31 +211,65 @@
 	function removeAxis(i: number) {
 		axes = axes.filter((_, idx) => idx !== i);
 	}
+
+	function traceRender(loc: string, msg: string, data: () => Record<string, unknown>): string {
+		try { log(loc, msg, data); } catch (e) { try { logErr(loc, "log failed", e); } catch {} }
+		return "";
+	}
+
+	type ComponentFn = (anchor: unknown, props: Record<string, unknown>) => unknown;
+	const RawDialogRoot = Dialog.Root as unknown as ComponentFn;
+	const TracedDialogRoot = ((anchor: unknown, props: Record<string, unknown>) => {
+		try { log("LauncherDialog.callRoot.before", "calling Dialog.Root", () => ({ open: props?.open, propKeys: Object.keys(props ?? {}) })); } catch (e) { try { logErr("LauncherDialog.callRoot.before", "log failed", e); } catch {} }
+		try {
+			const result = RawDialogRoot(anchor, props);
+			try { log("LauncherDialog.callRoot.after", "Dialog.Root returned", () => ({ open: props?.open })); } catch (e) { try { logErr("LauncherDialog.callRoot.after", "log failed", e); } catch {} }
+			return result;
+		} catch (e) {
+			try { logErr("LauncherDialog.callRoot.throw", "Dialog.Root threw", e); } catch {}
+			throw e;
+		}
+	}) as unknown as typeof Dialog.Root;
 </script>
 
-<Dialog.Root open={ui.launchDialogOpen} onOpenChange={(v) => (ui.launchDialogOpen = v)}>
+{traceRender("LauncherDialog.beforeRoot", "before Dialog.Root", () => ({ open: ui.launchDialogOpen, hasPrefill: prefill !== undefined }))}
+<TracedDialogRoot open={ui.launchDialogOpen} onOpenChange={(v) => (ui.launchDialogOpen = v)}>
+	{traceRender("LauncherDialog.insideRoot", "inside Dialog.Root children", () => ({ open: ui.launchDialogOpen }))}
 	<Dialog.Content class="sm:max-w-lg" data-testid="launcher-dialog">
 		<Dialog.Header>
 			<Dialog.Title>New run</Dialog.Title>
 		</Dialog.Header>
 
 		<div class="grid gap-3 text-xs">
-			<div class="flex items-center gap-3">
-				<span class="text-muted-foreground">Mode:</span>
-				<label class="flex items-center gap-1">
-					<input type="radio" bind:group={mode} value="single" data-testid="mode-single" />
-					Single
-				</label>
-				<label class="flex items-center gap-1">
-					<input type="radio" bind:group={mode} value="sweep" data-testid="mode-sweep" />
-					Sweep
-				</label>
+			<div class="mode-tabs" role="tablist" aria-label="Run mode">
+				<button
+					type="button"
+					role="tab"
+					class="mode-tab"
+					class:on={mode === "single"}
+					aria-selected={mode === "single"}
+					tabindex={mode === "single" ? 0 : -1}
+					onclick={() => (mode = "single")}
+					onkeydown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); mode = mode === "single" ? "sweep" : "single"; } }}
+					data-testid="mode-single"
+				>single run</button>
+				<button
+					type="button"
+					role="tab"
+					class="mode-tab"
+					class:on={mode === "sweep"}
+					aria-selected={mode === "sweep"}
+					tabindex={mode === "sweep" ? 0 : -1}
+					onclick={() => (mode = "sweep")}
+					onkeydown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); mode = mode === "single" ? "sweep" : "single"; } }}
+					data-testid="mode-sweep"
+				>sweep</button>
 			</div>
 
 			<label class="grid gap-1">
 				<span class="text-muted-foreground">Agent</span>
 				<select
-					class="border-border bg-background rounded-md border px-2 py-1"
+					class="border-input bg-background h-8 rounded-md border px-2 text-xs"
 					bind:value={agentId}
 					data-testid="agent-select"
 				>
@@ -208,7 +293,7 @@
 				<div class="grid grid-cols-2 gap-2">
 					<label class="grid gap-1">
 						<span class="text-muted-foreground">Provider</span>
-						<select bind:value={provider} class="border-border bg-background rounded-md border px-2 py-1" data-testid="provider-select">
+						<select bind:value={provider} class="border-input bg-background h-8 rounded-md border px-2 text-xs" data-testid="provider-select">
 							<option value="fake">fake</option>
 							<option value="openai">openai</option>
 							<option value="claude_code">claude_code</option>
@@ -221,7 +306,7 @@
 					{#if provider === "fake"}
 						<label class="grid gap-1">
 							<span class="text-muted-foreground">Fake scenario</span>
-							<select bind:value={fakeScenario} class="border-border bg-background rounded-md border px-2 py-1" data-testid="fake-scenario">
+							<select bind:value={fakeScenario} class="border-input bg-background h-8 rounded-md border px-2 text-xs" data-testid="fake-scenario">
 								<option value="perfect">perfect</option>
 								<option value="hint">hint</option>
 								<option value="flail">flail</option>
@@ -230,7 +315,7 @@
 					{/if}
 					<label class="grid gap-1">
 						<span class="text-muted-foreground">Prompt</span>
-						<select bind:value={promptId} class="border-border bg-background rounded-md border px-2 py-1" data-testid="prompt-select">
+						<select bind:value={promptId} class="border-input bg-background h-8 rounded-md border px-2 text-xs" data-testid="prompt-select">
 							<option value="">(inline text)</option>
 							{#each prompts as p (p.id)}
 								<option value={p.id}>{p.name} v{p.version}</option>
@@ -282,17 +367,18 @@
 						<Button variant="outline" size="xs" onclick={addAxis}>+ Add axis</Button>
 					</div>
 					{#each axes as axis, i (i)}
+						{@const sugg = unusedSuggestion(i)}
 						<div class="flex items-center gap-2">
 							<Input
 								class="w-28"
 								bind:value={axis.name}
-								placeholder="model"
+								placeholder={sugg.name || "axis name"}
 								data-testid="axis-name-{i}"
 							/>
 							<Input
 								class="flex-1"
 								bind:value={axis.values}
-								placeholder="haiku-4.5, gpt-4o-mini"
+								placeholder={sugg.values || "comma,separated,values"}
 								data-testid="axis-values-{i}"
 							/>
 							<Button variant="ghost" size="icon-sm" onclick={() => removeAxis(i)}>×</Button>
@@ -344,4 +430,37 @@
 			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
-</Dialog.Root>
+</TracedDialogRoot>
+{traceRender("LauncherDialog.afterRoot", "after Dialog.Root", () => ({ open: ui.launchDialogOpen }))}
+
+<style>
+	/* Tab-style mode picker — matches the dopesheet's Dopesheet|Graph
+	   underline tabs. Replaces the prior radio buttons + "Mode:" label,
+	   which read more like a web form than a DCC-tool mode switch. */
+	.mode-tabs {
+		display: flex;
+		gap: 0;
+		border-bottom: 1px solid var(--border-soft);
+		margin-bottom: 4px;
+	}
+	.mode-tab {
+		background: transparent;
+		border: 0;
+		color: var(--text-muted);
+		font-size: 11px;
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		padding: 4px 10px;
+		cursor: pointer;
+		border-bottom: 1px solid transparent;
+		margin-bottom: -1px;
+	}
+	.mode-tab:hover { color: var(--text-secondary); }
+	.mode-tab.on {
+		color: var(--text-primary);
+		border-bottom-color: var(--accent);
+	}
+	.mode-tab:focus-visible {
+		outline: 1px solid var(--accent);
+		outline-offset: -1px;
+	}
+</style>

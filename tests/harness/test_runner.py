@@ -86,7 +86,15 @@ async def test_runner_budget_exceeded_mid_run():
 
 
 async def test_runner_no_active_run_safety():
-    """Provider returns end_turn immediately with no tool calls."""
+    """Provider returns end_turn immediately with no tool calls.
+
+    A run that emits zero tool calls must never be marked is_solved=true
+    even though the cube starts at SOLVED — `was_scrambled` is the gate
+    that prevents downstream summaries from counting trivially-solved
+    cubes as wins. Mutation testing showed that dropping `was_scrambled`
+    from runner.py's `is_solved = ...` line survived without this
+    assertion (status='abandoned' alone doesn't witness the gate).
+    """
     script = [
         ProviderResponse(text="nope.", stop_reason="end_turn", in_tokens=1, out_tokens=1),
     ]
@@ -95,6 +103,7 @@ async def test_runner_no_active_run_safety():
     async with in_process_mcp_session() as session:
         result = await runner.run(cfg, session)
     assert result.status in ("abandoned",)
+    assert result.is_solved is False
     # Runner now always mints a run id up front (harness owns the lifecycle).
     assert result.run_id is not None
 

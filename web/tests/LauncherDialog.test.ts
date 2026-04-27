@@ -101,41 +101,10 @@ describe("RunStore.launch", () => {
 	});
 });
 
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
-import { MAX_SWEEP_COMBOS } from "$lib/launcher/estimate";
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const dialogSource = readFileSync(
-	resolve(__dirname, "../src/lib/components/launcher/LauncherDialog.svelte"),
-	"utf-8",
-);
-
-describe("LauncherDialog provider options + sweep cap (source-level)", () => {
-	it("provider dropdown contains exactly fake | openai | claude_code", () => {
-		const block = dialogSource.match(
-			/data-testid="provider-select"[\s\S]*?<\/select>/,
-		);
-		expect(block).toBeTruthy();
-		const values = [...block![0].matchAll(/<option value="([^"]+)"/g)].map(
-			(m) => m[1],
-		);
-		expect(values).toEqual(["fake", "openai", "claude_code"]);
-	});
-
-	it("submit button is disabled when sweep count exceeds the cap", () => {
-		expect(dialogSource).toMatch(/sweepCount\s*>\s*MAX_SWEEP_COMBOS/);
-		// disabled expression on the launch-submit button must reference the cap.
-		const submitBlock = dialogSource.match(
-			/data-testid="launch-submit"[\s\S]{0,400}/,
-		);
-		expect(submitBlock).toBeTruthy();
-		const ctxBefore = dialogSource.slice(
-			Math.max(0, dialogSource.indexOf('data-testid="launch-submit"') - 400),
-			dialogSource.indexOf('data-testid="launch-submit"') + 200,
-		);
-		expect(ctxBefore).toMatch(/MAX_SWEEP_COMBOS/);
-		expect(MAX_SWEEP_COMBOS).toBe(64);
-	});
-});
+// The provider-options and sweep-cap behaviors used to be checked here by
+// regex against the .svelte source. Source-text grepping is satisfied by
+// dead markup, broken bindings, or a disabled expression that renders to
+// `false`. Both assertions moved to web/e2e/launcher-dialog.spec.ts where a
+// real browser renders the dialog (bits-ui Dialog.Root portals into the
+// document body, which happy-dom struggles with) and exercises the actual
+// behavior the user sees.

@@ -8,9 +8,19 @@
 	import TraceTree from "$lib/components/eventstream/TraceTree.svelte";
 	import Inspector from "$lib/components/inspector/Inspector.svelte";
 	import LauncherDialog from "$lib/components/launcher/LauncherDialog.svelte";
+	import NewWorkspaceDialog from "$lib/components/topbar/NewWorkspaceDialog.svelte";
+	import DeleteWorkspaceDialog from "$lib/components/topbar/DeleteWorkspaceDialog.svelte";
 	import { log } from "$lib/debug";
 
 	log("Shell.init", "script ran", () => ({ launchOpen: ui.launchDialogOpen }));
+
+	// Fires every time launchDialogOpen flips. The transition false→true is
+	// the moment Shell decides to render LauncherDialog; if this log appears
+	// without a subsequent LauncherDialog.init / Dialog.wrapper.init line,
+	// the bug is upstream of bits-ui (Shell never mounts the child).
+	$effect(() => {
+		log("Shell.launchOpen.effect", "ran", () => ({ open: ui.launchDialogOpen }));
+	});
 
 	let socket = $state<SessionSocket | null>(null);
 
@@ -36,12 +46,50 @@
 		return events.filter((event) => event.run_id === runId);
 	});
 
-	const hasFocusedRun = $derived(ui.focused?.kind === "run");
+	// "Has a run loaded" must NOT depend on focus.kind — clicking an event
+	// (e.g. a span bar in the dopesheet) sets focused.kind="event" but the
+	// run is still loaded (selectedRunId stays set) and the timestrip /
+	// cube / trace must keep their events. Earlier this checked
+	// `focused?.kind === "run"`, which made the entire center column
+	// remount with `events=[]` whenever a clip was clicked — emptying the
+	// dopesheet and snapping the timecode to absolute ns. Drive the
+	// branch from selectedRunId instead.
+	const hasFocusedRun = $derived(!!ui.selectedRunId);
+
+	$effect(() => {
+		try { log("Shell.hasFocusedRun.effect", "derived flipped", () => ({ hasFocusedRun, focusedKind: ui.focused?.kind, runId: ui.selectedRunId, sessionId: ui.selectedSessionId })); } catch {}
+	});
+
+	// Empty-state branch log — fires whenever the {#if hasFocusedRun && sessionId}
+	// flips. Pairs with the `.center-col` layout dump in `_steps/center-col-probe.mjs`
+	// so a regression where the bottom third (.trace-slot) collapses to 0px
+	// is visible in the timeline as `slotMode="empty"` plus a layout
+	// measurement showing trace-slot.height === 0.
+	$effect(() => {
+		try {
+			const slotMode = (hasFocusedRun && ui.selectedSessionId) ? "live" : "empty";
+			log("Shell.centerCol.slotMode", "branch", () => ({ slotMode, hasFocusedRun, sessionId: ui.selectedSessionId }));
+		} catch {}
+	});
 
 	function onKeydown(e: KeyboardEvent) {
-		if (e.key === "Escape") {
-			if (ui.mobileNavOpen) ui.mobileNavOpen = false;
-			else if (ui.focused) ui.focused = null;
+		if (e.key !== "Escape") return;
+		// When a bits-ui Dialog (Launcher / NewVersion / AgentForm / Compare) is
+		// open it owns Esc — closing the dialog. Don't also clear focus, or
+		// closing an Edit dialog would dismiss the underlying agent inspector.
+		if (document.querySelector('[data-slot="dialog-content"]')) return;
+		if (ui.mobileNavOpen) { ui.mobileNavOpen = false; return; }
+		if (ui.focused?.kind === "event" && ui.selectedRunId) {
+			// Step back to the parent run instead of clearing — matches the
+			// TopBar's "back to run · esc" affordance.
+			ui.focused = {
+				kind: "run",
+				id: ui.selectedRunId,
+				session_id: ui.selectedSessionId ?? undefined,
+				workspace: ui.selectedWorkspaceId ?? undefined,
+			};
+		} else if (ui.focused) {
+			ui.focused = null;
 		}
 	}
 </script>
@@ -71,7 +119,9 @@
 					<div class="time-slot ghost-slot" data-testid="empty-time-slot">
 						<TimeStrip events={[]} />
 					</div>
-					<div class="trace-slot ghost-slot" data-testid="empty-trace-slot"></div>
+					<div class="trace-slot ghost-slot" data-testid="empty-trace-slot">
+						<div class="trace-empty-hint">event stream — pick a run to populate</div>
+					</div>
 				{/if}
 			</div>
 			<Inspector events={focusEvents} />
@@ -82,6 +132,9 @@
 {#if ui.launchDialogOpen}
 	<LauncherDialog prefill={ui.launchPrefill ?? undefined} />
 {/if}
+
+<NewWorkspaceDialog />
+<DeleteWorkspaceDialog />
 
 <style>
 	.center-col {
@@ -107,9 +160,27 @@
 		flex: 1;
 		border: 0;
 	}
+	.trace-empty-hint {
+		flex: 1;
+		display: flex;
+		align-items: flex-start;
+		justify-content: flex-start;
+		padding: 12px 16px;
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 11px;
+		color: var(--text-secondary);
+		opacity: 0.85;
+	}
 	.ghost-slot {
 		opacity: 1;
 	}
 	.ghost-slot.time-slot { opacity: 0.35; pointer-events: none; }
+	/* No-run empty state: keep the trace-slot's 38% height reserve so the
+	   center column reads as three balanced rows (cube / timestrip / event
+	   stream) instead of cube ballooning to 83% with the timestrip mashed
+	   against the bottom edge — the previous `flex: 0 0 0` collapse made
+	   the page look "sparse and weird" with the bottom third unrendered.
+	   Ghosted opacity is enough to signal "no data yet" without redrawing
+	   the layout the user already learned. */
 	.ghost-slot.trace-slot { opacity: 0.35; }
 </style>

@@ -57,6 +57,24 @@
 		return best;
 	});
 
+	let bodyEl: HTMLDivElement | null = $state(null);
+
+	// Keep the active row visible during playback / next / prev / scrub.
+	// Use `nearest` so we scroll only when the row falls outside the
+	// viewport — matches Blender / AE timeline panel behavior of "follow
+	// playhead, don't yank the user when they're already looking at it".
+	$effect(() => {
+		const k = activeKey;
+		if (!k || !bodyEl) return;
+		const row = bodyEl.querySelector(`[data-event-key="${CSS.escape(k)}"]`) as HTMLElement | null;
+		if (!row) return;
+		const rb = row.getBoundingClientRect();
+		const cb = bodyEl.getBoundingClientRect();
+		if (rb.top < cb.top || rb.bottom > cb.bottom) {
+			row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+		}
+	});
+
 	function severityColor(sev: string): string {
 		if (sev === "error") return "var(--status-error)";
 		if (sev === "warn") return "var(--status-warn)";
@@ -82,7 +100,7 @@
 		<span>trace</span>
 		<span class="text-[var(--text-muted)]">{events.length} events</span>
 	</div>
-	<div class="flex-1 min-h-0 overflow-auto">
+	<div bind:this={bodyEl} class="flex-1 min-h-0 overflow-auto">
 		{#each groups as g (g.kind === "turn" ? g.parentKey : g.key)}
 			{#if g.kind === "header" || g.kind === "footer"}
 				{@const sev = eventSeverity(g.ev)}
@@ -94,6 +112,7 @@
 					onclick={() => focus(g.key)}
 					data-testid="trace-row"
 					data-row-kind={g.ev.kind}
+					data-event-key={g.key}
 				>
 					<span class="block self-stretch w-[2px]" style:background={isActive ? "var(--accent)" : "transparent"}></span>
 					<span class="inline-block w-3 h-3"></span>
@@ -118,6 +137,7 @@
 					onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focus(g.parentKey); } }}
 					data-testid="trace-row"
 					data-row-kind={g.parent.kind}
+					data-event-key={g.parentKey}
 				>
 					<span class="block self-stretch w-[2px]" style:background={parentActive ? "var(--accent)" : "transparent"}></span>
 					<span
@@ -145,6 +165,7 @@
 							onclick={() => focus(child.key)}
 							data-testid="trace-row"
 							data-row-kind={child.ev.kind}
+							data-event-key={child.key}
 						>
 							<span class="block self-stretch w-[2px]" style:background={cActive ? "var(--accent)" : "transparent"}></span>
 							<span class="inline-block w-3 h-3"></span>

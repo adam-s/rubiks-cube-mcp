@@ -57,6 +57,14 @@ export class AgentStore {
 				throw e;
 			});
 	}
+
+	delete(agent_id: string, opts: { workspace: string }): Promise<{ ok: boolean; id: string }> {
+		return apiFetch<{ ok: boolean; id: string }>(
+			`/api/workspaces/${encodeURIComponent(opts.workspace)}/agents/${encodeURIComponent(agent_id)}`,
+			{ method: "DELETE" },
+			this.fetchFn,
+		);
+	}
 }
 
 export const agentStore = new AgentStore();

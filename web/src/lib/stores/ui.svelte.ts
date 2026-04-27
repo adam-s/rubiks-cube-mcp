@@ -2,6 +2,7 @@
 // modules can import { ui } and read/write fields reactively.
 import { browser } from "$app/environment";
 import type { ActiveRunMeta } from "$lib/api";
+import { log } from "$lib/debug";
 
 const LS_PREFIX = "rubiks-dash:";
 
@@ -85,6 +86,12 @@ function createUiStore() {
 	let focused = $state<FocusedRef | null>(null);
 	let launchDialogOpen = $state<boolean>(false);
 	let launchPrefill = $state<{ agent_id?: string; prompt_id?: string; prompt_version_id?: string; mode?: "single" | "sweep" } | null>(null);
+	let newWorkspaceDialogOpen = $state<boolean>(false);
+	// Delete-workspace dialog target. `null` = closed; a string = the
+	// workspace id whose deletion the user is confirming. Storing the id
+	// rather than a boolean lets the dialog know exactly what it's acting
+	// on without a separate "current target" state.
+	let deleteWorkspaceTarget = $state<string | null>(null);
 	let librarySection = $state<"runs" | "prompts" | "agents">("runs");
 	let activeRuns = $state<Map<string, ActiveRunMeta>>(new Map());
 	let sidebarFilters = $state<SidebarFilters>({
@@ -97,6 +104,10 @@ function createUiStore() {
 	let playing = $state<boolean>(false);
 	let playbackSpeed = $state<number>(1);
 	let timecodeMode = $state<"wall" | "index">("wall");
+	// Bumped by destructive ops (delete run/workspace/etc) to nudge the
+	// Sidebar / Library lists to refetch. The websocket already covers run
+	// start/end; this is for events the WS doesn't broadcast.
+	let reloadVersion = $state<number>(0);
 
 	function persistFilters() {
 		saveSet("filters.providers", sidebarFilters.providers);
@@ -106,7 +117,24 @@ function createUiStore() {
 
 	return {
 		get selectedWorkspaceId() { return selectedWorkspaceId; },
-		set selectedWorkspaceId(v) { selectedWorkspaceId = v; },
+		set selectedWorkspaceId(v) {
+			if (v === selectedWorkspaceId) return;
+			selectedWorkspaceId = v;
+			// Switching workspaces invalidates everything we knew about the
+			// prior workspace's runs. Clear focus and the run/session/event
+			// selection so the inspector doesn't issue requests for the old
+			// run id under the new workspace's URL — which 404s
+			// (`/api/workspaces/<NEW>/sessions/<OLDSID>/runs/<OLDRID>/summary`)
+			// and lights up the inspector with a wall of error toast.
+			//
+			// The focused setter writes the closure var directly (not via
+			// this setter), so its workspace-from-focus cascade isn't
+			// affected by this clear.
+			selectedSessionId = null;
+			selectedRunId = null;
+			selectedEventId = null;
+			focused = null;
+		},
 		get selectedSessionId() { return selectedSessionId; },
 		set selectedSessionId(v) { selectedSessionId = v; },
 		get selectedRunId() { return selectedRunId; },
@@ -155,7 +183,15 @@ function createUiStore() {
 			} else if (v?.kind === "event") {
 				selectedEventId = v.id;
 			} else if (v === null) {
+				// `focused = null` is the "nothing selected" sentinel. Anything
+				// run-shaped — selectedRunId, selectedSessionId, selectedEventId
+				// — must also clear, otherwise the URL ends up with a session
+				// param hanging off a workspace+nothing state, and the next
+				// reload re-hydrates a half-stale tuple. (The session was
+				// originally not cleared here; the stale-URL self-heal in
+				// RunInspector exposed the gap.)
 				selectedRunId = null;
+				selectedSessionId = null;
 				selectedEventId = null;
 			}
 		},
@@ -163,6 +199,10 @@ function createUiStore() {
 		set launchDialogOpen(v) { launchDialogOpen = v; if (!v) launchPrefill = null; },
 		get launchPrefill() { return launchPrefill; },
 		set launchPrefill(v) { launchPrefill = v; },
+		get newWorkspaceDialogOpen() { return newWorkspaceDialogOpen; },
+		set newWorkspaceDialogOpen(v) { newWorkspaceDialogOpen = v; },
+		get deleteWorkspaceTarget() { return deleteWorkspaceTarget; },
+		set deleteWorkspaceTarget(v) { deleteWorkspaceTarget = v; },
 		get librarySection() { return librarySection; },
 		set librarySection(v) { librarySection = v; },
 		get activeRuns() { return activeRuns; },
@@ -170,7 +210,13 @@ function createUiStore() {
 		get sidebarFilters() { return sidebarFilters; },
 		set sidebarFilters(v) { sidebarFilters = v; persistFilters(); },
 		get currentT() { return currentT; },
-		set currentT(v) { currentT = v; },
+		set currentT(v) {
+			// Light log — just noteworthy when v is null or jumps massively.
+			if (v === null || currentT === null) {
+				log("ui.currentT.set", "edge write", () => ({ from: currentT, to: v }));
+			}
+			currentT = v;
+		},
 		get expandedTrace() { return expandedTrace; },
 		set expandedTrace(v) { expandedTrace = v; },
 		toggleTrace(id: string) {
@@ -179,7 +225,10 @@ function createUiStore() {
 			expandedTrace = next;
 		},
 		get playing() { return playing; },
-		set playing(v) { playing = v; },
+		set playing(v) {
+			log("ui.playing.set", "write", () => ({ from: playing, to: v, stack: new Error().stack?.split("\n").slice(1, 6).join(" | ") }));
+			playing = v;
+		},
 		get playbackSpeed() { return playbackSpeed; },
 		set playbackSpeed(v) { playbackSpeed = v; },
 		get timecodeMode() { return timecodeMode; },
@@ -217,6 +266,9 @@ function createUiStore() {
 			sidebarFilters = { providers: new Set(), statuses: new Set(), workspaces: new Set() };
 			persistFilters();
 		},
+
+		get reloadVersion() { return reloadVersion; },
+		bumpReload() { reloadVersion += 1; },
 	};
 }
 

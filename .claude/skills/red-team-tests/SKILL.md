@@ -38,11 +38,16 @@ Test layout:
 - tests/harness/             runner / providers / MCP session
 - tests/dashboard/           FastAPI + WebSocket
 - tests/observe/             JSONL writer + summarize
-- tests/e2e/                 cross-package smoke
+- tests/e2e/                 cross-package smoke (pytest)
+- web/tests/                 frontend unit (vitest + happy-dom)
+- web/e2e/                   real-browser e2e (Playwright; boots backend
+                             on :8766 + vite on :5177 with an isolated
+                             RUBIKS_DATA_DIR)
 
 Test runners: `uv run pytest -q`, `make test-fast`, `make test-differential`,
-`make verify-cube`. Hypothesis settings live alongside the differential
-tests.
+`make verify-cube`, `(cd web && pnpm test)`, `(cd web && pnpm e2e)`.
+Playwright config: [web/playwright.config.ts](../../../web/playwright.config.ts).
+Hypothesis settings live alongside the differential tests.
 
 ## What's worth hunting — the "how tests lie" checklist
 
@@ -86,19 +91,19 @@ tests.
 10. Regression tests for prior bugs — would they pass against an
     implementation that returns the right answer by accident?
 
-11. Frontend (`web/tests/`, vitest + happy-dom). The unit tests import
-    components directly and run in a synthetic DOM — no real browser,
-    no HMR, no SvelteKit shell, and not the static build that the
-    FastAPI server actually serves to the user. A component test
-    passing is not evidence that the user-facing flow renders without
-    throwing. Ask: for each primary CTA (sidebar buttons, dialog
-    submits, the launch flow), is there ANY test — Playwright, smoke,
-    snapshot-with-assertions — that exercises it through the real
-    pipeline the user hits? If the answer is no, the gap is the
-    finding. The project also ships a `DEBUG` switch in
-    [web/src/lib/debug.ts](../../../web/src/lib/debug.ts); a
-    diagnostic test could flip it and assert the expected log
-    sequence fires for a given flow.
+11. Frontend layering. `web/tests/` (vitest + happy-dom) imports
+    components into a synthetic DOM — no real browser, no SvelteKit
+    shell, not the static build the user hits. A component test
+    passing is not evidence the user-facing flow works. Reactivity
+    bugs (effects that re-track via log factories, derived staleness,
+    untrack misuse) are invisible at this layer. `web/e2e/`
+    (Playwright) covers the real pipeline but its scenarios were
+    seeded by specific regressions. Ask: for each primary CTA — launch,
+    sidebar selection, dialog submits, scrub, zoom, delete, prompt
+    CRUD, library compare, workspace switcher — does any e2e scenario
+    exercise it? Uncovered CTAs are the finding. Also: e2e runs against
+    the **fake** provider only, so openai/claude_code launch-arm
+    branches are unobserved at the browser layer.
 
 ## Output
 

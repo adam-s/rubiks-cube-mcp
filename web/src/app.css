@@ -132,6 +132,29 @@ body {
 	font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
+/* Scrollbars — match the dense dark palette so they blend with surface-1
+ * when idle and brighten subtly on hover. Cross-browser:
+ *   - WebKit (Chrome/Safari/Electron): ::-webkit-scrollbar et al.
+ *   - Firefox: scrollbar-width + scrollbar-color (thumb track).
+ *   - color-scheme tells the browser-chrome to render in dark mode. */
+:root { color-scheme: dark; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+*:hover { scrollbar-color: var(--border-hard) transparent; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+	background: var(--surface-3);
+	border-radius: 6px;
+	border: 2px solid transparent;
+	background-clip: padding-box;
+	transition: background 120ms ease-out;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--border-hard); background-clip: padding-box; }
+::-webkit-scrollbar-thumb:active { background: var(--text-muted); background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+
 /* ── dashboard tool styles (kept here so test-rendered components don't need <style> blocks) ── */
 
 .dash-inspector {
@@ -151,22 +174,30 @@ body {
 	background: transparent;
 }
 .dash-inspector.on-event .spine { background: var(--accent); }
-.dash-inspector .th {
-	height: 24px; display: flex; align-items: center; padding: 0 8px;
-	background: var(--surface-2);
-	border-bottom: 1px solid var(--border-soft);
-	font-family: "JetBrains Mono", ui-monospace, monospace;
-	font-size: 10px; letter-spacing: 0.06em; color: var(--text-muted);
-}
-.dash-inspector .empty { padding: 8px; font-size: 11px; color: var(--text-muted); }
+	.dash-inspector .th {
+		height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+		background: var(--surface-2);
+		border-bottom: 1px solid var(--border-soft);
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 11px; letter-spacing: 0; color: var(--text-secondary);
+		text-transform: lowercase;
+	}
+	.dash-inspector .th .th-sub { color: var(--text-muted); }
+	.dash-inspector .empty { padding: 8px; font-size: 11px; color: var(--text-muted); }
 
-.dash-ins {
+	@media (max-width: 1023px) {
+		.dash-inspector {
+			display: none;
+		}
+	}
+
+	.dash-ins {
 	display: flex; flex-direction: column; gap: 10px; padding: 8px;
 	font-size: 12px; color: var(--text-primary);
 }
 .dash-ins .err { color: var(--status-error); font-size: 11px; }
 .dash-ins .muted { color: var(--text-muted); font-size: 11px; }
-.dash-ins .head { display: flex; align-items: center; gap: 6px; }
+.dash-ins .head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .dash-ins .lbl {
 	font-family: "JetBrains Mono", ui-monospace, monospace;
 	font-size: 10px; letter-spacing: 0.06em; color: var(--text-muted);
@@ -210,7 +241,12 @@ body {
 }
 .dash-ins .act:hover { background: var(--surface-3); }
 .dash-ins .act.danger { color: var(--status-error); }
-.dash-ins .evname { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; }
+.dash-ins .evname {
+	font-family: "JetBrains Mono", ui-monospace, monospace;
+	font-size: 11.5px;
+	flex: 1; min-width: 0;
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .dash-ins .sev {
 	font-family: "JetBrains Mono", ui-monospace, monospace;
 	font-size: 10px; color: var(--text-muted); margin-left: auto;
@@ -226,12 +262,13 @@ body {
 .dash-ins .mono {
 	font-family: "JetBrains Mono", ui-monospace, monospace;
 	font-size: 11px; white-space: pre-wrap; word-break: break-all; margin: 0; line-height: 1.5;
+	max-height: 280px; overflow: auto;
 }
 .dash-ins .mono.err { color: var(--status-error); }
 
 .dash-runrow {
 	display: grid;
-	grid-template-columns: 2px 12px auto auto auto auto auto 1fr;
+	grid-template-columns: 2px 12px minmax(0, 1fr) auto auto auto auto auto;
 	align-items: center; gap: 4px; width: 100%; height: 24px;
 	padding: 0 8px 0 0;
 	background: transparent; border: 0;
@@ -247,7 +284,7 @@ body {
 .dash-runrow .lbl {
 	font-family: "JetBrains Mono", ui-monospace, monospace;
 	font-size: 11.5px; color: var(--text-primary);
-	max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dash-runrow .dot { color: var(--text-muted); font-size: 10px; }
 .dash-runrow .verdict {
@@ -261,38 +298,203 @@ body {
 .dash-runrow .verdict[data-verdict="error"] { color: var(--status-error); }
 .dash-runrow .metric {
 	font-family: "JetBrains Mono", ui-monospace, monospace;
-	font-size: 11px; color: var(--text-secondary);
+	font-size: 11px; color: var(--text-secondary); white-space: nowrap;
 }
-.dash-runrow .age {
-	font-family: "JetBrains Mono", ui-monospace, monospace;
-	font-size: 10.5px; color: var(--text-muted); justify-self: end;
-}
+	.dash-runrow .age {
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 10.5px; color: var(--text-muted); justify-self: end;
+		white-space: nowrap;
+	}
+	.dash-runrow .verdict { white-space: nowrap; }
 
+	/* Top application bar */
+	.dash-topbar {
+		height: 33px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0 8px;
+		background: linear-gradient(var(--surface-0), hsl(0 0% 8%));
+		border-bottom: 1px solid var(--border-hard);
+		color: var(--text-secondary);
+		font-size: 12px;
+	}
+	.dash-mobile-menu {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-primary);
+		background: transparent;
+		border: 0;
+	}
+	@media (min-width: 1024px) {
+		.dash-mobile-menu {
+			display: none;
+		}
+	}
+	.dash-app-menu {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding-right: 6px;
+		color: var(--text-muted);
+		font-size: 11px;
+		white-space: nowrap;
+	}
+	.dash-top-sep {
+		color: var(--text-disabled);
+	}
+	.dash-top-readout {
+		height: 20px;
+		display: inline-flex;
+		align-items: center;
+		padding: 0 7px;
+		background: var(--surface-1);
+		border: 1px solid var(--border-soft);
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 11px;
+		color: var(--text-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+	.dash-top-right {
+		margin-left: auto;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+	.dash-follow {
+		height: 20px;
+		border: 0;
+		background: transparent;
+		color: var(--text-muted);
+		font-size: 10px;
+		text-transform: uppercase;
+		cursor: pointer;
+	}
+	.dash-follow:hover { color: var(--text-primary); }
 
-/* Filter row — a dim line of words above the run list */
-.dash-filter-row {
-	padding: 6px 10px 4px;
-	font-family: "JetBrains Mono", ui-monospace, monospace;
-	font-size: 10px;
-	letter-spacing: 0.04em;
-	color: var(--text-muted);
-	line-height: 1.6;
-	word-spacing: 2px;
-}
-.dash-filter-word {
-	background: transparent;
-	border: 0;
-	padding: 0;
-	margin: 0;
-	font: inherit;
-	color: var(--text-muted);
-	cursor: pointer;
-	transition: color 80ms ease-out;
-}
-.dash-filter-word:hover { color: var(--text-secondary); }
-.dash-filter-word.active { color: var(--text-primary); }
-.dash-filter-sep { color: transparent; }
-.dash-filter-gap { display: inline-block; width: 1.2em; }
+	/* Filter row — compact tool toggles, closer to Blender/AE header strips */
+	.dash-filter-row {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 8px 10px;
+		border-bottom: 1px solid var(--border-soft);
+		background: var(--surface-0);
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 10.5px;
+		letter-spacing: 0;
+		color: var(--text-muted);
+		line-height: 1;
+	}
+	.dash-filter-group {
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+	}
+	.dash-filter-group .dash-filter-label {
+		flex: 0 0 56px;
+		/* Pad-down to align with the first row of chips when the label is
+		   shorter than a chip's hit-target. Without this the uppercase
+		   label sits flush against the chip's top edge and reads as
+		   floating; 6px keeps it on the chip's text baseline. */
+		padding-top: 6px;
+		text-align: left;
+	}
+	/* Chips form their own 2-column grid inside the row. Wrapping happens
+	   inside this box, so the second row of chips stays aligned with the
+	   first instead of flowing back under the label column. Two columns
+	   gives a tidy, predictable shape regardless of how many chips a group
+	   carries (5 statuses → 3 + 2; 3 providers → 2 + 1). */
+	.dash-filter-chips {
+		flex: 1 1 0;
+		min-width: 0;
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 4px;
+	}
+	.dash-filter-label {
+		color: var(--text-disabled);
+		text-transform: uppercase;
+		font-size: 9px;
+		letter-spacing: 0.06em;
+	}
+	/* Each chip carries a `--chip-color` set by attribute selector below.
+	   The 6px round dot uses it (always visible; dim when inactive,
+	   solid when active), the active fill tints with that color, and the
+	   border lights up with it on focus / active. The chip itself is
+	   borderless until hover so a row of chips reads as a clean strip
+	   rather than a noisy fence of boxes. */
+	.dash-filter-word {
+		--chip-color: var(--text-muted);
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 22px;
+		padding: 0 9px 0 7px;
+		margin: 0;
+		font: inherit;
+		font-size: 11px;
+		color: var(--text-secondary);
+		background: transparent;
+		border: 1px solid transparent;
+		border-radius: 11px;
+		cursor: pointer;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		transition:
+			background 100ms ease-out,
+			border-color 100ms ease-out,
+			color 100ms ease-out,
+			transform 80ms ease-out;
+	}
+	/* Box-style indicator: a small square swatch in the chip's color. The
+	   square reads as a "color sample" rather than a generic dot, which
+	   matches the rest of the dashboard's box-and-grid visual language
+	   (timestrip thumbs, face histograms, dopesheet clips). */
+	.dash-filter-word::before {
+		content: "";
+		display: inline-block;
+		width: 8px; height: 8px;
+		border-radius: 1px;
+		background: var(--chip-color);
+		opacity: 0.65;
+		flex: 0 0 8px;
+		box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4) inset;
+		pointer-events: none;
+		transition: opacity 100ms ease-out, box-shadow 100ms ease-out;
+	}
+	.dash-filter-word:hover {
+		background: var(--surface-2);
+		border-color: var(--border-hard);
+		color: var(--text-primary);
+	}
+	.dash-filter-word:hover::before { opacity: 0.85; }
+	.dash-filter-word:active { transform: translateY(1px); }
+	.dash-filter-word.active {
+		/* Tint the chip with its own color at low alpha + light up the
+		   border. The dot pops to full opacity with a bright ring. */
+		background: color-mix(in oklch, var(--chip-color) 22%, var(--surface-2));
+		border-color: var(--chip-color);
+		color: var(--text-primary);
+	}
+	.dash-filter-word.active::before {
+		opacity: 1;
+		box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
+	}
+	/* Status palette */
+	.dash-filter-word[data-status="live"]      { --chip-color: var(--status-live); }
+	.dash-filter-word[data-status="solved"]    { --chip-color: var(--status-ok); }
+	.dash-filter-word[data-status="error"]     { --chip-color: var(--status-error); }
+	.dash-filter-word[data-status="cancelled"] { --chip-color: var(--status-cancel); }
+	.dash-filter-word[data-status="abandoned"] { --chip-color: var(--status-warn); }
+	/* Provider palette — pulled from the existing series tokens so the
+	   sidebar's color language is consistent with the timestrip tracks. */
+	.dash-filter-word[data-provider="openai"]      { --chip-color: var(--series-4); }
+	.dash-filter-word[data-provider="claude_code"] { --chip-color: var(--series-7); }
+	.dash-filter-word[data-provider="fake"]        { --chip-color: var(--series-5); }
 
 /* Workspace switcher (TopBar disclosure) */
 .dash-ws-switcher {
@@ -338,6 +540,70 @@ body {
 .dash-ws-item:hover { background: var(--surface-3); color: var(--text-primary); }
 .dash-ws-item.selected { color: var(--text-primary); }
 .dash-ws-item.dash-ws-new { color: var(--text-muted); }
+.dash-ws-row {
+	display: flex; align-items: stretch;
+	transition: background 80ms ease-out;
+}
+.dash-ws-row:hover { background: var(--surface-3); }
+.dash-ws-row .dash-ws-pick { flex: 1; min-width: 0; }
+.dash-ws-row .dash-ws-pick:hover { background: transparent; }
+.dash-ws-del {
+	background: transparent; border: 0;
+	width: 24px; padding: 0;
+	color: var(--text-muted);
+	font-family: "JetBrains Mono", ui-monospace, monospace;
+	font-size: 12px; line-height: 1;
+	cursor: pointer;
+	opacity: 0; transition: opacity 80ms ease-out, color 80ms ease-out;
+}
+.dash-ws-row:hover .dash-ws-del { opacity: 1; }
+.dash-ws-del:hover { color: var(--status-error); }
+.dash-ws-del[data-armed="true"] {
+	opacity: 1; color: var(--status-error);
+}
+.dash-ws-error {
+	padding: 4px 10px;
+	color: var(--status-error);
+	font-family: "JetBrains Mono", ui-monospace, monospace;
+	font-size: 11px;
+}
+/* Failure-path block in the workspace menu — used when /api/workspaces is
+   unreachable or returns non-2xx. Distinct from .dash-ws-error (which is
+   an inline message after a delete fails) because this one owns the whole
+   menu body and ships its own retry affordance. */
+.dash-ws-failed {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px;
+	font-family: "JetBrains Mono", ui-monospace, monospace;
+	font-size: 11px;
+}
+.dash-ws-failed-msg { color: var(--status-error); }
+.dash-ws-failed-detail {
+	color: var(--text-muted);
+	font-size: 10.5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.dash-ws-retry {
+	align-self: flex-start;
+	margin-top: 2px;
+	padding: 2px 8px;
+	background: var(--surface-2);
+	border: 1px solid var(--border-soft);
+	border-radius: 3px;
+	color: var(--text-secondary);
+	font-family: inherit;
+	font-size: 11px;
+	cursor: pointer;
+	transition: background 100ms ease-out, color 100ms ease-out;
+}
+.dash-ws-retry:hover {
+	background: var(--surface-3);
+	color: var(--text-primary);
+}
 .dash-ws-sep {
 	height: 1px; margin: 2px 0;
 	background: var(--border-soft);
@@ -378,7 +644,11 @@ body {
 	font-family: "JetBrains Mono", ui-monospace, monospace;
 	font-size: 12px;
 	min-height: 22px;
-	display: flex; align-items: center;
+	min-width: 0;
+	display: block;
+	padding: 3px 0;
+	line-height: 1.4;
+	overflow-wrap: anywhere; word-break: break-word;
 	color: var(--text-primary);
 }
 .dash-run-notes .value.muted { color: var(--text-muted); }

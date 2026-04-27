@@ -20,9 +20,21 @@ const PROMPT = {
 };
 
 beforeEach(() => {
+	// Route by URL: PromptInspector fires two parallel requests on mount —
+	// the prompt itself, and recent runs (used to compute per-version
+	// solve-rate chips). A blanket mock that returned PROMPT for every
+	// endpoint made `recentRuns.filter(...)` throw because filter doesn't
+	// exist on the prompt object. Each route returns the shape the consumer
+	// expects.
 	vi.stubGlobal(
 		"fetch",
-		vi.fn(async () => ({ ok: true, json: async () => PROMPT } as unknown as Response))
+		vi.fn(async (url: string | URL | Request) => {
+			const u = typeof url === "string" ? url : url.toString();
+			if (u.includes("/runs/recent")) {
+				return { ok: true, json: async () => [] } as unknown as Response;
+			}
+			return { ok: true, json: async () => PROMPT } as unknown as Response;
+		})
 	);
 });
 

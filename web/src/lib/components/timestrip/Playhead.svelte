@@ -59,8 +59,8 @@
 		position: absolute;
 		top: 0;
 		bottom: 0;
-		left: 0;
-		width: 1px;
+		left: -1px;
+		width: 2px;
 		background: var(--accent);
 	}
 	.hit {

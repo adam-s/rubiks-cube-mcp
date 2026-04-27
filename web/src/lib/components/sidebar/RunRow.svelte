@@ -39,7 +39,7 @@
 		if (provider) return provider;
 		return run.run_id.slice(-8);
 	});
-	const verdict = $derived(live ? "live" : run.status);
+	const verdict = $derived((live ? "live" : run.status).replace(/_/g, " "));
 	const metric = $derived.by(() => {
 		if (costRaw && costRaw > 0) return `$${costRaw.toFixed(4)}`;
 		if (turnsRaw !== null) return `${turnsRaw} turns`;

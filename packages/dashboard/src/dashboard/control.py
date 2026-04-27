@@ -150,6 +150,28 @@ class RunRegistry:
         await self.unregister(run_id)
         return True
 
+    async def cancel_workspace(self, workspace: str) -> list[str]:
+        """Cancel and unregister every active handle attached to `workspace`.
+        Used by the workspace-delete path so a recursive rmtree doesn't
+        race a still-live writer recreating files behind it (Run.log
+        opens with O_CREAT on every event — the same hazard that
+        motivated the run-delete 409 guard, but here we cancel rather
+        than refuse). Unregistering immediately is important: the caller
+        is about to rmtree the workspace dir, so we don't want an orphan
+        registry entry to persist past the workspace's existence.
+        Returns the cancelled run ids in cancel-order.
+        """
+        cancelled_ids: list[str] = []
+        async with self._lock:
+            victims = [
+                (rid, h) for rid, h in self._by_id.items() if h.workspace == workspace
+            ]
+        for rid, h in victims:
+            await h.cancel()
+            await self.unregister(rid)
+            cancelled_ids.append(rid)
+        return cancelled_ids
+
     async def cancel_descendants(self, run_id: str) -> list[str]:
         """Cancel any active handles whose parent_run_id chains back to run_id."""
         cancelled_ids: list[str] = []
@@ -250,6 +272,32 @@ def _fake_provider_for(scenario: str, seed: int):
     raise ValueError(f"unknown fake scenario: {scenario}")
 
 
+# Cap inline prompt body kept on run_start.meta. Bigger than that and the
+# JSONL line gets unwieldy; the user can always fish the original out of
+# their POST body if they truly need the full text.
+_INLINE_PROMPT_MAX_CHARS = 4096
+
+
+def _inline_prompt_meta(
+    base: dict[str, Any], prompt_text: str, prompt_id: str | None
+) -> dict[str, Any]:
+    """Stamp `prompt_text` onto run_meta for ad-hoc inline launches.
+
+    Indexed prompts (with prompt_id) are already retrievable via the prompt
+    store; we don't duplicate their body. Inline prompts have no other home,
+    so without this stamp the actual prompt the user typed would be invisible
+    after launch.
+    """
+    if prompt_id is not None or not prompt_text:
+        return base
+    truncated = prompt_text[:_INLINE_PROMPT_MAX_CHARS]
+    out = dict(base)
+    out["prompt_text"] = truncated
+    if len(prompt_text) > _INLINE_PROMPT_MAX_CHARS:
+        out["prompt_text_truncated"] = True
+    return out
+
+
 async def _run_in_process_fake(
     *,
     spec: LaunchSpec,
@@ -283,7 +331,7 @@ async def _run_in_process_fake(
         agent_id=spec.agent_id,
         parent_run_id=spec.parent_run_id,
         sweep_id=sweep_id,
-        run_meta={"provider": "fake", **combo},
+        run_meta=_inline_prompt_meta({"provider": "fake", **combo}, prompt_text, prompt_id),
     )
     runner = Runner(budget=Budget(cap_usd=float(budget_usd)))
     async with MCPSession() as session:
@@ -379,6 +427,7 @@ async def launch(
 
             async def _drive(
                 *,
+                combo=combo,
                 run_id=run_id,
                 session_id=session_id,
                 prompt_text=prompt_text,
@@ -402,6 +451,11 @@ async def launch(
                     agent_id=_spec.agent_id,
                     parent_run_id=_spec.parent_run_id,
                     sweep_id=sweep_id,
+                    run_meta=_inline_prompt_meta(
+                        {"provider": "claude_code", "model": model, **combo},
+                        prompt_text,
+                        prompt_id,
+                    ),
                 )
                 await run_claude_code(
                     cfg,
@@ -478,7 +532,9 @@ async def launch(
                     parent_run_id=_spec.parent_run_id,
                     sweep_id=sweep_id,
                     pricing_key=model,
-                    run_meta={"provider": "openai", "model": model, **combo},
+                    run_meta=_inline_prompt_meta(
+                        {"provider": "openai", "model": model, **combo}, prompt_text, prompt_id
+                    ),
                 )
                 runner = Runner(budget=Budget(cap_usd=_budget_usd))
                 async with MCPSession() as session:
