@@ -421,7 +421,6 @@
 		{#each TRACKS as t (t.id)}
 			<div class="trow" style:width="{naturalWidth + 80}px">
 				<div class="lhead">
-					<span class="caret"></span>
 					<span class="lbl">{t.label}</span>
 				</div>
 				<div class="track-body" data-track={t.id} style:width="{naturalWidth}px" onclick={clickRow} role="presentation">
@@ -559,7 +558,6 @@
 		color: var(--text-secondary);
 		font-size: 11px;
 	}
-	.caret { width: 8px; height: 8px; }
 	.lbl { font-family: var(--font-mono); }
 	.ruler-wrap {
 		flex: 0 0 auto;
@@ -600,6 +598,15 @@
 		position: absolute;
 		top: 4px;
 		bottom: 4px;
+		/* Explicit width — matches `.hist-col`. Without this the absolutely
+		   positioned button shrinks-to-fit the available space inside
+		   `.states-body`'s overflow:hidden box, so a thumb whose intrinsic
+		   right edge sits past the parent's right edge collapses to a
+		   sliver (e.g. 42px instead of 64). The histogram column at the
+		   same ts_ns kept its full width because `.hist-col` already
+		   declares `width: var(--strip-thumb-w)` — leaving the visual:
+		   "step goes missing on scroll" while its histogram bar is intact. */
+		width: var(--strip-thumb-w);
 		/* Centered on its timestamp; the -50% translate is bound to
 		   strip-thumb-w via strip-thumb-center so the math stays in lock-
 		   step if the thumb width is ever retuned. */
