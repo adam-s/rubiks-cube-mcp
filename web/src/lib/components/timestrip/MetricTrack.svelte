@@ -19,13 +19,32 @@
 		return out;
 	});
 
-	const MAX = 24;
+	// Sparkline scaling — Y maps to the data's own extents, not a fixed
+	// 0..MAX cube ceiling. Why: real runs spend most of their time in a
+	// narrow band (a scramble at 41..44, or a solver descending 40 → 0).
+	// A fixed 0..48 axis pinned the line to the top edge for non-solving
+	// runs and wasted most of the row. Auto-scale lets the SHAPE of the
+	// data fill the row — Tufte sparkline. The shape carries the trend;
+	// the cube panel itself carries the absolute solved-or-not signal.
+	const extents = $derived.by<{ lo: number; hi: number }>(() => {
+		if (series.length === 0) return { lo: 0, hi: 0 };
+		let lo = series[0].v;
+		let hi = series[0].v;
+		for (const p of series) {
+			if (p.v < lo) lo = p.v;
+			if (p.v > hi) hi = p.v;
+		}
+		return { lo, hi };
+	});
 
 	const path = $derived.by(() => {
 		if (series.length === 0) return "";
 		const w = timeline.range[1] - timeline.range[0];
-		// Step-after path. Start at left edge with first value.
-		const yOf = (v: number) => height - 2 - (Math.min(MAX, v) / MAX) * (height - 4);
+		// span = 1 floor so a constant series doesn't divide-by-zero;
+		// the resulting line sits at the bottom of the row, which is
+		// the right place for "no variation, value didn't move".
+		const span = Math.max(1, extents.hi - extents.lo);
+		const yOf = (v: number) => height - 2 - ((v - extents.lo) / span) * (height - 4);
 		let d = `M0,${yOf(series[0].v)}`;
 		for (let i = 0; i < series.length; i++) {
 			const p = series[i];
