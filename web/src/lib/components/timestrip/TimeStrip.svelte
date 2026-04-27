@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { RunEvent } from "$lib/api";
 	import { ui } from "$lib/stores/ui.svelte";
-	import { timeline, setDomainFromEvents, setRange, ns as nsAt, px as pxAt, zoomAround } from "$lib/timeline/scale.svelte";
+	import { timeline, setDomainFromEvents, setRange, ns as nsAt, px as pxAt, zoomAround, playbackAdvanceNs } from "$lib/timeline/scale.svelte";
 	import { log } from "$lib/debug";
-	import { untrack } from "svelte";
+	import { tick, untrack } from "svelte";
 	import { SOLVED } from "$lib/cube";
 	import CubeNet from "$lib/components/cube/CubeNet.svelte";
 	import TimeStripHeader from "./TimeStripHeader.svelte";
@@ -144,9 +144,14 @@
 	// stay sticky-left during scroll, so labels never disappear.
 	const MIN_PX_PER_EVENT = 64;
 	let viewportInner = $state(0);
-	const naturalWidth = $derived(
+	// `baseWidth` is the natural width at zoom = 1 (whole run fits the
+	// viewport-or-event-density floor, whichever is larger). `naturalWidth`
+	// scales it by the user's zoom — so 2× zoom doubles the content width
+	// and the browser's scrollbar handle naturally halves.
+	const baseWidth = $derived(
 		Math.max(viewportInner, Math.max(1, events.length) * MIN_PX_PER_EVENT),
 	);
+	const naturalWidth = $derived(baseWidth * timeline.zoomFactor);
 
 	$effect(() => {
 		if (!scrollEl) return;
@@ -239,42 +244,42 @@
 		// run (which now defaults the head to the run_end ts so the cube
 		// shows the outcome) makes Play a no-op — the user reported it as
 		// "stuck and won't play unless I move the wall clock timer".
+		// Anchor on runBounds, NOT timeline.domain — domain shrinks with
+		// wheel-zoom; using it here would rewind to the visible-window
+		// start instead of the run start.
 		{
 			const cur = ui.currentT;
-			const [d0, d1] = timeline.domain;
-			if (cur === null || cur >= d1) {
-				ui.currentT = d0;
-				log("TimeStrip.playEffect", "rewind to start before play", () => ({ from: cur, to: d0 }));
+			const [r0, r1] = runBounds;
+			if (cur === null || cur >= r1) {
+				ui.currentT = r0;
+				log("TimeStrip.playEffect", "rewind to start before play", () => ({ from: cur, to: r0 }));
 			}
 		}
 		lastFrame = performance.now();
-		// At 1× the whole domain plays back over BASE_PLAYBACK_MS of wall
-		// time. Without this normalization, runs whose recorded wall-clock
-		// span is tens of milliseconds (a fake-LLM cube solve, say) would
-		// finish "playing back" before the user could see the playhead
-		// move — the symptom the user reported as "play doesn't start
-		// the animation". A fixed target makes 1× a meaningful pace
-		// regardless of how briefly the underlying run actually took.
+		// At 1× the whole RUN plays back over BASE_PLAYBACK_MS of wall
+		// time — independent of zoom. Earlier this used timeline.domain,
+		// which mutates when the user zooms with the scroll wheel; the
+		// resulting bug was "the replay is not on the same scale in time
+		// therefore moving faster" because zooming in would shrink the
+		// span and slow the per-tick advance. Use runBounds so 1× means
+		// the same thing across every zoom level.
 		const BASE_PLAYBACK_MS = 6000;
-		log("TimeStrip.playEffect", "starting", () => ({ runId: myRunId, lastFrame, domain: timeline.domain, currentT: ui.currentT, speed: ui.playbackSpeed, basePlaybackMs: BASE_PLAYBACK_MS }));
+		log("TimeStrip.playEffect", "starting", () => ({ runId: myRunId, lastFrame, runBounds, currentT: ui.currentT, speed: ui.playbackSpeed, basePlaybackMs: BASE_PLAYBACK_MS }));
 		const tick = (now: number) => {
 			const dt = now - lastFrame;
 			lastFrame = now;
 			const speed = ui.playbackSpeed;
 			const cur = ui.currentT;
-			const [d0, d1] = timeline.domain;
-			const span = Math.max(1, d1 - d0);
-			// dt is wall-ms. Advance by span/BASE_PLAYBACK_MS ns per wall-ms,
-			// scaled by user-selected speed.
-			const advance = (span / BASE_PLAYBACK_MS) * dt * speed;
+			const [r0, r1] = runBounds;
+			const advance = playbackAdvanceNs(r1 - r0, dt, speed, BASE_PLAYBACK_MS);
 			if (cur === null) {
-				ui.currentT = d0;
+				ui.currentT = r0;
 			} else {
 				const next = cur + advance;
-				if (next >= d1) {
-					ui.currentT = d1;
+				if (next >= r1) {
+					ui.currentT = r1;
 					ui.playing = false;
-					log("TimeStrip.playEffect", "reached end, pausing", () => ({ runId: myRunId, next, d1 }));
+					log("TimeStrip.playEffect", "reached end, pausing", () => ({ runId: myRunId, next, r1 }));
 					return;
 				}
 				ui.currentT = next;
@@ -346,17 +351,38 @@
 		const el = scrollEl;
 		const inner = bodyEl;
 		if (!el || !inner) return;
-		const handler = (e: WheelEvent) => {
+		// Width of the sticky lhead column (matches CSS `--chrome-lhead`).
+		// The track-body / overlay sit at `left: 80` inside the scroll
+		// container, so any scrollLeft → cursor-viewport-x mapping has to
+		// account for this offset.
+		const LHEAD_PX = 80;
+		const handler = async (e: WheelEvent) => {
 			// Only intercept primary wheel-Y; let the user scroll horizontally
 			// or two-finger-pan-X without hijacking the gesture.
 			if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
 			e.preventDefault();
-			// Use the inner content's rect so the cursor's content-space x
-			// is correct regardless of the scroll container's scrollLeft.
-			const rect = inner.getBoundingClientRect();
-			const cursorX = e.clientX - rect.left;
+			// Cursor x in TWO frames of reference:
+			//   contentX  — relative to the inner naturalWidth content. Used
+			//               to read the timestamp under the cursor and to
+			//               compute the new content-x after zoom.
+			//   viewportX — relative to the scroll viewport. The visible
+			//               offset of the cursor that must stay invariant
+			//               across the zoom.
+			const innerRect = inner.getBoundingClientRect();
+			const viewportRect = el.getBoundingClientRect();
+			const cursorContentX = e.clientX - innerRect.left;
+			const cursorViewportX = e.clientX - viewportRect.left;
 			const factor = Math.exp(e.deltaY * 0.0015);
-			zoomAround(cursorX, factor, runBounds);
+			const { newScrollContentX, zoomChanged } = zoomAround(cursorContentX, factor, baseWidth);
+			if (!zoomChanged) return;
+			// Wait one tick so the DOM reflects the new naturalWidth before
+			// we set scrollLeft — otherwise the browser clamps to the old
+			// (smaller) scrollWidth on zoom-in and we land at the wrong place.
+			await tick();
+			// Keep the timestamp under the cursor parked at the same
+			// viewport-x. The +LHEAD_PX accounts for the sticky lhead
+			// column that offsets the content's left edge inside scrollEl.
+			el.scrollLeft = newScrollContentX - cursorViewportX + LHEAD_PX;
 		};
 		el.addEventListener("wheel", handler, { passive: false });
 		return () => el.removeEventListener("wheel", handler);
