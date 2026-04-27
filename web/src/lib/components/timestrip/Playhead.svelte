@@ -53,7 +53,7 @@
 		bottom: 0;
 		width: 0;
 		pointer-events: none;
-		z-index: 5;
+		z-index: var(--z-raised);
 	}
 	.line {
 		position: absolute;
@@ -61,7 +61,7 @@
 		bottom: 0;
 		left: -1px;
 		width: 2px;
-		background: var(--accent);
+		background: var(--accent-strong);
 	}
 	.hit {
 		position: absolute;
@@ -76,11 +76,11 @@
 		position: absolute;
 		top: -1px;
 		left: 2px;
-		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-family: var(--font-mono);
 		font-size: 10px;
 		color: var(--accent);
 		background: var(--surface-0);
-		padding: 0 3px;
+		padding: 0 4px;
 		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
 		pointer-events: none;

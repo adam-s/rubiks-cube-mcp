@@ -47,6 +47,11 @@
 	// densest clusters auto-thin so survivors stay full-size and readable.
 	// First and last thumbs are always preserved so the run boundaries are
 	// visible regardless of zoom.
+	//
+	// Mirrors the CSS token --strip-thumb-w. The duplication is read-only
+	// (CSS owns the rendered width via .state-thumb / .hist-col widths;
+	// this constant only drives the JS spacing math), so a one-line update
+	// here when --strip-thumb-w changes is the contract.
 	const THUMB_WIDTH_PX = 64;
 	const stateThumbs = $derived.by(() => {
 		const all = allStateThumbs;
@@ -71,11 +76,13 @@
 		return out;
 	});
 
-	// Sticker palette — used for both the current-playhead grid and the
-	// per-state histogram bars below.
+	// Sticker palette — read from the canonical face tokens in app.css so
+	// CubeNet, the per-state histogram, and any future face-aware widget
+	// share one source of truth. Python viz.py owns the cross-language
+	// definition of the hex values.
 	const FACE_COLORS: Record<string, string> = {
-		U: "#ffffff", R: "#ff0000", F: "#00ff00",
-		D: "#ffff00", L: "#ffa500", B: "#0000ff",
+		U: "var(--face-U)", R: "var(--face-R)", F: "var(--face-F)",
+		D: "var(--face-D)", L: "var(--face-L)", B: "var(--face-B)",
 	};
 
 	// Per-state face histograms: one column per state thumbnail, six
@@ -483,7 +490,7 @@
 		flex-direction: column;
 		background: var(--surface-1);
 		border: 1px solid var(--border-soft);
-		font-family: -apple-system, "Inter", system-ui, sans-serif;
+		font-family: var(--font-sans);
 		color: var(--text-primary);
 	}
 	.rows {
@@ -510,8 +517,8 @@
 	   horizontally. The drop-shadow gives a subtle "pinned column" hint
 	   when content is scrolled past the lhead. */
 	.lhead {
-		flex: 0 0 80px;
-		width: 80px;
+		flex: 0 0 var(--chrome-lhead);
+		width: var(--chrome-lhead);
 		box-sizing: border-box;
 		overflow: hidden;
 		display: flex;
@@ -520,14 +527,14 @@
 		padding: 0 8px;
 		position: sticky;
 		left: 0;
-		z-index: 3;
+		z-index: var(--z-sticky);
 		background: var(--surface-2);
 		border-right: 1px solid var(--border-soft);
 		color: var(--text-secondary);
 		font-size: 11px;
 	}
 	.caret { width: 8px; height: 8px; }
-	.lbl { font-family: "JetBrains Mono", ui-monospace, monospace; }
+	.lbl { font-family: var(--font-mono); }
 	.ruler-wrap {
 		flex: 0 0 auto;
 		min-width: 0;
@@ -542,12 +549,12 @@
 		overflow: hidden;
 		background-image:
 			linear-gradient(to right, var(--grid-minor) 1px, transparent 1px);
-		background-size: 40px 100%;
+		background-size: var(--strip-grid-tile) 100%;
 		background-color: var(--surface-1);
 	}
 	.overlay {
 		position: absolute;
-		left: 80px;
+		left: var(--chrome-lhead);
 		top: 0;
 		bottom: 0;
 		pointer-events: none;
@@ -559,7 +566,7 @@
 	.states { border-top: 1px solid var(--border-soft); }
 	.states-body {
 		position: relative;
-		height: 56px;
+		height: var(--strip-states-h);
 		background: var(--surface-1);
 		overflow: hidden;
 	}
@@ -567,27 +574,28 @@
 		position: absolute;
 		top: 4px;
 		bottom: 4px;
-		/* Center the thumbnail on its timestamp; CubeNet aspect is 12:9
-		   so a 48px-tall thumbnail is 64px wide → translate by -32px. */
-		transform: translateX(-32px);
+		/* Centered on its timestamp; the -50% translate is bound to
+		   strip-thumb-w via strip-thumb-center so the math stays in lock-
+		   step if the thumb width is ever retuned. */
+		transform: translateX(var(--strip-thumb-center));
 		display: flex;
 		align-items: center;
 		padding: 0;
 		background: var(--surface-2);
 		border: 1px solid var(--border-soft);
-		border-radius: 2px;
+		border-radius: var(--radius-md);
 		cursor: pointer;
-		transition: border-color 80ms ease-out, background 80ms ease-out, z-index 0s;
+		transition: border-color var(--motion-snap) var(--ease-out), background var(--motion-snap) var(--ease-out), z-index 0s;
 		overflow: hidden;
 	}
 	.state-thumb:hover {
 		border-color: var(--accent);
 		background: var(--surface-3);
-		z-index: 5;
+		z-index: var(--z-raised);
 	}
 	.state-thumb :global(svg) {
 		display: block;
-		height: 48px;
+		height: var(--strip-thumb-h);
 		width: auto;
 		pointer-events: none;
 	}
@@ -599,7 +607,7 @@
 	.faces-hist { border-top: 1px solid var(--border-soft); }
 	.faces-hist-body {
 		position: relative;
-		height: 36px;
+		height: var(--strip-hist-h);
 		background: var(--surface-1);
 		overflow: hidden;
 	}
@@ -607,8 +615,8 @@
 		position: absolute;
 		top: 0;
 		bottom: 0;
-		width: 64px;
-		transform: translateX(-32px);
+		width: var(--strip-thumb-w);
+		transform: translateX(var(--strip-thumb-center));
 		display: flex;
 		flex-direction: row;
 		align-items: flex-end;
@@ -621,10 +629,10 @@
 		display: block;
 		flex: 1 1 0;
 		min-height: 1px;
-		opacity: 0.55;
-		border-radius: 1px;
+		opacity: var(--opacity-soft);
+		border-radius: 0;
 		box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4);
-		transition: opacity 80ms ease-out;
+		transition: opacity var(--motion-snap) var(--ease-out);
 	}
 	.hist-bar.full {
 		opacity: 1;

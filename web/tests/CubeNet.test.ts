@@ -7,13 +7,16 @@ import CubeNet from "$lib/components/cube/CubeNet.svelte";
 const SOLVED =
 	"UUUUUUUUU" + "RRRRRRRRR" + "FFFFFFFFF" + "DDDDDDDDD" + "LLLLLLLLL" + "BBBBBBBBB";
 
-const FACE_COLOR: Record<string, string> = {
-	U: "#ffffff",
-	R: "#ff0000",
-	F: "#00ff00",
-	D: "#ffff00",
-	L: "#ffa500",
-	B: "#0000ff",
+// CubeNet now reads sticker fills from the canonical face tokens in
+// web/src/app.css (see web/docs/design/tokens.md §9). Concrete hex values
+// live in app.css; the component just plumbs `var(--face-{LETTER})`.
+const FACE_VAR: Record<string, string> = {
+	U: "var(--face-u)",
+	R: "var(--face-r)",
+	F: "var(--face-f)",
+	D: "var(--face-d)",
+	L: "var(--face-l)",
+	B: "var(--face-b)",
 };
 
 describe("CubeNet", () => {
@@ -23,15 +26,13 @@ describe("CubeNet", () => {
 		expect(stickers.length).toBe(54);
 	});
 
-	it("uses correct color per face", () => {
+	it("uses correct token per face", () => {
 		const { getAllByTestId } = render(CubeNet, { props: { facelet: SOLVED } });
 		const stickers = getAllByTestId("cube-sticker");
-		// Order in CubeNet iterates U,L,F,R,B,D — center stickers (index 4 of each group of 9)
-		// Just check that fills appear for each face's color.
 		const fills = stickers.map((s) => (s as unknown as SVGRectElement).style.fill || s.getAttribute("style") || "");
-		const flat = fills.join(" ");
-		for (const c of Object.values(FACE_COLOR)) {
-			expect(flat.toLowerCase()).toContain(c.toLowerCase());
+		const flat = fills.join(" ").toLowerCase();
+		for (const v of Object.values(FACE_VAR)) {
+			expect(flat).toContain(v);
 		}
 	});
 

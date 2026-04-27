@@ -41,12 +41,18 @@ describe("TraceTree", () => {
 		]);
 	});
 
-	it("clicking a row sets ui.focused to that event", async () => {
+	it("clicking a row sets ui.focused AND ui.currentT to that event", async () => {
+		// User report: "click run_start, nothing scrolls into place." Focus
+		// alone leaves the cube and the playhead frozen on whatever they
+		// were displaying — clicking a row is "show me this moment", so
+		// focus + time both have to move together. rows[0] is the run_start
+		// header (the exact case reported).
 		const { getAllByTestId } = render(TraceTree, { props: { events } });
 		const rows = getAllByTestId("trace-row");
-		await fireEvent.click(rows[2]);
+		await fireEvent.click(rows[0]);
 		expect(ui.focused?.kind).toBe("event");
-		expect(ui.focused?.id).toBe(eventKey(events[2]));
+		expect(ui.focused?.id).toBe(eventKey(events[0]));
+		expect(ui.currentT).toBe(events[0].ts_ns);
 	});
 
 	it("collapses and expands turn children via caret", async () => {

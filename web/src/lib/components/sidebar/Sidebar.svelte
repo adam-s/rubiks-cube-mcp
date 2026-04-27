@@ -3,7 +3,6 @@
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { createWorkspaceSocket, type WorkspaceSocket } from "$lib/realtime/socket.svelte";
-	import { cn } from "$lib/utils";
 	import LaunchButton from "./LaunchButton.svelte";
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
 	import FilterChips from "./FilterChips.svelte";
@@ -116,22 +115,18 @@
 
 	<ActiveRunsStrip />
 
-	<div class="flex border-b text-xs">
+	<div class="dash-tabs">
 		<button
 			type="button"
-			class={cn(
-				"flex-1 px-3 py-1.5",
-				tab === "runs" ? "border-b-2 border-primary font-medium" : "text-muted-foreground"
-			)}
+			class="dash-tab"
+			class:active={tab === "runs"}
 			onclick={() => (tab = "runs")}
 			data-testid="tab-runs"
 		>Runs</button>
 		<button
 			type="button"
-			class={cn(
-				"flex-1 px-3 py-1.5",
-				tab === "library" ? "border-b-2 border-primary font-medium" : "text-muted-foreground"
-			)}
+			class="dash-tab"
+			class:active={tab === "library"}
 			onclick={() => (tab = "library")}
 			data-testid="tab-library"
 		>Library</button>

@@ -82,25 +82,23 @@
 		return "var(--status-ok)";
 	}
 
-	function focus(key: string) {
+	// Clicking a trace row is "show me this moment" — focus AND time both
+	// move together so the cube, playhead, and inspector all land on the
+	// event the user pointed at. Splitting these (focus only, time stays
+	// put) was the long-standing bug behind "click run_start, nothing
+	// scrolls into place."
+	function focus(ev: RunEvent, key: string) {
 		ui.focused = { kind: "event", id: key };
+		if (typeof ev.ts_ns === "number") ui.currentT = ev.ts_ns;
 	}
-
-	const rowBase =
-		"grid w-full items-center text-left cursor-pointer transition-colors hover:bg-[var(--surface-3)]";
-	const rowGrid = "grid-cols-[2px_16px_8px_minmax(7rem,11rem)_minmax(0,1fr)] gap-[6px] pr-2";
 </script>
 
-<div
-	class="flex flex-col h-full min-h-0 border border-[var(--border-soft)] bg-[var(--surface-1)] text-[12.5px] text-[var(--text-primary)]"
-	style:font-variant-numeric="tabular-nums slashed-zero"
-	data-testid="trace-tree"
->
-	<div class="h-6 flex items-center gap-2 px-2 bg-[var(--surface-2)] border-b border-[var(--border-soft)] text-[11px] text-[var(--text-secondary)]">
+<div class="trace" data-testid="trace-tree">
+	<div class="head">
 		<span>trace</span>
-		<span class="text-[var(--text-muted)]">{events.length} events</span>
+		<span class="count">{events.length} events</span>
 	</div>
-	<div bind:this={bodyEl} class="flex-1 min-h-0 overflow-auto">
+	<div bind:this={bodyEl} class="body">
 		{#each groups as g (g.kind === "turn" ? g.parentKey : g.key)}
 			{#if g.kind === "header" || g.kind === "footer"}
 				{@const sev = eventSeverity(g.ev)}
@@ -108,17 +106,18 @@
 				{@const selected = ui.focused?.kind === "event" && ui.focused.id === g.key}
 				<button
 					type="button"
-					class="{rowBase} {rowGrid} h-6 {selected ? 'bg-[var(--surface-3)]' : ''}"
-					onclick={() => focus(g.key)}
+					class="row"
+					class:selected
+					onclick={() => focus(g.ev, g.key)}
 					data-testid="trace-row"
 					data-row-kind={g.ev.kind}
 					data-event-key={g.key}
 				>
-					<span class="block self-stretch w-[2px]" style:background={isActive ? "var(--accent)" : "transparent"}></span>
-					<span class="inline-block w-3 h-3"></span>
-					<span class="inline-block w-[6px] h-[6px]" style:background={severityColor(sev)}></span>
-					<span class="font-mono text-[11.5px] truncate">{eventLabel(g.ev)}</span>
-					<span class="text-[var(--text-secondary)] text-[11.5px] truncate">{eventSummary(g.ev)}</span>
+					<span class="rail" style:background={isActive ? "var(--accent)" : "transparent"}></span>
+					<span class="caret-spacer"></span>
+					<span class="sev" style:background={severityColor(sev)}></span>
+					<span class="lbl">{eventLabel(g.ev)}</span>
+					<span class="summary">{eventSummary(g.ev)}</span>
 				</button>
 			{:else if g.kind === "turn"}
 				{@const expanded = !ui.expandedTrace.has(g.parentKey)}
@@ -128,31 +127,32 @@
 				<div
 					role="button"
 					tabindex="0"
-					class="{rowBase} {rowGrid} h-6 {parentSelected ? 'bg-[var(--surface-3)]' : ''}"
+					class="row"
+					class:selected={parentSelected}
 					onclick={(e) => {
 						const tgt = e.target as HTMLElement;
 						if (tgt.closest('[data-testid="trace-caret"]')) return;
-						focus(g.parentKey);
+						focus(g.parent, g.parentKey);
 					}}
-					onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focus(g.parentKey); } }}
+					onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focus(g.parent, g.parentKey); } }}
 					data-testid="trace-row"
 					data-row-kind={g.parent.kind}
 					data-event-key={g.parentKey}
 				>
-					<span class="block self-stretch w-[2px]" style:background={parentActive ? "var(--accent)" : "transparent"}></span>
+					<span class="rail" style:background={parentActive ? "var(--accent)" : "transparent"}></span>
 					<span
 						role="button"
 						tabindex="-1"
-						class="inline-flex items-center justify-center w-4 h-4 text-[var(--text-muted)] cursor-pointer"
+						class="caret"
 						aria-expanded={expanded}
 						onclick={(e) => { e.stopPropagation(); ui.toggleTrace(g.parentKey); }}
 						data-testid="trace-caret"
 					>
 						{#if expanded}<ChevronDown size="12" />{:else}<ChevronRight size="12" />{/if}
 					</span>
-					<span class="inline-block w-[6px] h-[6px]" style:background={severityColor(sev)}></span>
-					<span class="font-mono text-[11.5px] truncate">{eventLabel(g.parent)}</span>
-					<span class="text-[var(--text-secondary)] text-[11.5px] truncate">{eventSummary(g.parent)}</span>
+					<span class="sev" style:background={severityColor(sev)}></span>
+					<span class="lbl">{eventLabel(g.parent)}</span>
+					<span class="summary">{eventSummary(g.parent)}</span>
 				</div>
 				{#each g.children as child (child.key)}
 					{@const csev = eventSeverity(child.ev)}
@@ -161,17 +161,18 @@
 					{#if expanded}
 						<button
 							type="button"
-							class="{rowBase} {rowGrid} h-6 pl-[18px] {cSelected ? 'bg-[var(--surface-3)]' : ''}"
-							onclick={() => focus(child.key)}
+							class="row child"
+							class:selected={cSelected}
+							onclick={() => focus(child.ev, child.key)}
 							data-testid="trace-row"
 							data-row-kind={child.ev.kind}
 							data-event-key={child.key}
 						>
-							<span class="block self-stretch w-[2px]" style:background={cActive ? "var(--accent)" : "transparent"}></span>
-							<span class="inline-block w-3 h-3"></span>
-							<span class="inline-block w-[6px] h-[6px]" style:background={severityColor(csev)}></span>
-							<span class="font-mono text-[11.5px] truncate">{eventLabel(child.ev)}</span>
-							<span class="text-[var(--text-secondary)] text-[11.5px] truncate">{eventSummary(child.ev)}</span>
+							<span class="rail" style:background={cActive ? "var(--accent)" : "transparent"}></span>
+							<span class="caret-spacer"></span>
+							<span class="sev" style:background={severityColor(csev)}></span>
+							<span class="lbl">{eventLabel(child.ev)}</span>
+							<span class="summary">{eventSummary(child.ev)}</span>
 						</button>
 					{/if}
 				{/each}
@@ -179,3 +180,78 @@
 		{/each}
 	</div>
 </div>
+
+<style>
+	.trace {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		min-height: 0;
+		background: var(--surface-1);
+		border: 1px solid var(--border-soft);
+		color: var(--text-primary);
+		font-family: var(--font-sans);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums slashed-zero;
+	}
+	.head {
+		height: var(--row-default);
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0 8px;
+		background: var(--surface-2);
+		border-bottom: 1px solid var(--border-soft);
+		font-family: var(--font-mono);
+		font-size: 11px;
+		color: var(--text-secondary);
+	}
+	.head .count { color: var(--text-muted); }
+	.body { flex: 1; min-height: 0; overflow: auto; }
+	.row {
+		display: grid;
+		grid-template-columns: 2px 16px 8px minmax(7rem, 11rem) minmax(0, 1fr);
+		gap: 6px;
+		width: 100%;
+		height: var(--row-default);
+		padding: 0 8px 0 0;
+		align-items: center;
+		text-align: left;
+		cursor: pointer;
+		background: transparent;
+		border: 0;
+		color: inherit;
+		font: inherit;
+		transition: background var(--motion-snap) var(--ease-out);
+	}
+	.row:hover { background: var(--surface-3); }
+	.row.selected { background: var(--surface-3); }
+	.row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+	.row.child { padding-left: 18px; }
+	.rail { display: block; align-self: stretch; width: 2px; }
+	.caret {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		color: var(--text-muted);
+		cursor: pointer;
+	}
+	.caret-spacer { display: inline-block; width: 12px; height: 12px; }
+	.sev { display: inline-block; width: 6px; height: 6px; }
+	.lbl {
+		font-family: var(--font-mono);
+		font-size: 11px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.summary {
+		color: var(--text-secondary);
+		font-size: 11px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+</style>

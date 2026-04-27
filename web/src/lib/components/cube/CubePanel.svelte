@@ -41,6 +41,21 @@
 		return SOLVED;
 	});
 
+	// Map an end-of-run status to a status token. Lives outside the derived
+	// to make the contract explicit: every endStatus we know maps to one
+	// of --status-{ok,warn,error,cancel,live}; unknown statuses fall through
+	// to text-secondary (a non-claim about success).
+	function statusVar(endStatus: string): string {
+		switch (endStatus) {
+			case "solved":    return "var(--status-ok)";
+			case "abandoned": return "var(--status-warn)";
+			case "max_turns": return "var(--status-warn)";
+			case "cancelled": return "var(--status-cancel)";
+			case "error":     return "var(--status-error)";
+			default:          return "var(--text-secondary)";
+		}
+	}
+
 	const status = $derived.by<{ word: string; color: string }>(() => {
 		if (ghost) return { word: "", color: "var(--text-muted)" };
 		const runId = ui.selectedRunId;
@@ -55,14 +70,7 @@
 		// `facelet === SOLVED` when endStatus was unhandled, which made
 		// max_turns runs falsely show "solved" at t=run_start.)
 		if (endStatus) {
-			const palette: Record<string, string> = {
-				solved: "var(--status-ok)",
-				abandoned: "var(--status-warn)",
-				cancelled: "var(--status-cancel)",
-				error: "var(--status-error)",
-				max_turns: "var(--status-warn)",
-			};
-			return { word: endStatus.replace(/_/g, " "), color: palette[endStatus] ?? "var(--text-secondary)" };
+			return { word: endStatus.replace(/_/g, " "), color: statusVar(endStatus) };
 		}
 		if (facelet === SOLVED) return { word: "solved", color: "var(--status-ok)" };
 		return { word: "scrambled", color: "var(--text-secondary)" };
@@ -104,7 +112,7 @@
 				linear-gradient(var(--grid-minor) 1px, transparent 1px),
 				linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px),
 				linear-gradient(var(--surface-1), var(--surface-1));
-			background-size: 32px 32px, 32px 32px, 100% 100%;
+			background-size: var(--cube-grid-tile) var(--cube-grid-tile), var(--cube-grid-tile) var(--cube-grid-tile), 100% 100%;
 			background-position: -1px -1px;
 			overflow: hidden;
 		}
@@ -115,7 +123,7 @@
 		right: 0;
 		height: 1px;
 		background: var(--accent);
-		opacity: 0.9;
+		opacity: var(--opacity-strong);
 		}
 		.cube-stage.ghost .spine { display: none; }
 		.viewport-bar {
@@ -123,14 +131,14 @@
 			top: 1px;
 			left: 0;
 			right: 0;
-			height: 24px;
+			height: var(--chrome-viewport-bar);
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
 			padding: 0 8px;
 			background: var(--surface-2);
 			border-bottom: 1px solid var(--border-soft);
-			font-family: "JetBrains Mono", ui-monospace, monospace;
+			font-family: var(--font-mono);
 			font-size: 11px;
 			color: var(--text-secondary);
 			text-transform: lowercase;
@@ -152,22 +160,22 @@
 		width: auto;
 		max-width: 95%;
 		}
-		.cube-stage.ghost .net { opacity: 0.30; }
+		.cube-stage.ghost .net { opacity: var(--opacity-faint); }
 		.axis-gizmo {
 			position: absolute;
 			left: 10px;
 			bottom: 10px;
-			width: 42px;
-			height: 42px;
+			width: var(--cube-gizmo);
+			height: var(--cube-gizmo);
 			border-left: 1px solid var(--border-hard);
 			border-bottom: 1px solid var(--border-hard);
-			opacity: 0.85;
+			opacity: var(--opacity-strong);
 			pointer-events: none;
 		}
 		.axis {
 			position: absolute;
-			font-family: "JetBrains Mono", ui-monospace, monospace;
-			font-size: 9px;
+			font-family: var(--font-mono);
+			font-size: 10px;
 			line-height: 1;
 		}
 		.axis.x { right: -2px; bottom: -2px; color: var(--series-1); }
@@ -177,7 +185,7 @@
 			position: absolute;
 			right: 8px;
 			bottom: 8px;
-			font-family: "JetBrains Mono", ui-monospace, monospace;
+			font-family: var(--font-mono);
 			font-size: 11px;
 			letter-spacing: 0.04em;
 		text-transform: lowercase;

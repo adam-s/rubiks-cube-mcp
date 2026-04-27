@@ -73,6 +73,20 @@
 	});
 
 	function onKeydown(e: KeyboardEvent) {
+		// Cmd-K (Mac) / Ctrl-K (everywhere else) opens the launcher — global
+		// shortcut, available from any focus that doesn't intercept it. Skip
+		// if a text input owns focus (the user is typing K into a search box,
+		// run-notes textarea, etc.), or if a dialog is already open (so we
+		// don't stack two launchers).
+		if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+			const tgt = e.target as HTMLElement | null;
+			const tag = tgt?.tagName;
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tgt?.isContentEditable) return;
+			if (document.querySelector('[data-slot="dialog-content"]')) return;
+			e.preventDefault();
+			ui.launchDialogOpen = true;
+			return;
+		}
 		if (e.key !== "Escape") return;
 		// When a bits-ui Dialog (Launcher / NewVersion / AgentForm / Compare) is
 		// open it owns Esc — closing the dialog. Don't also clear focus, or

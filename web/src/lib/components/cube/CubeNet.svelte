@@ -6,14 +6,17 @@
 	}
 	let { facelet }: Props = $props();
 
-	// Sticker colors. Matches Python viz.py face palette.
-	const FACE_COLORS: Record<string, string> = {
-		U: "#ffffff",
-		R: "#ff0000",
-		F: "#00ff00",
-		D: "#ffff00",
-		L: "#ffa500",
-		B: "#0000ff",
+	// Sticker colors are tokens — see web/src/app.css `--face-U…--face-B`.
+	// The CSS-var indirection means the palette can be retuned without
+	// touching component code; Python viz.py keeps an independent copy and
+	// remains the cross-language source of truth for the hex values.
+	const FACE_VARS: Record<string, string> = {
+		U: "var(--face-U)",
+		R: "var(--face-R)",
+		F: "var(--face-F)",
+		D: "var(--face-D)",
+		L: "var(--face-L)",
+		B: "var(--face-B)",
 	};
 
 	// Layout: U on top; L F R B middle; D below F.
@@ -28,7 +31,6 @@
 
 	const FACE_ORDER = "URFDLB";
 	const CELL = 28;
-	const STROKE = "#222";
 	const WIDTH = 12 * CELL;
 	const HEIGHT = 9 * CELL;
 
@@ -48,7 +50,7 @@
 					id: `${face}-${i}`,
 					x: (fc + c) * CELL,
 					y: (fr + r) * CELL,
-					color: FACE_COLORS[letter] ?? "#888",
+					color: FACE_VARS[letter] ?? "var(--text-muted)",
 				});
 			}
 		}
@@ -71,7 +73,7 @@
 			width={CELL}
 			height={CELL}
 			style:fill={cell.color}
-			stroke={STROKE}
+			style:stroke="var(--face-stroke)"
 			stroke-width="1"
 			class="transition-[fill] duration-250"
 			data-testid="cube-sticker"

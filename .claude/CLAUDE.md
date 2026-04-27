@@ -2,76 +2,70 @@
 
 ## Language (mandatory)
 
-Do not use "kill" except for the Unix `kill` command. Use stop / end / halt / exit / close / shut down / cancel / interrupt / terminate / abort.
+Do not use "kill" except for the Unix `kill` command. Use stop / end /
+halt / exit / close / shut down / cancel / interrupt / terminate / abort.
 
-## MANDATE — debug discipline
+## Principles
 
-**Until a bug is solved, keep adding logs.** No theorizing without data.
-**No patches before data.** A fix without a pre-fix log slice proving the
-hypothesis is a guess, not a fix. Even if the cause looks obvious.
+- **Run unsupervised.** When multiple paths work, pick the best, take it,
+  keep going.
+- **Default to the lighter thing.** Justify any heavier choice — a hard
+  constraint, a safety issue, or a concrete failure the rule is responding
+  to.
+- **Generalize over specify.** In `.claude/` files: write the principle,
+  not the recipe. Recipes age; judgment doesn't.
+- **Simplicity over complexity.** In code and design: reach for complexity
+  only when the problem genuinely requires it.
 
-## Guiding principles
+## Discipline
 
-- **Run unsupervised** If there is multiple choices that needs to be clarified, decide which is the best course of action, disambiguate, and take it.
+**Don't theorize when reading the code won't tell you the cause.** If
+you can see the broken wire from static reading, fix it. When you can't,
+the project has a single debug timeline (see § Reference) — use it
+before guessing.
 
-Simple, clean, and elegant. We create elegant code. We create elegant user experience.
+**Verify what you changed.** Type-check + unit tests cover what you
+thought of, not what you didn't. UI changes need eyes on the running
+thing; behavioral changes need `pnpm e2e`. Patches that escape into the
+running app earn a regression test before they're called done — not
+because tests are mandatory, because *that specific bug* shouldn't return.
 
-Default to the lighter thing; justify the heavier one. Two expressions of this:
-
-- **Generalize over specify** (in `.claude/` files): steer the agent toward good judgment rather than forcing a narrow procedure. Write the principle, not the recipe.
-- **Simplicity over complexity** (in code and design): prefer clean, elegant solutions. Reach for complexity only when the problem genuinely requires it.
-
-Exceptions are allowed but require a strong reason — a hard constraint, safety issue, or a concrete failure the rule is responding to.
-
-### Stack-trace-first instrumentation
+### Stack traces are mechanical
 
 When a stack trace is in hand, instrumentation is not a "best guess"
-exercise — it is mechanical. Read the frames top-to-bottom and put a
-`log()` at each frame's source line. The trace IS the location list;
-do not invent peripheral sites and skip the named ones. In particular:
+exercise. The trace IS the location list:
 
 - The single file at the top of the trace gets **saturated**, not
   sprinkled. Every `$state` declaration, every `$effect` (entry + exit
   + values read), every `$derived`, every prop, every branch, every
   function entry. Aim for one log per ~3 lines of the suspect block.
 - Logs go AT the line numbers in the trace, not at parent components
-  you suspect "by association." If frame N points at
-  `foo.svelte:171`, line 171 (and the surrounding 10 lines) gets
-  logs first. Cousins of foo.svelte that aren't in the trace come
-  later, if at all.
+  you suspect "by association." Cousins of the named file come later,
+  if at all.
 - For framework / third-party errors (e.g. `lifecycle_outside_component`,
-  `state_unsafe_mutation`, `effect_orphan`), log immediately before
-  AND immediately after every call into the named library on the path
-  the trace shows — that bracket is the only way to localize which
-  call into the lib is the failing one.
+  `state_unsafe_mutation`, `effect_orphan`), log immediately before AND
+  immediately after every call into the named library on the path the
+  trace shows — that bracket is the only way to localize which call into
+  the library is the failing one.
 
-### No-patch-before-data rule
+## Reference
 
-A fix is not allowed until the timeline shows the failing path with
-the new logs in place. If the user pasted a stack trace, the first
-action is logs at those lines, not an Edit to "the obvious culprit."
-"It's clearly the conditional mount" is a hypothesis, not data. Prove
-it with a log line that fires (or fails to fire) at the predicted
-moment, then patch. The cost of one extra reload is far less than
-the cost of a wrong fix that masks the real cause.
-
-The project has two mirrored helpers, both writing into one timeline at
-`$RUBIKS_DATA_DIR/debug.jsonl` (typically `~/.local/share/rubiks-cube-mcp/debug.jsonl`):
+**Debug timeline.** `$RUBIKS_DATA_DIR/debug.jsonl` (typically
+`~/.local/share/rubiks-cube-mcp/debug.jsonl`). Mirrored helpers, both
+emitting the same `{ts_ns, src, loc, msg, data}` envelope so a single
+`tail -f` (or `jq` filter) interleaves browser, server, and probe lines
+by timestamp:
 
 - TypeScript: `import { log, logErr } from "$lib/debug"` —
   `log(loc, msg, () => ({...}))` (lazy data factory; zero cost when off).
 - Python: `from observe import log, log_err` —
   `log(loc, msg, {...})` or `log("loc", "msg", lambda: {...})`.
 
-Both emit the same JSONL envelope `{ts_ns, src, loc, msg, data}` so a
-single `tail -f` (or `jq` filter) shows browser, server, and probe lines
-interleaved by timestamp. The TS-side console string format
+The TS-side console string format
 (`[loc] msg {data} <epoch-ms> ######`) is preserved for human reading.
-
 `DEBUG` is on by default; set `RUBIKS_DEBUG=0` (server) or flip
-`DEBUG=false` in `web/src/lib/debug.ts` (client) to silence. Every layer
-in the suspect call chain gets at least one log before guessing.
+`DEBUG=false` in `web/src/lib/debug.ts` (client) to silence.
 
-For UI bugs specifically: `/fix-ui-bug "<description>"` invokes the
-fix-ui-bug skill which drives Playwright via `web/scripts/probe.mjs`,
-fuses the timeline, instruments, patches, and iterates until clean.
+**`/fix-ui-bug "<description>"`** — drives Playwright via
+`web/scripts/probe.mjs`, fuses the timeline, instruments, patches, and
+iterates until clean.

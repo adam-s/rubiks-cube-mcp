@@ -3,7 +3,6 @@
 	import type { SocketStatus } from "$lib/realtime/socket.svelte";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
-	import { cn } from "$lib/utils";
 	import { log, logErr } from "$lib/debug";
 	import { Menu } from "lucide-svelte";
 
@@ -13,12 +12,12 @@
 	}
 	let { events, status }: Props = $props();
 
-	const dotClass = $derived(
+	const dotColor = $derived(
 		status === "live"
-			? "bg-green-500"
+			? "var(--status-ok)"
 			: status === "connecting" || status === "reconnecting"
-				? "bg-yellow-500"
-				: "bg-red-500"
+				? "var(--status-warn)"
+				: "var(--status-error)"
 	);
 
 	const runLabel = $derived.by(() => {
@@ -142,7 +141,7 @@
 </script>
 
 <div
-	class="bg-card flex items-center gap-1.5 border-b px-3 py-2 text-sm"
+	class="dash-topbar"
 	data-testid="top-bar"
 	title={ui.selectedSessionId ?? ""}
 >
@@ -231,7 +230,8 @@
 			</button>
 		{/if}
 		<span
-			class={cn("inline-block h-2 w-2 rounded-full", dotClass)}
+			class="inline-block h-2 w-2 rounded-full"
+			style:background={dotColor}
 			title={status}
 			data-testid="conn-dot"
 		></span>
