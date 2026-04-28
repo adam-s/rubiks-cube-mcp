@@ -38,10 +38,13 @@ export class AgentStore {
 		body: Partial<Agent>,
 		opts: { workspace: string },
 	): Promise<Agent> {
+		// PATCH (not PUT) since Phase 1 — the route does field-merge under the
+		// workspace lock, so two concurrent partial updates with disjoint
+		// fields both land.
 		return apiFetch<Agent>(
 			`/api/workspaces/${encodeURIComponent(opts.workspace)}/agents/${encodeURIComponent(agent_id)}`,
 			{
-				method: "PUT",
+				method: "PATCH",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify(body),
 			},

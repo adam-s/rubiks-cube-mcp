@@ -73,3 +73,51 @@ def test_observe_namespace_exports():
     assert hasattr(observe, "Prompt")
     assert hasattr(observe, "PromptVersion")
     assert hasattr(observe, "prompt_store")
+
+
+def test_concurrent_version_appends_all_land():
+    """Two threads each append a sequence of versions to the same prompt.
+    With the workspace write lock every version must land — without it,
+    two threads reading the same pre-write file produce one append that
+    silently overwrites the other.
+    """
+    import threading
+
+    head = _save("default", name="raced", body="v0")
+    pid = head.id
+    APPENDS_PER_THREAD = 6
+    barrier = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def worker(tag: str) -> None:
+        try:
+            barrier.wait()
+            store = PromptStore()
+            for i in range(APPENDS_PER_THREAD):
+                store.put(
+                    make_prompt_input(
+                        id=pid,
+                        name="raced",
+                        body=f"{tag}-body-{i}",
+                    ),
+                    workspace="default",
+                )
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    t1 = threading.Thread(target=worker, args=("A",))
+    t2 = threading.Thread(target=worker, args=("B",))
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+    assert not errors, errors
+
+    final = PromptStore().get(pid, workspace="default")
+    # 1 initial + 2 * APPENDS_PER_THREAD distinct bodies. All distinct →
+    # all landed (idempotency only collapses identical body+name).
+    assert len(final.versions) == 1 + 2 * APPENDS_PER_THREAD
+    # Versions are monotonic by `version` number; no duplicates.
+    nums = [v.version for v in final.versions]
+    assert nums == sorted(nums)
+    assert len(set(nums)) == len(nums)

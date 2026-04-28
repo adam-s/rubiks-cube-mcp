@@ -225,6 +225,7 @@ dependencies = [
     { name = "cube" },
     { name = "fastapi" },
     { name = "observe" },
+    { name = "pydantic" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -234,6 +235,7 @@ requires-dist = [
     { name = "cube", editable = "packages/cube" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "observe", editable = "packages/observe" },
+    { name = "pydantic", specifier = ">=2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 

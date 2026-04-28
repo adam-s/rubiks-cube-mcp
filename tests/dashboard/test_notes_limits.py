@@ -78,64 +78,86 @@ def test_notes_put_rejects_long_tag_400(gate_on, isolated_data_dir):
     assert r.status_code == 400
 
 
-def test_notes_put_rejects_too_many_comments_400(gate_on, isolated_data_dir):
+def test_notes_post_comment_413_when_total_exceeds_cap(gate_on, isolated_data_dir):
+    """Phase 1: comments are appended one-at-a-time via POST /comments, so
+    'too many comments' is enforced at the cap on each append rather than
+    on a full document. Plant 1000 (the cap) directly; the next POST 413s.
+    """
+    from observe.notes import Comment, append_comment, notes_path
+
     rid = "1700000000-run005"
     sid = "sess-a"
     _plant_run("default", sid, rid)
+    p = notes_path(observe.run_path("default", sid, rid))
+    # Bypass the API to seed up to the cap quickly.
+    for i in range(1000):
+        append_comment(
+            p,
+            workspace="default",
+            run_id=rid,
+            comment=Comment(ts_ns=i, author="a", body="b"),
+        )
     c = TestClient(app)
-    body = {
-        "comments": [
-            {"ts_ns": i, "author": "a", "body": "b"} for i in range(1001)
-        ]
-    }
-    r = c.put(_url("default", sid, rid), json=body)
-    assert r.status_code == 400
+    r = c.post(
+        _url("default", sid, rid) + "/comments",
+        json={"ts_ns": 1_000_001, "author": "a", "body": "b"},
+    )
+    assert r.status_code == 413, r.text
 
 
-def test_notes_put_rejects_oversize_comment_body_400(gate_on, isolated_data_dir):
+def test_notes_post_comment_oversize_body_400(gate_on, isolated_data_dir):
     rid = "1700000000-run006"
     sid = "sess-a"
     _plant_run("default", sid, rid)
     c = TestClient(app)
-    body = {"comments": [{"ts_ns": 1, "author": "a", "body": "x" * (8 * 1024 + 1)}]}
-    r = c.put(_url("default", sid, rid), json=body)
+    r = c.post(
+        _url("default", sid, rid) + "/comments",
+        json={"ts_ns": 1, "author": "a", "body": "x" * (8 * 1024 + 1)},
+    )
     assert r.status_code == 400
 
 
 # --- Finding 3: malformed bodies should 400, never 500 -----------------------
 
 
-def test_notes_put_missing_comment_field_400(gate_on, isolated_data_dir):
+def test_notes_post_comment_missing_field_400(gate_on, isolated_data_dir):
     rid = "1700000000-run007"
     sid = "sess-a"
     _plant_run("default", sid, rid)
     c = TestClient(app)
-    r = c.put(_url("default", sid, rid), json={"comments": [{"author": "x"}]})
+    r = c.post(_url("default", sid, rid) + "/comments", json={"author": "x"})
     assert r.status_code == 400, r.text
 
 
-def test_notes_put_unknown_keys_stripped_then_ok(gate_on, isolated_data_dir):
+def test_notes_put_silently_drops_comments_in_body(gate_on, isolated_data_dir):
+    """Backwards compat: legacy clients that send the full document still
+    succeed; the comments field is silently dropped (clients use POST
+    /comments now)."""
     rid = "1700000000-run008"
     sid = "sess-a"
     _plant_run("default", sid, rid)
     c = TestClient(app)
     body = {
+        "label": "kept",
         "comments": [
-            {"ts_ns": 1, "author": "a", "body": "b", "extra_unknown": "ignored"}
+            {"ts_ns": 1, "author": "a", "body": "this gets dropped"}
         ],
     }
     r = c.put(_url("default", sid, rid), json=body)
     assert r.status_code == 200, r.text
+    assert r.json()["label"] == "kept"
+    # Comments aren't accepted via PUT — must come through POST /comments.
+    assert r.json()["comments"] == []
 
 
-def test_notes_put_non_int_ts_ns_400(gate_on, isolated_data_dir):
+def test_notes_post_comment_non_int_ts_ns_400(gate_on, isolated_data_dir):
     rid = "1700000000-run009"
     sid = "sess-a"
     _plant_run("default", sid, rid)
     c = TestClient(app)
-    r = c.put(
-        _url("default", sid, rid),
-        json={"comments": [{"ts_ns": "foo", "author": "a", "body": "b"}]},
+    r = c.post(
+        _url("default", sid, rid) + "/comments",
+        json={"ts_ns": "foo", "author": "a", "body": "b"},
     )
     assert r.status_code == 400, r.text
 
@@ -198,3 +220,84 @@ def test_scoped_notes_400_on_bad_slugs(gate_on, isolated_data_dir):
     c = TestClient(app)
     r = c.get("/api/workspaces/..bad/sessions/s/runs/r/notes")
     assert r.status_code == 400
+
+
+# --- Phase 1: ETag (If-Match) + comment endpoints ---------------------------
+
+
+def test_notes_put_etag_match_succeeds(gate_on, isolated_data_dir):
+    rid = "1700000000-etag1"
+    sid = "sess-e"
+    _plant_run("default", sid, rid)
+    c = TestClient(app)
+    first = c.put(_url("default", sid, rid), json={"label": "v1"})
+    assert first.status_code == 200
+    etag = first.json()["updated_ns"]
+    # Send the current ETag → succeeds.
+    second = c.put(
+        _url("default", sid, rid),
+        json={"label": "v2"},
+        headers={"If-Match": str(etag)},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["label"] == "v2"
+
+
+def test_notes_put_etag_stale_returns_412_with_current(gate_on, isolated_data_dir):
+    rid = "1700000000-etag2"
+    sid = "sess-e"
+    _plant_run("default", sid, rid)
+    c = TestClient(app)
+    first = c.put(_url("default", sid, rid), json={"label": "v1"})
+    assert first.status_code == 200
+    etag = first.json()["updated_ns"]
+    # Successful intervening write bumps updated_ns.
+    c.put(_url("default", sid, rid), json={"label": "v2"})
+    # Now use the *original* ETag → 412 with current body in detail.
+    stale = c.put(
+        _url("default", sid, rid),
+        json={"label": "would-clobber"},
+        headers={"If-Match": str(etag)},
+    )
+    assert stale.status_code == 412, stale.text
+    detail = stale.json()["detail"]
+    assert detail["current_updated_ns"] > etag
+    assert detail["notes"]["label"] == "v2"
+
+
+def test_notes_post_comment_appends(gate_on, isolated_data_dir):
+    rid = "1700000000-cmt1"
+    sid = "sess-c"
+    _plant_run("default", sid, rid)
+    c = TestClient(app)
+    r1 = c.post(
+        _url("default", sid, rid) + "/comments",
+        json={"ts_ns": 1, "author": "u", "body": "first"},
+    )
+    assert r1.status_code == 200
+    assert len(r1.json()["comments"]) == 1
+    r2 = c.post(
+        _url("default", sid, rid) + "/comments",
+        json={"ts_ns": 2, "author": "u", "body": "second"},
+    )
+    assert r2.status_code == 200
+    assert [c["body"] for c in r2.json()["comments"]] == ["first", "second"]
+
+
+def test_notes_delete_comment_by_ts(gate_on, isolated_data_dir):
+    rid = "1700000000-cmt2"
+    sid = "sess-c"
+    _plant_run("default", sid, rid)
+    c = TestClient(app)
+    c.post(
+        _url("default", sid, rid) + "/comments",
+        json={"ts_ns": 11, "author": "u", "body": "a"},
+    )
+    c.post(
+        _url("default", sid, rid) + "/comments",
+        json={"ts_ns": 22, "author": "u", "body": "b"},
+    )
+    r = c.delete(_url("default", sid, rid) + "/comments/11")
+    assert r.status_code == 200
+    bodies = [x["body"] for x in r.json()["comments"]]
+    assert bodies == ["b"]

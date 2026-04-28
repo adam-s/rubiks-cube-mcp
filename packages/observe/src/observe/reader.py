@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import json
+import time
+from pathlib import Path
 from typing import Any
 
+from observe._io import atomic_write_json
 from observe.paths import _safe_slug, run_path, runs_dir, session_dir, workspace_dir, workspaces_root
+
+
+# Durability heuristic for the lazy summary sidecar (Phase 3).
+# By the time a `/summary` request lands, the writer has been done for
+# longer than this. Mtimes within the window suggest an in-flight writer;
+# fall back to live replay rather than caching a half-written stream.
+_SIDECAR_DURABILITY_S = 1.0
 
 
 _SENTINEL_NAMES = frozenset({"null", "undefined", "none", "NaN"})
@@ -127,15 +137,96 @@ def read_events(workspace: str, session_id: str, run_id: str) -> list[dict[str, 
     return out
 
 
-def summarize_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
+def summary_sidecar_path(jsonl: Path) -> Path:
+    """Sibling to the run JSONL. `<run_id>.summary.json`."""
+    return jsonl.with_suffix(".summary.json")
+
+
+def _has_terminal_event(p: Path) -> bool:
+    """Cheap check: read the JSONL backwards-ish (small files; just read
+    the whole thing) and look for any `run_end` line. Returns False for
+    active runs.
+    """
+    try:
+        text = p.read_text("utf-8")
+    except OSError:
+        return False
+    # `run_end` strings inside other event payloads are unlikely; keep this
+    # cheap. The summary sidecar is only used by the read path, and a
+    # spurious sidecar for an active run is corrected on the next request
+    # (mtime moves and the sidecar is rebuilt).
+    return '"kind": "run_end"' in text or '"kind":"run_end"' in text
+
+
+def _read_sidecar(sidecar: Path) -> tuple[dict[str, Any] | None, float | None]:
+    """Returns `(summary, built_from_mtime)` or `(None, None)` if missing
+    or unreadable.
+    """
+    if not sidecar.exists():
+        return None, None
+    try:
+        doc = json.loads(sidecar.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, None
+    if not isinstance(doc, dict):
+        return None, None
+    summary = doc.get("summary")
+    built_from = doc.get("built_from_mtime")
+    if not isinstance(summary, dict):
+        return None, None
+    if not isinstance(built_from, (int, float)):
+        return None, None
+    return summary, float(built_from)
+
+
+def _maybe_write_sidecar(jsonl: Path, summary: dict[str, Any]) -> None:
+    """Best-effort sidecar write. Only writes when the JSONL has been
+    durable for `_SIDECAR_DURABILITY_S` seconds, which means the writer
+    finished and the bytes are unlikely to change. Best-effort: any IO
+    failure is swallowed — the read path falls back to live replay.
+    """
+    try:
+        st = jsonl.stat()
+    except FileNotFoundError:
+        return
+    if time.time() - st.st_mtime < _SIDECAR_DURABILITY_S:
+        return
+    try:
+        atomic_write_json(
+            summary_sidecar_path(jsonl),
+            {"summary": summary, "built_from_mtime": st.st_mtime},
+        )
+    except OSError:
+        pass
+
+
+def summarize_run(
+    workspace: str, session_id: str, run_id: str, *, prefer_sidecar: bool = True
+) -> dict[str, Any]:
     """Derive a run-level summary from the JSONL event stream.
 
     Single pass. Aggregates status, turn count, token totals, cost, tool-call
     counts, duration, and the model/provider stamped onto run_start.meta.
+
+    With `prefer_sidecar=True` (the default), checks for a
+    `<run_id>.summary.json` sidecar that matches the JSONL's mtime; if
+    present, returns it immediately. Otherwise replays the JSONL and
+    (for terminal, durable runs) writes the sidecar so the next call is
+    O(1).
     """
     p = run_path(workspace, session_id, run_id)
     if not p.exists():
         raise FileNotFoundError(f"run not found: {workspace}/{session_id}/{run_id}")
+
+    if prefer_sidecar:
+        sidecar = summary_sidecar_path(p)
+        cached, built_from = _read_sidecar(sidecar)
+        if cached is not None and built_from is not None:
+            try:
+                if abs(p.stat().st_mtime - built_from) < 1e-3:
+                    return cached
+            except FileNotFoundError:
+                pass
 
     started_ns: int | None = None
     ended_ns: int | None = None
@@ -210,7 +301,7 @@ def summarize_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any
     if started_ns is not None and ended_ns is not None:
         duration_ms = (ended_ns - started_ns) // 1_000_000
 
-    return {
+    summary = {
         "run_id": run_id,
         "workspace": workspace,
         "session_id": session_id,
@@ -234,6 +325,10 @@ def summarize_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any
         "parent_run_id": run_meta.get("parent_run_id"),
         "sweep_id": run_meta.get("sweep_id"),
     }
+    # Lazy materialization: only cache terminal, durable summaries.
+    if prefer_sidecar and _has_terminal_event(p):
+        _maybe_write_sidecar(p, summary)
+    return summary
 
 
 __all__ = [
@@ -243,4 +338,5 @@ __all__ = [
     "read_events",
     "session_dir",
     "summarize_run",
+    "summary_sidecar_path",
 ]

@@ -7,25 +7,85 @@ import {
 	type RunEvent,
 } from "$lib/api";
 import { runStore } from "$lib/assets/RunStore";
+import { invalidate } from "$lib/stores/invalidate.svelte";
 import { ui } from "$lib/stores/ui.svelte";
 
 export type SocketStatus = "idle" | "connecting" | "live" | "reconnecting" | "closed";
 
+export type RunStatus = "running" | "ended" | "cancelled";
+
 export interface SessionSocket {
 	readonly events: RunEvent[];
 	readonly status: SocketStatus;
+	// Phase 8: incremental projections so consumers don't re-walk the
+	// entire `events` array on every append. Each is updated in-place as
+	// new events arrive.
+	readonly eventsByRun: Map<string, RunEvent[]>;
+	readonly latestFaceletByRun: Map<string, string>;
+	readonly runStatusByRun: Map<string, RunStatus>;
+	readonly toolCallCountByRun: Map<string, number>;
 	disconnect(): void;
 }
 
 export function createSessionSocket(workspace: string, session: string): SessionSocket {
 	let events = $state<RunEvent[]>([]);
 	let status = $state<SocketStatus>("idle");
+	// Phase 8: per-run projections. Reactive maps so $derived consumers
+	// re-compute exactly the rows they read.
+	let eventsByRun = $state<Map<string, RunEvent[]>>(new Map());
+	let latestFaceletByRun = $state<Map<string, string>>(new Map());
+	let runStatusByRun = $state<Map<string, RunStatus>>(new Map());
+	let toolCallCountByRun = $state<Map<string, number>>(new Map());
 	let ws: WebSocket | null = null;
 	let buffer: RunEvent[] = [];
 	let flushScheduled = false;
 	let reconnectAttempts = 0;
 	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 	let closed = false;
+
+	function resetProjections() {
+		eventsByRun = new Map();
+		latestFaceletByRun = new Map();
+		runStatusByRun = new Map();
+		toolCallCountByRun = new Map();
+	}
+
+	function projectEvent(ev: RunEvent) {
+		const rid = ev.run_id;
+		if (!rid) return;
+		// eventsByRun
+		const prev = eventsByRun.get(rid);
+		const next = prev ? [...prev, ev] : [ev];
+		const m1 = new Map(eventsByRun);
+		m1.set(rid, next);
+		eventsByRun = m1;
+		// latestFaceletByRun (fold result_state forward)
+		if (typeof ev.result_state === "string") {
+			const m2 = new Map(latestFaceletByRun);
+			m2.set(rid, ev.result_state);
+			latestFaceletByRun = m2;
+		}
+		// runStatusByRun
+		if (ev.kind === "run_start") {
+			const m3 = new Map(runStatusByRun);
+			m3.set(rid, "running");
+			runStatusByRun = m3;
+		} else if (ev.kind === "run_end") {
+			const m3 = new Map(runStatusByRun);
+			m3.set(rid, "ended");
+			runStatusByRun = m3;
+		} else if (ev.kind === "run_cancelled") {
+			const m3 = new Map(runStatusByRun);
+			m3.set(rid, "cancelled");
+			runStatusByRun = m3;
+		}
+		// toolCallCountByRun
+		if (ev.kind === "tool_call") {
+			const m4 = new Map(toolCallCountByRun);
+			m4.set(rid, (m4.get(rid) ?? 0) + 1);
+			toolCallCountByRun = m4;
+		}
+	}
 
 	function scheduleFlush() {
 		if (flushScheduled) return;
@@ -43,6 +103,7 @@ export function createSessionSocket(workspace: string, session: string): Session
 
 	function flush() {
 		if (buffer.length === 0) return;
+		for (const ev of buffer) projectEvent(ev);
 		events = [...events, ...buffer];
 		buffer = [];
 	}
@@ -52,6 +113,7 @@ export function createSessionSocket(workspace: string, session: string): Session
 			case "snapshot_start":
 				events = [];
 				buffer = [];
+				resetProjections();
 				return;
 			case "event":
 				buffer.push({ ...msg.event, run_id: msg.run_id });
@@ -143,6 +205,18 @@ export function createSessionSocket(workspace: string, session: string): Session
 		get status() {
 			return status;
 		},
+		get eventsByRun() {
+			return eventsByRun;
+		},
+		get latestFaceletByRun() {
+			return latestFaceletByRun;
+		},
+		get runStatusByRun() {
+			return runStatusByRun;
+		},
+		get toolCallCountByRun() {
+			return toolCallCountByRun;
+		},
 		disconnect() {
 			closed = true;
 			if (reconnectTimer) {
@@ -176,6 +250,11 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 	let reconnectAttempts = 0;
 	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 	let closed = false;
+	// Phase 5: track the server's epoch + last-seen seq so reconnects can
+	// request a resume from the ring buffer. epoch !== currentEpoch on
+	// reconnect = server restart → drop seq, request fresh snapshot.
+	let serverEpoch: string | null = null;
+	let lastSeq: number = 0;
 
 	async function refresh() {
 		// Capture the selected workspace at refresh-start. On rapid A->B->A
@@ -215,7 +294,38 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 		reconnectTimer = setTimeout(connect, delay);
 	}
 
+	function rememberSeq(msg: RealtimeMessage) {
+		// Phase 5: track epoch/seq from the workspace channel so reconnect
+		// can pass `since_epoch`/`since_seq`.
+		if ("epoch" in msg && typeof msg.epoch === "string") {
+			if (serverEpoch !== msg.epoch) {
+				serverEpoch = msg.epoch;
+				lastSeq = 0;
+			}
+		}
+		if ("seq" in msg && typeof msg.seq === "number" && msg.seq > lastSeq) {
+			lastSeq = msg.seq;
+		}
+	}
+
 	function handleMessage(msg: RealtimeMessage) {
+		rememberSeq(msg);
+		// Phase 5 protocol messages.
+		if (msg.type === "resume_start" || msg.type === "resume_end") {
+			// Bracket markers around replayed messages — nothing to do at
+			// the consumer layer; the replayed messages themselves drive UI.
+			return;
+		}
+		if (msg.type === "resync") {
+			// Server has changed epoch (or our seq is out of ring): we
+			// don't know what we missed. Bump every typed counter so
+			// every cache refetches. New epoch is recorded by
+			// rememberSeq above.
+			invalidate.all();
+			ui.bumpReload();
+			void refresh();
+			return;
+		}
 		if (msg.type === "run_started") {
 			const next = new Map(ui.activeRuns);
 			const meta = msg.meta ?? {};
@@ -241,13 +351,13 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 			next.delete(msg.run_id);
 			ui.activeRuns = next;
 			void refresh();
-			// Nudge surfaces that fetch their own recent-runs window (e.g.
-			// PromptsView reads runStore.recent(ws, 200), distinct from this
-			// socket's 50). Without this bump the prompt-row chip stays
-			// stale until the user toggles views. Bumping only on completion
-			// (not on every event) keeps the noise bounded; the cost per
-			// run-end is one /prompts + one /agents + one /runs/recent
-			// refetch from listeners.
+			// Phase 7: typed bump only the runs counter for this workspace
+			// instead of the global reloadVersion — prompt/agent lists no
+			// longer refetch on every run completion. `bumpReload` is kept
+			// alongside for any consumer that hasn't migrated yet; it's
+			// idempotent so the cost is one extra read on listeners that
+			// subscribe to both.
+			invalidate.runs.bump(msg.workspace);
 			ui.bumpReload();
 		} else if (msg.type === "prompt_deleted") {
 			// If the deleted prompt was the user's active selection, clear
@@ -255,18 +365,17 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 			// re-fetch with a now-stale id and 404. The activePromptId
 			// setter cascades into clearing activePromptVersionId.
 			if (ui.activePromptId === msg.prompt_id) ui.activePromptId = null;
+			invalidate.prompts.bump(msg.workspace);
 			ui.bumpReload();
 		} else if (msg.type === "agent_deleted") {
 			if (ui.activeAgentId === msg.agent_id) ui.activeAgentId = null;
+			invalidate.agents.bump(msg.workspace);
 			ui.bumpReload();
-		} else if (msg.type === "prompt_changed" || msg.type === "agent_changed") {
-			// CRUD broadcasts from the API — surface them across every tab
-			// listening on this workspace (the originating tab also receives
-			// its own message, which is fine: bumpReload() is idempotent and
-			// the local mutation handler may also have called it). Cost: one
-			// extra refetch on local-tab actions; benefit: cross-tab and
-			// cross-client (CLI / MCP / future agents) stay in sync without
-			// any caller having to explicitly broadcast.
+		} else if (msg.type === "prompt_changed") {
+			invalidate.prompts.bump(msg.workspace);
+			ui.bumpReload();
+		} else if (msg.type === "agent_changed") {
+			invalidate.agents.bump(msg.workspace);
 			ui.bumpReload();
 		}
 	}
@@ -275,7 +384,16 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 		if (closed) return;
 		status = reconnectAttempts === 0 ? "connecting" : "reconnecting";
 		try {
-			ws = new WebSocket(wsWorkspaceUrl(workspace));
+			// Phase 5: pass `since_epoch` + `since_seq` so the server can
+			// replay the gap if we're still within the ring buffer. First
+			// connect (no epoch yet) → server returns `resync` with the
+			// initial epoch; subsequent reconnects either resume cleanly
+			// or get a `resync` we treat as "reload everything".
+			const resume =
+				serverEpoch !== null && lastSeq > 0
+					? { epoch: serverEpoch, seq: lastSeq }
+					: undefined;
+			ws = new WebSocket(wsWorkspaceUrl(workspace, resume));
 		} catch {
 			scheduleReconnect();
 			return;

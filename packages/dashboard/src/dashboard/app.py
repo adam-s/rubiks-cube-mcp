@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -65,6 +66,23 @@ async def _lifespan(_app: FastAPI):
         sweep_stale_tmp_files(workspaces_root())
     except Exception:  # noqa: BLE001
         log.warning("startup tmp sweep failed", exc_info=True)
+    # Phase 3: reconcile the per-workspace run index. Any workspace whose
+    # `runs.index.json` is missing or whose `.runs.index.dirty` marker is
+    # set gets a fresh rebuild from disk. Skipped per-workspace failures
+    # don't block startup.
+    try:
+        from observe import run_index
+        from observe.reader import list_workspaces
+
+        for ws in list_workspaces():
+            try:
+                rebuilt = run_index.reconcile_on_startup(ws)
+                if rebuilt:
+                    log.info("reconciled run index for workspace=%s", ws)
+            except Exception:  # noqa: BLE001
+                log.warning("run index reconcile failed for ws=%s", ws, exc_info=True)
+    except Exception:  # noqa: BLE001
+        log.warning("startup run-index reconcile failed", exc_info=True)
     yield
 
 
@@ -80,6 +98,19 @@ app.add_middleware(
 @app.exception_handler(ValueError)
 async def _value_error_to_400(_req: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.exception_handler(RequestValidationError)
+async def _pydantic_validation_to_400(
+    _req: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Convert Pydantic body-validation 422s into 400s with the same
+    `{detail}` shape clients already expect from the rest of the API.
+    Phase 2 swapped manual `if not isinstance(...)` checks for Pydantic
+    models; this handler keeps the wire-level status code unchanged so
+    existing tests and clients don't have to learn 422.
+    """
+    return JSONResponse(status_code=400, content={"detail": exc.errors()})
 
 
 @app.middleware("http")

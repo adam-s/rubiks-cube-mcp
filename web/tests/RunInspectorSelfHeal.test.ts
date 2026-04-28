@@ -38,7 +38,17 @@ describe("RunInspector self-heal", () => {
 		};
 	});
 
-	it("clears ui.focused when the summary fetch 404s", async () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("clears ui.focused when the summary fetch 404s after retry budget", async () => {
+		// RunInspector retries 4 times on 404 (100/200/400/800ms, total
+		// ~1.5s) before clearing — that protects the wizard's "set focus
+		// on launch" flow against the JSONL-flush race window. Drain the
+		// retry chain with fake timers so the assertion catches the
+		// post-retry state, not a mid-retry one.
+		vi.useFakeTimers();
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async () => ({
@@ -57,8 +67,10 @@ describe("RunInspector self-heal", () => {
 			},
 		});
 
-		// Wait one microtask for the effect's async chain to resolve.
-		await new Promise((r) => setTimeout(r, 20));
+		// 100 + 200 + 400 + 800 = 1500ms of retry delays; advance past
+		// that with a healthy margin so the final clear-focus branch
+		// runs.
+		await vi.advanceTimersByTimeAsync(2000);
 		expect(ui.focused).toBeNull();
 	});
 
@@ -80,10 +92,39 @@ describe("RunInspector self-heal", () => {
 			},
 		});
 
+		// 500s skip the retry loop entirely (the production code only
+		// retries on 404), so a small real-time wait is enough.
 		await new Promise((r) => setTimeout(r, 20));
 		// Backend hiccups (502, 500, 503) don't mean the run is gone —
 		// clearing focus there would log the user out of their work
 		// every time the dashboard had a transient blip.
+		expect(ui.focused?.id).toBe("stale-run");
+	});
+
+	it("does NOT clear focus during the retry window (race against fresh launches)", async () => {
+		// Regression for the wizard "set focus immediately, JSONL flushes
+		// 100-500ms later" path. While retries are still in flight, the
+		// inspector must hold focus — clearing too early would erase a
+		// just-launched run before its first event hits disk.
+		vi.useFakeTimers();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => ({
+				ok: false,
+				status: 404,
+				text: async () =>
+					JSON.stringify({ detail: "run not found: stale-run" }),
+			})) as unknown as typeof fetch,
+		);
+		render(RunInspector, {
+			props: {
+				run_id: "stale-run",
+				workspace: "funny",
+				session_id: "stale-sess",
+			},
+		});
+		// First retry delay is 100ms; advance to 50ms — still mid-retry.
+		await vi.advanceTimersByTimeAsync(50);
 		expect(ui.focused?.id).toBe("stale-run");
 	});
 });

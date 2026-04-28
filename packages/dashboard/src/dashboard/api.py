@@ -8,23 +8,57 @@ from typing import Any
 
 import observe
 from cube import SOLVED
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 
 from dashboard.control import FAKE_SCENARIOS, LaunchSpec, RunRegistry, assert_launch_allowed, launch
 from dashboard.realtime import Hub
-from observe.agents import Agent, AgentStore
-from observe.notes import RunNotes, Comment, notes_path, read_notes, write_notes
+from dashboard.schemas import (
+    AgentCreate,
+    AgentPatch,
+    LaunchRequest,
+    NotesCommentAppend,
+    PromptSave,
+    WorkspaceCreate,
+    WorkspaceUpdate,
+)
+from dashboard.schemas.requests import NotesScalarsUpdate
+from dashboard.services import (
+    AgentService,
+    NotesService,
+    PromptService,
+    RealtimeService,
+    RunService,
+    WorkspaceService,
+)
+from dashboard.services.agents import AgentNotFound, AgentValidationError
+from dashboard.services.notes import StaleNotes
+from dashboard.services.prompts import PromptNotFound, PromptValidationError
+from dashboard.services.runs import RunActiveError, RunNotFound
+from dashboard.services.workspaces import WorkspaceNotFound
+from observe.agents import AgentStore
 from observe.paths import _safe_slug
-from observe.prompts import PromptStore, make_prompt_input
-from observe.workspaces import Workspace, WorkspaceStore
+from observe.prompts import PromptStore
+from observe.workspaces import WorkspaceStore  # noqa: F401  — re-exported via dashboard.api for app.py / tests
 
 router = APIRouter()
 
 hub = Hub()
 registry = RunRegistry()
+# Backing stores. Phase 4 services wrap these. Today's globals are kept
+# because `app.py` and tests import `_workspace_store`; a full DI move
+# would force ~30 unrelated edits with no behavior change.
 _workspace_store = WorkspaceStore()
 _prompt_store = PromptStore()
 _agent_store = AgentStore()
+
+# Service instances. Routes go through these; route bodies become 5-line
+# adapters. Constructor-injected so tests can substitute repos.
+_workspace_service = WorkspaceService(_workspace_store)
+_prompt_service = PromptService(_prompt_store)
+_agent_service = AgentService(_agent_store)
+_notes_service = NotesService()
+_run_service = RunService()
+_realtime_service = RealtimeService(hub)
 
 
 def _validate_slug(value: str, field: str) -> str:
@@ -90,54 +124,44 @@ async def api_debug_log(request: Request) -> dict[str, int]:
 
 @router.get("/api/workspaces")
 def list_workspaces() -> list[dict[str, Any]]:
-    return [asdict(w) for w in _workspace_store.list()]
+    return [WorkspaceService.to_dict(w) for w in _workspace_service.list()]
 
 
 @router.post("/api/workspaces", dependencies=[Depends(assert_launch_allowed)])
-def create_workspace(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    wid = body.get("id")
-    if not wid:
-        raise HTTPException(status_code=400, detail="id required")
-    _validate_slug(wid, "workspace id")
-    ws = Workspace(
-        id=wid,
-        name=body.get("name") or wid,
-        description=body.get("description", ""),
-        default_provider=body.get("default_provider"),
-        default_model=body.get("default_model"),
-        default_tool_set=body.get("default_tool_set"),
-        tags=list(body.get("tags") or []),
+def create_workspace(body: WorkspaceCreate) -> dict[str, Any]:
+    _validate_slug(body.id, "workspace id")
+    ws = _workspace_service.create(
+        id=body.id,
+        name=body.name,
+        description=body.description,
+        default_provider=body.default_provider,
+        default_model=body.default_model,
+        default_tool_set=body.default_tool_set,
+        tags=body.tags,
     )
-    return asdict(_workspace_store.put(ws))
+    return WorkspaceService.to_dict(ws)
 
 
 @router.get("/api/workspaces/{workspace}")
 def get_workspace(workspace: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     try:
-        return asdict(_workspace_store.get(workspace))
-    except FileNotFoundError as e:
+        return WorkspaceService.to_dict(_workspace_service.get(workspace))
+    except WorkspaceNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @router.put("/api/workspaces/{workspace}", dependencies=[Depends(assert_launch_allowed)])
-def update_workspace(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def update_workspace(workspace: str, body: WorkspaceUpdate) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
+    # `model_fields_set` so we can distinguish "client didn't send field"
+    # from "client explicitly sent null to clear it". Service does the merge.
+    fields = {k: getattr(body, k) for k in body.model_fields_set}
     try:
-        existing = _workspace_store.get(workspace)
-    except FileNotFoundError as e:
+        merged = _workspace_service.update(workspace, fields=fields)
+    except WorkspaceNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
-    merged = Workspace(
-        id=existing.id,
-        name=body.get("name", existing.name),
-        description=body.get("description", existing.description),
-        default_provider=body.get("default_provider", existing.default_provider),
-        default_model=body.get("default_model", existing.default_model),
-        default_tool_set=body.get("default_tool_set", existing.default_tool_set),
-        tags=list(body.get("tags", existing.tags)),
-        created_ns=existing.created_ns,
-    )
-    return asdict(_workspace_store.put(merged))
+    return WorkspaceService.to_dict(merged)
 
 
 # Recursive workspace delete: cancels any active runs in the workspace, then
@@ -154,8 +178,12 @@ async def delete_workspace(workspace: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     if workspace == "default":
         raise HTTPException(status_code=400, detail="cannot delete default workspace")
-    if not _workspace_store.exists(workspace):
+    if not _workspace_service.exists(workspace):
         raise HTTPException(status_code=404, detail=f"workspace not found: {workspace}")
+    # Cancellation cascade lives in the registry; the workspace store
+    # owns the rmtree. This stays a route-level orchestration because
+    # the registry is a process-wide singleton and the rmtree must
+    # follow the cancel.
     cancelled = await registry.cancel_workspace(workspace)
     counts = _workspace_store.delete(workspace)
     return {"ok": True, "id": workspace, "cancelled_runs": cancelled, "removed": counts}
@@ -174,7 +202,7 @@ def list_sessions(workspace: str) -> list[dict[str, Any]]:
 def list_runs(workspace: str, session_id: str) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(session_id, "session id")
-    return observe.list_runs(workspace, session_id)
+    return _run_service.list(workspace, session_id)
 
 
 @router.get("/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}")
@@ -183,8 +211,8 @@ def get_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
     try:
-        events = observe.read_events(workspace, session_id, run_id)
-    except FileNotFoundError as e:
+        events = _run_service.get(workspace, session_id, run_id)
+    except RunNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     return {"events": events}
 
@@ -195,8 +223,8 @@ def get_run_summary(workspace: str, session_id: str, run_id: str) -> dict[str, A
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
     try:
-        return observe.summarize_run(workspace, session_id, run_id)
-    except FileNotFoundError as e:
+        return _run_service.summary(workspace, session_id, run_id)
+    except RunNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
@@ -226,21 +254,20 @@ def delete_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
-    p = observe.run_path(workspace, session_id, run_id)
-    if not p.exists():
-        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
-    # Refuse to delete an active run. Run.log() opens the JSONL with O_CREAT
-    # on every event, so unlinking under a live run lets the next event
-    # recreate the path with the earlier event stream gone. Cancel first.
-    if registry.get(run_id) is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=f"run is active; cancel before deleting: {run_id}",
+    try:
+        _run_service.delete(
+            workspace,
+            session_id,
+            run_id,
+            is_active=registry.get(run_id) is not None,
         )
-    p.unlink()
-    n = notes_path(p)
-    if n.exists():
-        n.unlink()
+    except RunNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except RunActiveError as e:
+        # Run.log() opens the JSONL with O_CREAT on every event, so
+        # unlinking under a live run lets the next event recreate the
+        # path with the earlier event stream gone. Cancel first.
+        raise HTTPException(status_code=409, detail=str(e)) from e
     return {"ok": True, "run_id": run_id}
 
 
@@ -250,7 +277,7 @@ def delete_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
 @router.get("/api/workspaces/{workspace}/prompts")
 def api_list_prompts(workspace: str) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
-    return _prompt_store.list(workspace=workspace)
+    return _prompt_service.list(workspace)
 
 
 @router.get("/api/workspaces/{workspace}/prompts/{prompt_id}")
@@ -258,15 +285,10 @@ def api_get_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(prompt_id, "prompt id")
     try:
-        prompt = _prompt_store.get(prompt_id, workspace=workspace)
-    except FileNotFoundError as e:
+        prompt = _prompt_service.get(workspace, prompt_id)
+    except PromptNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
-    return {
-        "id": prompt.id,
-        "name": prompt.name,
-        "head_version_id": prompt.head_version_id,
-        "versions": [asdict(v) for v in prompt.versions],
-    }
+    return PromptService.to_dict(prompt)
 
 
 @router.delete(
@@ -276,10 +298,11 @@ def api_get_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
 async def api_delete_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(prompt_id, "prompt id")
-    if not _prompt_store.exists(prompt_id, workspace=workspace):
-        raise HTTPException(status_code=404, detail=f"prompt not found: {prompt_id}")
-    _prompt_store.delete(prompt_id, workspace=workspace)
-    await hub.publish_workspace(
+    try:
+        _prompt_service.delete(workspace, prompt_id)
+    except PromptNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    await _realtime_service.publish_workspace(
         workspace,
         {"type": "prompt_deleted", "workspace": workspace, "prompt_id": prompt_id},
     )
@@ -290,35 +313,22 @@ async def api_delete_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
     "/api/workspaces/{workspace}/prompts",
     dependencies=[Depends(assert_launch_allowed)],
 )
-async def api_save_prompt(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def api_save_prompt(workspace: str, body: PromptSave) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
-    # `body` field is always required. `name` is required when minting a new
-    # prompt, but for an existing prompt (id provided) we inherit it from
-    # the stored doc — that's what the +New version flow on the frontend
-    # relies on, since the dialog only knows the id and the new body.
-    if not isinstance(body.get("body"), str):
-        raise HTTPException(status_code=400, detail="body required")
-    name = body.get("name")
-    if not name:
-        prompt_id = body.get("id")
-        if not prompt_id:
-            raise HTTPException(status_code=400, detail="name required for new prompts")
-        try:
-            existing = _prompt_store.get(prompt_id, workspace=workspace)
-        except FileNotFoundError as e:
-            raise HTTPException(status_code=404, detail=str(e)) from e
-        name = existing.name
-    prompt = _prompt_store.put(
-        make_prompt_input(
-            id=body.get("id"),
-            name=name,
-            body=body["body"],
-            variables=body.get("variables"),
-            tags=body.get("tags"),
-        ),
-        workspace=workspace,
-    )
-    await hub.publish_workspace(
+    try:
+        prompt = _prompt_service.save(
+            workspace,
+            prompt_id=body.id,
+            name=body.name,
+            body=body.body,
+            variables=body.variables,
+            tags=body.tags,
+        )
+    except PromptValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except PromptNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    await _realtime_service.publish_workspace(
         workspace,
         {
             "type": "prompt_changed",
@@ -327,25 +337,16 @@ async def api_save_prompt(workspace: str, body: dict[str, Any] = Body(...)) -> d
             "head_version_id": prompt.head_version_id,
         },
     )
-    return {
-        "id": prompt.id,
-        "name": prompt.name,
-        "head_version_id": prompt.head_version_id,
-        "versions": [asdict(v) for v in prompt.versions],
-    }
+    return PromptService.to_dict(prompt)
 
 
 # ---- Agents -----------------------------------------------------------------
 
 
-def _agent_dict(a) -> dict[str, Any]:
-    return asdict(a)
-
-
 @router.get("/api/workspaces/{workspace}/agents")
 def api_list_agents(workspace: str) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
-    return [_agent_dict(a) for a in _agent_store.list(workspace=workspace)]
+    return [AgentService.to_dict(a) for a in _agent_service.list(workspace)]
 
 
 @router.get("/api/workspaces/{workspace}/agents/{agent_id}")
@@ -353,8 +354,8 @@ def api_get_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(agent_id, "agent id")
     try:
-        return _agent_dict(_agent_store.get(agent_id, workspace=workspace))
-    except FileNotFoundError as e:
+        return AgentService.to_dict(_agent_service.get(workspace, agent_id))
+    except AgentNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
@@ -362,66 +363,57 @@ def api_get_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     "/api/workspaces/{workspace}/agents",
     dependencies=[Depends(assert_launch_allowed)],
 )
-async def api_save_agent(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def api_save_agent(workspace: str, body: AgentCreate) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
-    if not body.get("name") or not body.get("provider"):
-        raise HTTPException(status_code=400, detail="name and provider required")
     try:
-        agent = _agent_store.put(
-            Agent(
-                id="",
-                name=body["name"],
-                provider=body["provider"],
-                model=body.get("model"),
-                tool_set=body.get("tool_set"),
-                prompt_id=body.get("prompt_id"),
-                default_config=dict(body.get("default_config") or {}),
-                kind=body.get("kind", "solver"),
-            ),
-            workspace=workspace,
+        agent = _agent_service.create(
+            workspace,
+            name=body.name,
+            provider=body.provider,
+            model=body.model,
+            tool_set=body.tool_set,
+            prompt_id=body.prompt_id,
+            default_config=dict(body.default_config),
+            kind=body.kind,
         )
-    except TypeError as e:
+    except AgentValidationError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    await hub.publish_workspace(
+    await _realtime_service.publish_workspace(
         workspace,
         {"type": "agent_changed", "workspace": workspace, "agent_id": agent.id},
     )
-    return _agent_dict(agent)
+    return AgentService.to_dict(agent)
 
 
-@router.put(
+@router.patch(
     "/api/workspaces/{workspace}/agents/{agent_id}",
     dependencies=[Depends(assert_launch_allowed)],
 )
 async def api_update_agent(
-    workspace: str, agent_id: str, body: dict[str, Any] = Body(...)
+    workspace: str, agent_id: str, body: AgentPatch
 ) -> dict[str, Any]:
+    """PATCH semantics: read-merge-write under the workspace lock. Routed
+    through `AgentService.patch` (→ `AgentStore.patch`) so the read and
+    the write are inside the same critical section — without that, two
+    concurrent patches with disjoint fields lose one of them.
+    """
     _validate_slug(workspace, "workspace id")
     _validate_slug(agent_id, "agent id")
+    # Only fields the client actually sent are forwarded; absent fields
+    # keep their stored value. `provider` is excluded by the schema; `id`
+    # / `created_ns` / `updated_ns` aren't declared so they can't slip in.
+    partial = body.model_dump(exclude_unset=True)
     try:
-        cur = _agent_store.get(agent_id, workspace=workspace)
-    except FileNotFoundError as e:
+        agent = _agent_service.patch(workspace, agent_id, partial)
+    except AgentNotFound as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
-    merged = Agent(
-        id=cur.id,
-        name=body.get("name") if body.get("name") is not None else cur.name,
-        provider=cur.provider,
-        model=body.get("model") if "model" in body else cur.model,
-        tool_set=body.get("tool_set") if "tool_set" in body else cur.tool_set,
-        prompt_id=body.get("prompt_id") if "prompt_id" in body else cur.prompt_id,
-        default_config=dict(body["default_config"]) if body.get("default_config") is not None else dict(cur.default_config),
-        kind=body.get("kind") if body.get("kind") is not None else cur.kind,
-        created_ns=cur.created_ns,
-    )
-    try:
-        agent = _agent_store.put(merged, workspace=workspace)
-    except TypeError as e:
+    except AgentValidationError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    await hub.publish_workspace(
+    await _realtime_service.publish_workspace(
         workspace,
         {"type": "agent_changed", "workspace": workspace, "agent_id": agent.id},
     )
-    return _agent_dict(agent)
+    return AgentService.to_dict(agent)
 
 
 @router.delete(
@@ -431,10 +423,11 @@ async def api_update_agent(
 async def api_delete_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(agent_id, "agent id")
-    if not _agent_store.exists(agent_id, workspace=workspace):
-        raise HTTPException(status_code=404, detail=f"agent not found: {agent_id}")
-    _agent_store.delete(agent_id, workspace=workspace)
-    await hub.publish_workspace(
+    try:
+        _agent_service.delete(workspace, agent_id)
+    except AgentNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    await _realtime_service.publish_workspace(
         workspace,
         {"type": "agent_deleted", "workspace": workspace, "agent_id": agent_id},
     )
@@ -449,11 +442,18 @@ async def api_delete_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     dependencies=[Depends(assert_launch_allowed)],
 )
 async def api_launch_runs(
-    workspace: str, body: dict[str, Any] = Body(...)
+    workspace: str, body: LaunchRequest
 ) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
-    body = {**body, "workspace": workspace}
-    spec = LaunchSpec.from_dict(body)
+    # The workspace from the URL always wins over any value the client
+    # might have set in the body — preserves today's "URL is authoritative"
+    # contract. `exclude_unset=True` so fields the client didn't send are
+    # absent from the dict (LaunchSpec.from_dict applies its own defaults
+    # — e.g. `fake_seed=42` — which Pydantic's `None` defaults would
+    # silently overwrite).
+    spec_dict = body.model_dump(exclude_unset=True)
+    spec_dict["workspace"] = workspace
+    spec = LaunchSpec.from_dict(spec_dict)
     provider_name = (spec.provider or "fake").lower()
     if provider_name == "fake" and spec.fake_scenario is not None:
         if spec.fake_scenario not in FAKE_SCENARIOS:
@@ -520,13 +520,9 @@ def api_active_runs() -> list[dict[str, Any]]:
 @router.get("/api/workspaces/{workspace}/runs/recent")
 def api_recent_runs(workspace: str, limit: int = 50) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
-    out: list[dict[str, Any]] = []
-    for s in observe.list_sessions(workspace):
-        sid = s["session_id"]
-        for r in observe.list_runs(workspace, sid):
-            out.append({**r, "session_id": sid, "workspace": workspace})
-    out.sort(key=lambda r: r.get("started_ns") or 0, reverse=True)
-    return out[: max(0, int(limit))]
+    # Service self-heals from missing/dirty index (Phase 3); the route
+    # stays a thin pass-through.
+    return _run_service.recent(workspace, limit=limit)
 
 
 # ---- Run notes (sidecar) ----------------------------------------------------
@@ -548,97 +544,22 @@ def _scoped_run_jsonl(workspace: str, session_id: str, run_id: str) -> Path:
     return p
 
 
-def _pick(d: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
-    return {k: d[k] for k in allowed if k in d}
+def _parse_etag(request: Request) -> int | None:
+    """Parse the optional `If-Match` ETag (the notes' `updated_ns`).
 
-
-def _coerce_int(v: Any, field: str) -> int:
-    try:
-        return int(v)
-    except (TypeError, ValueError) as e:
-        raise HTTPException(status_code=400, detail=f"{field} must be int-coercible") from e
-
-
-def _coerce_score(v: Any) -> float | None:
-    if v is None:
+    Accepts either a bare int string (`1700...`) or an HTTP-quoted form
+    (`"1700..."`); returns None when the header is absent. A malformed
+    header is treated as 'no precondition' rather than an error so a
+    client without ETag support still gets last-writer-wins behavior.
+    """
+    raw = request.headers.get("if-match")
+    if not raw:
         return None
+    raw = raw.strip().strip('"')
     try:
-        return float(v)
-    except (TypeError, ValueError) as e:
-        raise HTTPException(status_code=400, detail="score must be float or null") from e
-
-
-def _build_run_notes(run_id: str, body: dict[str, Any]) -> RunNotes:
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="notes body must be an object")
-
-    label = body.get("label", "") or ""
-    if not isinstance(label, str):
-        raise HTTPException(status_code=400, detail="label must be a string")
-    if len(label) > _NOTES_MAX_LABEL:
-        raise HTTPException(
-            status_code=400, detail=f"label exceeds {_NOTES_MAX_LABEL} chars"
-        )
-
-    raw_tags = body.get("tags") or []
-    if not isinstance(raw_tags, list):
-        raise HTTPException(status_code=400, detail="tags must be a list")
-    if len(raw_tags) > _NOTES_MAX_TAGS:
-        raise HTTPException(status_code=400, detail=f"too many tags (max {_NOTES_MAX_TAGS})")
-    tags: list[str] = []
-    for t in raw_tags:
-        if not isinstance(t, str):
-            raise HTTPException(status_code=400, detail="each tag must be a string")
-        if len(t) > _NOTES_MAX_TAG:
-            raise HTTPException(
-                status_code=400, detail=f"tag exceeds {_NOTES_MAX_TAG} chars"
-            )
-        tags.append(t)
-
-    score = _coerce_score(body.get("score"))
-
-    raw_comments = body.get("comments", []) or []
-    if not isinstance(raw_comments, list):
-        raise HTTPException(status_code=400, detail="comments must be a list")
-    if len(raw_comments) > _NOTES_MAX_COMMENTS:
-        raise HTTPException(
-            status_code=400, detail=f"too many comments (max {_NOTES_MAX_COMMENTS})"
-        )
-    comments: list[Comment] = []
-    for c in raw_comments:
-        if not isinstance(c, dict):
-            raise HTTPException(status_code=400, detail="each comment must be an object")
-        picked = _pick(c, ("ts_ns", "author", "body"))
-        if "ts_ns" not in picked or "author" not in picked or "body" not in picked:
-            raise HTTPException(
-                status_code=400,
-                detail="each comment requires ts_ns, author, body",
-            )
-        if not isinstance(picked["author"], str) or not isinstance(picked["body"], str):
-            raise HTTPException(
-                status_code=400, detail="comment author/body must be strings"
-            )
-        if len(picked["body"]) > _NOTES_MAX_COMMENT_BODY:
-            raise HTTPException(
-                status_code=400,
-                detail=f"comment body exceeds {_NOTES_MAX_COMMENT_BODY} bytes",
-            )
-        picked["ts_ns"] = _coerce_int(picked["ts_ns"], "ts_ns")
-        try:
-            comments.append(Comment(**picked))
-        except (TypeError, ValueError) as e:
-            raise HTTPException(status_code=400, detail=f"invalid comment: {e}") from e
-
-    try:
-        return RunNotes(
-            run_id=run_id,
-            label=label,
-            tags=tags,
-            score=score,
-            comments=comments,
-        )
-    except (TypeError, ValueError) as e:
-        raise HTTPException(status_code=400, detail=f"invalid notes: {e}") from e
+        return int(raw)
+    except ValueError:
+        return None
 
 
 async def _read_notes_body(request: Request) -> dict[str, Any]:
@@ -684,9 +605,10 @@ def api_get_run_notes_scoped(
     _validate_slug(workspace, "workspace id")
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
-    jsonl = _scoped_run_jsonl(workspace, session_id, run_id)
-    notes = read_notes(notes_path(jsonl), run_id=run_id)
-    return asdict(notes)
+    # 404 if the run jsonl doesn't exist; otherwise return the notes
+    # (empty notes shape for an absent sidecar).
+    _scoped_run_jsonl(workspace, session_id, run_id)
+    return NotesService.to_dict(_notes_service.get(workspace, session_id, run_id))
 
 
 @router.put(
@@ -696,24 +618,114 @@ def api_get_run_notes_scoped(
 async def api_put_run_notes_scoped(
     workspace: str, session_id: str, run_id: str, request: Request
 ) -> dict[str, Any]:
+    """Scalars-only PUT (label/tags/score). Comments arrive via the
+    dedicated /comments endpoints. Optional `If-Match` header carries the
+    last-seen `updated_ns`; mismatch returns 412 with the current notes
+    body so the client can re-merge.
+    """
     _validate_slug(workspace, "workspace id")
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
-    body = await _read_notes_body(request)
-    jsonl = _scoped_run_jsonl(workspace, session_id, run_id)
-    notes = _build_run_notes(run_id, body)
-    written = write_notes(notes_path(jsonl), notes)
-    return asdict(written)
+    _scoped_run_jsonl(workspace, session_id, run_id)
+    # Body-size cap is enforced before Pydantic parses to keep the 413
+    # path correct on huge payloads (Pydantic would happily JSON-decode
+    # 256 MiB before flagging anything).
+    raw = await _read_notes_body(request)
+    try:
+        scalars = NotesScalarsUpdate.model_validate(raw)
+    except Exception as e:  # pydantic.ValidationError
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    expected = _parse_etag(request)
+    try:
+        written = _notes_service.update_scalars(
+            workspace,
+            session_id,
+            run_id,
+            label=scalars.label,
+            tags=list(scalars.tags),
+            score=scalars.score,
+            expected_updated_ns=expected,
+        )
+    except StaleNotes as e:
+        # 412 carries the current notes body so the client can re-merge
+        # scalar fields without an extra GET round-trip.
+        current = _notes_service.get(workspace, session_id, run_id)
+        raise HTTPException(
+            status_code=412,
+            detail={
+                "current_updated_ns": e.current_updated_ns,
+                "notes": NotesService.to_dict(current),
+            },
+        ) from e
+    return NotesService.to_dict(written)
+
+
+@router.post(
+    "/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/notes/comments",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_append_run_notes_comment(
+    workspace: str, session_id: str, run_id: str, body: NotesCommentAppend
+) -> dict[str, Any]:
+    """Append a single comment atomically. Concurrent appends from two
+    clients both land. No ETag — append is unconditional by design.
+    """
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
+    _scoped_run_jsonl(workspace, session_id, run_id)
+    written = _notes_service.append_comment(
+        workspace,
+        session_id,
+        run_id,
+        ts_ns=body.ts_ns,
+        author=body.author,
+        body=body.body,
+    )
+    if len(written.comments) > _NOTES_MAX_COMMENTS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"too many comments (max {_NOTES_MAX_COMMENTS})",
+        )
+    return NotesService.to_dict(written)
+
+
+@router.delete(
+    "/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/notes/comments/{ts_ns}",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_delete_run_notes_comment(
+    workspace: str, session_id: str, run_id: str, ts_ns: int
+) -> dict[str, Any]:
+    """Remove a comment by `ts_ns`. No-op if no matching comment exists."""
+    _validate_slug(workspace, "workspace id")
+    _validate_slug(session_id, "session id")
+    _validate_slug(run_id, "run id")
+    _scoped_run_jsonl(workspace, session_id, run_id)
+    written = _notes_service.delete_comment(
+        workspace, session_id, run_id, ts_ns=ts_ns
+    )
+    return NotesService.to_dict(written)
 
 
 # ---- WebSockets -------------------------------------------------------------
 
 
 @router.websocket("/ws/workspaces/{workspace}")
-async def workspace_ws(websocket: WebSocket, workspace: str) -> None:
+async def workspace_ws(
+    websocket: WebSocket,
+    workspace: str,
+    since_epoch: str | None = None,
+    since_seq: int | None = None,
+) -> None:
     await websocket.accept()
     try:
-        await hub.subscribe_workspace(workspace, websocket)
+        await hub.subscribe_workspace(
+            workspace,
+            websocket,
+            since_epoch=since_epoch,
+            since_seq=since_seq,
+        )
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:

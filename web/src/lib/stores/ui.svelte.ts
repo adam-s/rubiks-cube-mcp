@@ -449,6 +449,59 @@ function createUiStore() {
 			}
 			wizardOpen = true;
 		},
+
+		// ---- Phase 6: method-led transition API -----------------------------
+		//
+		// Named verbs for the cross-store transitions. Each method delegates to
+		// the existing setter so the cascade rules in those setters keep
+		// applying — selection methods clear playback, workspace switches clear
+		// run/session/event/active{Prompt,Agent} ids, etc. New code should
+		// prefer these methods over raw setters; the setters remain for
+		// backwards compatibility with existing component code.
+
+		setWorkspace(id: string | null) {
+			this.selectedWorkspaceId = id;
+		},
+		setSession(id: string | null) {
+			this.selectedSessionId = id;
+		},
+		setRun(id: string | null) {
+			this.selectedRunId = id;
+		},
+		setEvent(id: string | null) {
+			this.selectedEventId = id;
+		},
+		setFocused(ref: FocusedRef | null) {
+			this.focused = ref;
+		},
+		clearSelection() {
+			this.focused = null;
+		},
+
+		play() {
+			this.playing = true;
+		},
+		pause() {
+			this.playing = false;
+		},
+		scrubTo(t: number | null) {
+			this.currentT = t;
+			autoFollow = false;
+		},
+		setSpeed(s: number) {
+			this.playbackSpeed = s;
+		},
+		setReplayMode(b: boolean) {
+			this.replayMode = b;
+		},
+
+		setActivePrompt(id: string | null, versionId?: string | null) {
+			this.activePromptId = id;
+			if (versionId !== undefined) this.activePromptVersionId = versionId;
+		},
+		setActiveAgent(id: string | null) {
+			this.activeAgentId = id;
+		},
 	};
 }
 

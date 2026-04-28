@@ -74,9 +74,9 @@ composition, not as items in a list. Then read the code, in this
 order, as much or as little as the snapshot demands: the Shell, the
 TopBar, the Sidebar (RunRow, ActiveRunsStrip, FilterChips,
 LaunchButton), the CubePanel + CubeNet, the TimeStrip and its tracks
-(MomentTrack, SpanTrack, MetricTrack, MarkerTrack), the TraceTree, the
+(MomentTrack, SpanTrack, MetricTrack), the TraceTree, the
 Inspector and its surface variants (Run / Event / Prompt / Agent), the
-LauncherDialog, the Library list. Read the constraints in
+LauncherDialog, the Library tree (WorkspaceTree). Read the constraints in
 `docs/design/style-guide.md` and `docs/design/dashboard-wireframes.md` once; they
 are the rules you may not break. Absorb; do not enumerate.
 

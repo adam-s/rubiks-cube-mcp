@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from observe._io import atomic_write_json, new_id
+from observe.locks import workspace_write_lock
 from observe.paths import workspace_dir
 
 
@@ -130,65 +131,71 @@ class PromptStore:
         tags = list(desired.tags)
         now = time.time_ns()
 
-        # New prompt path: mint ids, write doc.
-        if not asset.id:
-            pid = new_id()
-            version_id = new_id()
-            head = PromptVersion(
-                id=version_id,
+        # Workspace-wide lock serializes against concurrent puts on this and
+        # other prompts/agents/notes under the same workspace, plus workspace
+        # delete. Without it, two concurrent version-appends both read the
+        # pre-write file and one append silently wins.
+        with workspace_write_lock(workspace):
+            # New prompt path: mint ids, write doc.
+            if not asset.id:
+                pid = new_id()
+                version_id = new_id()
+                head = PromptVersion(
+                    id=version_id,
+                    name=name,
+                    body=body,
+                    variables=variables,
+                    version=1,
+                    parent_version_id=None,
+                    created_ns=now,
+                    tags=tags,
+                )
+                doc = {
+                    "id": pid,
+                    "name": name,
+                    "head_version_id": version_id,
+                    "versions": [asdict(head)],
+                }
+                atomic_write_json(_path(workspace, pid), doc)
+                return _doc_to_prompt(doc)
+
+            # Existing prompt: load, idempotency check, append on body/name change.
+            path = _path(workspace, asset.id)
+            if not path.exists():
+                raise FileNotFoundError(f"prompt not found: {workspace}/{asset.id}")
+            doc = json.loads(path.read_text("utf-8"))
+            versions = doc.get("versions", [])
+            head_id = doc.get("head_version_id")
+            head_dict = next(
+                (v for v in versions if v.get("id") == head_id), versions[-1]
+            )
+            if body == head_dict.get("body") and name == head_dict.get("name"):
+                return _doc_to_prompt(doc)
+
+            new_version_id = new_id()
+            new_head = PromptVersion(
+                id=new_version_id,
                 name=name,
                 body=body,
                 variables=variables,
-                version=1,
-                parent_version_id=None,
+                version=int(head_dict.get("version", 0)) + 1,
+                parent_version_id=head_id,
                 created_ns=now,
                 tags=tags,
             )
-            doc = {
-                "id": pid,
-                "name": name,
-                "head_version_id": version_id,
-                "versions": [asdict(head)],
-            }
-            atomic_write_json(_path(workspace, pid), doc)
+            versions.append(asdict(new_head))
+            doc["versions"] = versions
+            doc["head_version_id"] = new_version_id
+            doc["name"] = name
+            atomic_write_json(path, doc)
             return _doc_to_prompt(doc)
-
-        # Existing prompt: load, idempotency check, append on body/name change.
-        path = _path(workspace, asset.id)
-        if not path.exists():
-            raise FileNotFoundError(f"prompt not found: {workspace}/{asset.id}")
-        doc = json.loads(path.read_text("utf-8"))
-        versions = doc.get("versions", [])
-        head_id = doc.get("head_version_id")
-        head_dict = next(
-            (v for v in versions if v.get("id") == head_id), versions[-1]
-        )
-        if body == head_dict.get("body") and name == head_dict.get("name"):
-            return _doc_to_prompt(doc)
-
-        new_version_id = new_id()
-        new_head = PromptVersion(
-            id=new_version_id,
-            name=name,
-            body=body,
-            variables=variables,
-            version=int(head_dict.get("version", 0)) + 1,
-            parent_version_id=head_id,
-            created_ns=now,
-            tags=tags,
-        )
-        versions.append(asdict(new_head))
-        doc["versions"] = versions
-        doc["head_version_id"] = new_version_id
-        doc["name"] = name
-        atomic_write_json(path, doc)
-        return _doc_to_prompt(doc)
 
     def delete(self, asset_id: str, *, workspace: str | None = None) -> None:
         assert workspace is not None, "workspace required"
-        p = _path(workspace, asset_id)
-        if p.exists():
-            p.unlink()
+        with workspace_write_lock(workspace):
+            p = _path(workspace, asset_id)
+            if p.exists():
+                p.unlink()
 
     def exists(self, asset_id: str, *, workspace: str | None = None) -> bool:
         assert workspace is not None, "workspace required"

@@ -41,17 +41,9 @@
 		return () => { cancelled = true; };
 	});
 
-	async function persist(partial: Partial<RunNotes>) {
-		const cur = notes ?? { run_id, label: "", tags: [], score: null, comments: [], updated_ns: 0 };
-		const body: Partial<RunNotes> = {
-			label: cur.label,
-			tags: cur.tags,
-			score: cur.score,
-			comments: cur.comments,
-			...partial,
-		};
+	async function persistScalars(partial: { label?: string; tags?: string[]; score?: number | null }) {
 		try {
-			const out = await runStore.updateNotes(workspace, session_id, run_id, body);
+			const out = await runStore.updateScalars(workspace, session_id, run_id, partial);
 			notes = out;
 		} catch (e) {
 			error = (e as Error).message;
@@ -61,7 +53,7 @@
 	function onLabelBlur() {
 		if (!notes) return;
 		if (label === notes.label) return;
-		void persist({ label });
+		void persistScalars({ label });
 	}
 
 	function addTagFromInput() {
@@ -82,7 +74,7 @@
 		const changed = next.length !== tags.length || next.some((t, i) => t !== tags[i]);
 		tags = next;
 		tagInput = "";
-		if (changed) void persist({ tags: next });
+		if (changed) void persistScalars({ tags: next });
 	}
 
 	function onTagKey(e: KeyboardEvent) {
@@ -94,7 +86,7 @@
 
 	function removeTag(t: string) {
 		tags = tags.filter((x) => x !== t);
-		void persist({ tags });
+		void persistScalars({ tags });
 	}
 
 	// Single-developer pad: bare Enter submits a comment (no modifier needed).
@@ -108,10 +100,17 @@
 	async function addComment() {
 		const body = commentBody.trim();
 		if (!body) return;
-		const cur = notes ?? { run_id, label: "", tags: [], score: null, comments: [], updated_ns: 0 };
-		const next = [...(cur.comments ?? []), { ts_ns: Date.now() * 1e6, author: "user", body }];
 		commentBody = "";
-		await persist({ comments: next });
+		try {
+			const out = await runStore.appendComment(workspace, session_id, run_id, {
+				ts_ns: Date.now() * 1e6,
+				author: "user",
+				body,
+			});
+			notes = out;
+		} catch (e) {
+			error = (e as Error).message;
+		}
 	}
 </script>
 

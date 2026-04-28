@@ -1,5 +1,6 @@
 import {
 	apiFetch,
+	ApiError,
 	type ActiveRunMeta,
 	type LaunchResult,
 	type LaunchSpec,
@@ -10,15 +11,29 @@ import {
 	type RunSummaryDetail,
 } from "$lib/api";
 
+interface NotesScalars {
+	label?: string;
+	tags?: string[];
+	score?: number | null;
+}
+
+interface CommentInput {
+	ts_ns: number;
+	author: string;
+	body: string;
+}
+
 export class RunStore {
-	// Per-runId in-flight chain. Each updateNotes() awaits the previous PUT for
-	// the same run, then merges its `partial` onto the server-confirmed notes
-	// from that prior PUT before issuing the next request. This prevents
+	// Per-runId in-flight chain for scalar PUTs. Each updateScalars() awaits
+	// the previous PUT for the same run, then issues the next request with
+	// the latest server-confirmed updated_ns as If-Match. This prevents
 	// lost-update races caused by stale local snapshots.
 	private notesChain = new Map<string, Promise<RunNotes>>();
+	// Last-seen updated_ns per run, used as the If-Match ETag on the next
+	// scalar PUT. Updated on every successful read, PUT, append, or delete.
+	private lastUpdatedNs = new Map<string, number>();
 	// Recent payload dedup window: drop a PUT if the *same partial* (deep-equal)
-	// was issued within `DEDUP_MS` for the same run. Lets the UI fire as often
-	// as it wants while the store throttles duplicates.
+	// was issued within `DEDUP_MS` for the same run.
 	private lastNotesPayload = new Map<string, { json: string; at: number }>();
 	private static readonly DEDUP_MS = 300;
 
@@ -117,23 +132,31 @@ export class RunStore {
 		return `/api/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session_id)}/runs/${encodeURIComponent(run_id)}/notes`;
 	}
 
+	private rememberEtag(run_id: string, n: RunNotes): RunNotes {
+		this.lastUpdatedNs.set(run_id, n.updated_ns);
+		return n;
+	}
+
 	notes(workspace: string, session_id: string, run_id: string): Promise<RunNotes> {
 		return apiFetch<RunNotes>(
 			this.notesUrl(workspace, session_id, run_id),
 			undefined,
 			this.fetchFn,
-		);
+		).then((n) => this.rememberEtag(run_id, n));
 	}
 
-	updateNotes(
+	/**
+	 * Scalar PUT: replace label/tags/score atomically. Sends `If-Match`
+	 * with the last-seen updated_ns. On 412, parses the server's current
+	 * notes from the response detail, refreshes the ETag, and retries
+	 * once. A second 412 propagates as ApiError to the caller.
+	 */
+	updateScalars(
 		workspace: string,
 		session_id: string,
 		run_id: string,
-		partial: Partial<RunNotes>,
+		partial: NotesScalars,
 	): Promise<RunNotes> {
-		// Dedup identical consecutive payloads within DEDUP_MS. The previous
-		// in-flight chain entry already holds the latest server state, so
-		// returning it is safe and gives callers the same RunNotes shape.
 		const now = Date.now();
 		const json = JSON.stringify(partial);
 		const last = this.lastNotesPayload.get(run_id);
@@ -143,31 +166,48 @@ export class RunStore {
 		}
 		this.lastNotesPayload.set(run_id, { json, at: now });
 
+		const url = this.notesUrl(workspace, session_id, run_id);
 		const next: Promise<RunNotes> = (async () => {
-			let base: RunNotes | null = null;
 			if (prior) {
 				try {
-					base = await prior;
+					await prior;
 				} catch {
-					base = null;
+					/* ignore — chain just sequences requests */
 				}
 			}
-			// Merge user's partial onto the latest server-confirmed notes (if
-			// available) so concurrent edits to disjoint fields don't clobber
-			// each other.
-			const body = base ? { ...base, ...partial } : partial;
-			return apiFetch<RunNotes>(
-				this.notesUrl(workspace, session_id, run_id),
-				{
-					method: "PUT",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify(body),
-				},
-				this.fetchFn,
-			);
+			const sendOnce = (etag: number | undefined) =>
+				apiFetch<RunNotes>(
+					url,
+					{
+						method: "PUT",
+						headers: {
+							"content-type": "application/json",
+							...(etag !== undefined ? { "If-Match": String(etag) } : {}),
+						},
+						body: json,
+					},
+					this.fetchFn,
+				);
+
+			try {
+				const written = await sendOnce(this.lastUpdatedNs.get(run_id));
+				return this.rememberEtag(run_id, written);
+			} catch (e) {
+				if (!(e instanceof ApiError) || e.status !== 412) throw e;
+				// 412 detail = { current_updated_ns, notes }. Refresh ETag and
+				// retry once with the same partial.
+				const detail = parse412Detail(e.body);
+				if (detail) {
+					this.lastUpdatedNs.set(run_id, detail.current_updated_ns);
+				} else {
+					// Couldn't parse — fall back to a fresh GET to recover ETag.
+					await this.notes(workspace, session_id, run_id);
+				}
+				const written = await sendOnce(this.lastUpdatedNs.get(run_id));
+				return this.rememberEtag(run_id, written);
+			}
 		})();
 		this.notesChain.set(run_id, next);
-		// Clean the chain entry once it settles so it doesn't grow unbounded.
 		next.finally(() => {
 			if (this.notesChain.get(run_id) === next) {
 				this.notesChain.delete(run_id);
@@ -175,6 +215,69 @@ export class RunStore {
 		}).catch(() => {});
 		return next;
 	}
+
+	/**
+	 * Append a single comment. Concurrent appends from two clients both
+	 * land — that's the design fix for the full-document last-writer-wins
+	 * problem. No ETag.
+	 */
+	appendComment(
+		workspace: string,
+		session_id: string,
+		run_id: string,
+		comment: CommentInput,
+	): Promise<RunNotes> {
+		return apiFetch<RunNotes>(
+			`${this.notesUrl(workspace, session_id, run_id)}/comments`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(comment),
+			},
+			this.fetchFn,
+		).then((n) => this.rememberEtag(run_id, n));
+	}
+
+	/**
+	 * Remove a comment by ts_ns. No-op server-side if no match.
+	 */
+	deleteComment(
+		workspace: string,
+		session_id: string,
+		run_id: string,
+		ts_ns: number,
+	): Promise<RunNotes> {
+		return apiFetch<RunNotes>(
+			`${this.notesUrl(workspace, session_id, run_id)}/comments/${encodeURIComponent(String(ts_ns))}`,
+			{ method: "DELETE" },
+			this.fetchFn,
+		).then((n) => this.rememberEtag(run_id, n));
+	}
+}
+
+function parse412Detail(
+	body: string,
+): { current_updated_ns: number; notes: RunNotes } | null {
+	try {
+		const parsed = JSON.parse(body) as { detail?: unknown };
+		const d = parsed?.detail as
+			| { current_updated_ns?: unknown; notes?: unknown }
+			| undefined;
+		if (
+			d &&
+			typeof d.current_updated_ns === "number" &&
+			d.notes &&
+			typeof d.notes === "object"
+		) {
+			return {
+				current_updated_ns: d.current_updated_ns,
+				notes: d.notes as RunNotes,
+			};
+		}
+	} catch {
+		/* unparseable */
+	}
+	return null;
 }
 
 export const runStore = new RunStore();

@@ -3,6 +3,23 @@
 Lives next to the run JSONL as `<run_id>.notes.json`. Mutable; written by
 the user via the dashboard, or by future critic agents. Absent file = no
 notes (UI treats both equivalently).
+
+Concurrency model (Phase 1): mutations go through helpers that take the
+per-workspace write lock from `observe.locks`. Two semantics, per the
+refactor's CC-2:
+
+- **Scalar PUT** (`write_notes_scalars`): replaces label/tags/score
+  atomically. Optional `expected_updated_ns` enforces optimistic
+  concurrency — caller passes the ETag they last saw; mismatch raises
+  `StaleNotes` so the API can return 412.
+- **Comment APPEND/DELETE** (`append_comment`, `delete_comment`):
+  comments cannot tolerate full-document last-writer-wins, so they get
+  their own atomic operations. Append is unconditional (always succeeds);
+  delete is identified by `ts_ns`.
+
+The legacy `write_notes(path, notes)` function is kept for migration and
+test paths that don't run inside a workspace context — it does NOT take
+the lock.
 """
 
 from __future__ import annotations
@@ -14,6 +31,21 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from observe._io import atomic_write_json
+from observe.locks import workspace_write_lock
+
+
+class StaleNotes(Exception):
+    """Raised when a scalar PUT's `expected_updated_ns` does not match the
+    current sidecar `updated_ns`. The caller (API layer) re-fetches and
+    re-merges, then retries — surfaced as HTTP 412 Precondition Failed.
+    """
+
+    def __init__(self, current_updated_ns: int, expected: int) -> None:
+        super().__init__(
+            f"stale notes: expected updated_ns={expected}, current={current_updated_ns}"
+        )
+        self.current_updated_ns = current_updated_ns
+        self.expected = expected
 
 
 @dataclass(frozen=True)
@@ -68,7 +100,8 @@ def read_notes(path: Path, *, run_id: str) -> RunNotes:
     )
 
 
-def write_notes(path: Path, notes: RunNotes) -> RunNotes:
+def _write_unlocked(path: Path, notes: RunNotes) -> RunNotes:
+    """Atomic write of `notes`. Caller is responsible for serialization."""
     updated = RunNotes(
         run_id=notes.run_id,
         label=notes.label,
@@ -81,4 +114,108 @@ def write_notes(path: Path, notes: RunNotes) -> RunNotes:
     return updated
 
 
-__all__ = ["Comment", "RunNotes", "notes_path", "empty_notes", "read_notes", "write_notes"]
+def write_notes(path: Path, notes: RunNotes) -> RunNotes:
+    """Legacy unconditional write. No lock; used by tests and the migration
+    path that doesn't run inside a workspace context. Production code paths
+    use `write_notes_scalars` / `append_comment` / `delete_comment`.
+    """
+    return _write_unlocked(path, notes)
+
+
+def write_notes_scalars(
+    path: Path,
+    *,
+    workspace: str,
+    run_id: str,
+    label: str,
+    tags: list[str],
+    score: float | None,
+    expected_updated_ns: int | None = None,
+) -> RunNotes:
+    """Replace the scalar fields (label/tags/score) atomically.
+
+    `comments` are preserved as-is from the on-disk file. `expected_updated_ns`
+    enforces optimistic concurrency — pass the ETag the client sent; mismatch
+    raises `StaleNotes`. Pass `None` to skip the check (e.g. first write).
+    """
+    with workspace_write_lock(workspace):
+        current = read_notes(path, run_id=run_id)
+        if (
+            expected_updated_ns is not None
+            and expected_updated_ns != current.updated_ns
+        ):
+            raise StaleNotes(
+                current_updated_ns=current.updated_ns, expected=expected_updated_ns
+            )
+        merged = RunNotes(
+            run_id=run_id,
+            label=label,
+            tags=list(tags),
+            score=score,
+            comments=list(current.comments),
+        )
+        return _write_unlocked(path, merged)
+
+
+def append_comment(
+    path: Path,
+    *,
+    workspace: str,
+    run_id: str,
+    comment: Comment,
+) -> RunNotes:
+    """Append a single comment atomically. Always succeeds (no ETag).
+
+    Concurrent appends from two clients both land — that's the point of
+    this endpoint vs. a full-document PUT.
+    """
+    with workspace_write_lock(workspace):
+        current = read_notes(path, run_id=run_id)
+        merged = RunNotes(
+            run_id=run_id,
+            label=current.label,
+            tags=list(current.tags),
+            score=current.score,
+            comments=[*current.comments, comment],
+        )
+        return _write_unlocked(path, merged)
+
+
+def delete_comment(
+    path: Path,
+    *,
+    workspace: str,
+    run_id: str,
+    ts_ns: int,
+) -> RunNotes:
+    """Remove a comment by `ts_ns`. No-op if no matching comment exists.
+
+    `ts_ns` is unique enough at user-edit cadence; today's `Comment` has no
+    explicit id field. If we ever support sub-millisecond batches from the
+    same client, switch to a uuid.
+    """
+    with workspace_write_lock(workspace):
+        current = read_notes(path, run_id=run_id)
+        kept = [c for c in current.comments if c.ts_ns != ts_ns]
+        merged = RunNotes(
+            run_id=run_id,
+            label=current.label,
+            tags=list(current.tags),
+            score=current.score,
+            comments=kept,
+        )
+        return _write_unlocked(path, merged)
+
+
+__all__ = [
+    "Comment",
+    "RunNotes",
+    "StaleNotes",
+    "append_comment",
+    "delete_comment",
+    "empty_notes",
+    "notes_path",
+    "read_notes",
+    "write_notes",
+    "write_notes_scalars",
+]

@@ -37,7 +37,9 @@ from observe.reader import (
     list_sessions,
     read_events,
     summarize_run,
+    summary_sidecar_path,
 )
+from observe import run_index
 from observe.debug import DEBUG, debug_path, log, log_err
 from observe.workspaces import Workspace, WorkspaceStore
 from observe.writer import Run, start_run, start_session
@@ -85,4 +87,6 @@ __all__ = [
     "start_run",
     "start_session",
     "summarize_run",
+    "summary_sidecar_path",
+    "run_index",
 ]

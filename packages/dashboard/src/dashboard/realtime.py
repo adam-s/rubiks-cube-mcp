@@ -10,6 +10,17 @@ last subscriber disconnects, the watcher task is cancelled and forgotten.
 The poll cadence is fine for our scale (single-user research process); we
 explicitly chose poll-based over inotify/fsevents to keep the dep surface
 to stdlib + aiofiles only.
+
+Phase 5 — Resumable WS protocol (workspace channel only):
+- Each `Hub` instance has a process-lifetime `epoch` (UUID4). Every published
+  message carries `epoch`, `seq` (per-workspace monotonic), and `ts_ns`.
+- A per-workspace ring buffer (default 2048 entries) preserves recent
+  messages. Reconnecting clients send `?since_epoch=X&since_seq=N`:
+  - `epoch` mismatch → `resync` (client invalidates and refetches).
+  - `seq` in ring  → `resume_start` / replayed messages / `resume_end`.
+  - `seq` out of ring → `resync`.
+- The session channel is left as-is (snapshot replay on reconnect already
+  recovers missed events from the durable JSONL).
 """
 
 from __future__ import annotations
@@ -17,6 +28,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
+import uuid
+from collections import deque
 from typing import Any
 
 import observe
@@ -26,6 +40,7 @@ log = logging.getLogger("dashboard.realtime")
 
 POLL_INTERVAL = 0.25  # seconds
 HEARTBEAT_INTERVAL = 25.0  # seconds
+WORKSPACE_RING_SIZE = 2048  # messages retained per workspace for resume
 
 
 def _read_delta(path, offset: int, end: int) -> bytes:
@@ -207,13 +222,101 @@ class Hub:
         self._subs: dict[tuple[str, str], _Subscription] = {}
         self._workspace_subs: dict[str, set[WebSocket]] = {}
         self._lock = asyncio.Lock()
+        # Phase 5: process-lifetime epoch + per-workspace monotonic seq +
+        # ring of recent messages for reconnect resume.
+        self.epoch: str = uuid.uuid4().hex
+        self._workspace_seq: dict[str, int] = {}
+        self._workspace_ring: dict[str, deque[tuple[int, dict[str, Any]]]] = {}
 
-    async def subscribe_workspace(self, workspace: str, ws: WebSocket) -> None:
+    def _next_workspace_seq(self, workspace: str) -> int:
+        n = self._workspace_seq.get(workspace, 0) + 1
+        self._workspace_seq[workspace] = n
+        return n
+
+    def _stamp_workspace(self, workspace: str, msg: dict[str, Any]) -> dict[str, Any]:
+        """Add `epoch`, `seq`, `ts_ns` to an outgoing workspace message and
+        record it in the workspace's ring buffer for later resume.
+        """
+        seq = self._next_workspace_seq(workspace)
+        stamped = {
+            **msg,
+            "epoch": self.epoch,
+            "seq": seq,
+            "ts_ns": msg.get("ts_ns", time.time_ns()),
+        }
+        ring = self._workspace_ring.setdefault(
+            workspace, deque(maxlen=WORKSPACE_RING_SIZE)
+        )
+        ring.append((seq, stamped))
+        return stamped
+
+    async def subscribe_workspace(
+        self,
+        workspace: str,
+        ws: WebSocket,
+        *,
+        since_epoch: str | None = None,
+        since_seq: int | None = None,
+    ) -> None:
         """Project-level fan-out for lifecycle messages (`run_started`,
-        `run_cancelled`, `run_ended`). Independent of session subscriptions."""
+        `run_cancelled`, `run_ended`). Independent of session subscriptions.
+
+        With `since_epoch` / `since_seq` the client requests resume from a
+        point in the ring buffer. The server replies with one of:
+        - `resume_start` ... replayed messages ... `resume_end` (seq in ring)
+        - `resync` carrying the current `epoch`/`seq` (mismatch or out-of-ring)
+        """
         async with self._lock:
             self._workspace_subs.setdefault(workspace, set()).add(ws)
         observe.log("dashboard.ws.subscribe_workspace", "ok", {"workspace": workspace})
+
+        # Resume / snapshot path. Best-effort: a failing send here drops
+        # the subscriber (it'll reconnect) without taking down the rest
+        # of the workspace channel.
+        async def _send(payload: dict[str, Any]) -> bool:
+            try:
+                await ws.send_json(payload)
+                return True
+            except Exception:  # noqa: BLE001
+                return False
+
+        cur_seq = self._workspace_seq.get(workspace, 0)
+        ring = self._workspace_ring.get(workspace, deque())
+        if (
+            since_epoch is None
+            or since_epoch != self.epoch
+            or since_seq is None
+        ):
+            await _send(
+                {
+                    "type": "resync",
+                    "epoch": self.epoch,
+                    "seq": cur_seq,
+                    "reason": "epoch_mismatch" if since_epoch and since_epoch != self.epoch else "fresh",
+                }
+            )
+            return
+        # Same epoch: try to replay the gap from the ring.
+        first_seq = ring[0][0] if ring else None
+        if first_seq is None or first_seq > since_seq + 1:
+            # The seq the client asked for is older than the oldest message
+            # we still have buffered → can't recover from the ring.
+            await _send(
+                {
+                    "type": "resync",
+                    "epoch": self.epoch,
+                    "seq": cur_seq,
+                    "reason": "out_of_ring",
+                }
+            )
+            return
+        await _send(
+            {"type": "resume_start", "epoch": self.epoch, "from_seq": since_seq + 1}
+        )
+        for s, m in ring:
+            if s > since_seq:
+                await _send(m)
+        await _send({"type": "resume_end", "epoch": self.epoch, "seq": cur_seq})
 
     async def unsubscribe_workspace(self, workspace: str, ws: WebSocket) -> None:
         async with self._lock:
@@ -226,11 +329,14 @@ class Hub:
         observe.log("dashboard.ws.unsubscribe_workspace", "ok", {"workspace": workspace})
 
     async def publish_workspace(self, workspace: str, msg: dict[str, Any]) -> None:
+        # Stamp epoch/seq/ts_ns and record in the ring before fan-out so
+        # late arrivals can resume from this point.
+        stamped = self._stamp_workspace(workspace, msg)
         clients = list(self._workspace_subs.get(workspace, ()))
         dead: list[WebSocket] = []
         for ws in clients:
             try:
-                await ws.send_json(msg)
+                await ws.send_json(stamped)
             except Exception:  # noqa: BLE001
                 dead.append(ws)
         if dead:

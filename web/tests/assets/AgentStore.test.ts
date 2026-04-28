@@ -32,7 +32,7 @@ describe("AgentStore", () => {
 		expect(JSON.parse(captured!.init.body as string)).toEqual({ name: "n", provider: "openai" });
 	});
 
-	it("update() PUTs to /api/workspaces/{w}/agents/{id}", async () => {
+	it("update() PATCHes /api/workspaces/{w}/agents/{id}", async () => {
 		let captured: { url: string; init: RequestInit } | null = null;
 		const f = fakeFetch((url, init) => {
 			captured = { url, init: init ?? {} };
@@ -41,7 +41,7 @@ describe("AgentStore", () => {
 		const s = new AgentStore(f);
 		await s.update("a1", { model: "gpt-4o" }, { workspace: "default" });
 		expect(captured!.url).toBe("/api/workspaces/default/agents/a1");
-		expect(captured!.init.method).toBe("PUT");
+		expect(captured!.init.method).toBe("PATCH");
 	});
 
 	it("get() throws on 404", async () => {

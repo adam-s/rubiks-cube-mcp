@@ -67,59 +67,129 @@ describe("RunStore", () => {
 		);
 	});
 
-	it("updateNotes() PUTs payload to the workspace-scoped notes path", async () => {
+	it("updateScalars() PUTs scalars-only payload", async () => {
 		let captured: { url: string; init: RequestInit } | null = null;
 		const f = fakeFetch((url, init) => {
 			captured = { url, init: init ?? {} };
-			return { ok: true, json: async () => ({ ...NOTES, label: "hi" }) } as unknown as Response;
+			return { ok: true, json: async () => ({ ...NOTES, label: "hi", updated_ns: 1 }) } as unknown as Response;
 		});
 		const s = new RunStore(f);
-		const out = await s.updateNotes("ws", "sess", "r1", { label: "hi" });
+		const out = await s.updateScalars("ws", "sess", "r1", { label: "hi" });
 		expect(captured!.url).toBe("/api/workspaces/ws/sessions/sess/runs/r1/notes");
 		expect(captured!.init.method).toBe("PUT");
 		expect(JSON.parse(captured!.init.body as string)).toEqual({ label: "hi" });
 		expect(out.label).toBe("hi");
 	});
 
-	it("updateNotes() serializes concurrent edits and merges server-confirmed state", async () => {
+	it("updateScalars() sends If-Match after a prior write registers an ETag", async () => {
 		const calls: { url: string; init: RequestInit }[] = [];
-		let resolveFirst: ((r: Response) => void) | null = null;
-		const f = vi.fn(async (url: string, init?: RequestInit) => {
+		let counter = 1;
+		const f = fakeFetch((url, init) => {
 			calls.push({ url, init: init ?? {} });
 			const body = JSON.parse((init?.body as string) ?? "{}");
-			if (calls.length === 1) {
-				return new Promise<Response>((r) => {
-					resolveFirst = r;
-				}).then(() => ({
-					ok: true,
-					json: async () => ({ ...NOTES, ...body }),
-				}) as unknown as Response);
-			}
-			return ({ ok: true, json: async () => ({ ...NOTES, ...body }) }) as unknown as Response;
-		}) as unknown as typeof fetch;
-
-		const s = new RunStore(f);
-		const p1 = s.updateNotes("ws", "sess", "r1", { label: "alpha" });
-		const p2 = s.updateNotes("ws", "sess", "r1", { tags: ["x", "y"] });
-		resolveFirst!({ ok: true, json: async () => ({ ...NOTES, label: "alpha" }) } as unknown as Response);
-		const [a, b] = await Promise.all([p1, p2]);
-		expect(a.label).toBe("alpha");
-		expect(b.label).toBe("alpha");
-		expect(b.tags).toEqual(["x", "y"]);
-		expect(calls.length).toBe(2);
-		expect(JSON.parse(calls[1].init.body as string)).toMatchObject({
-			label: "alpha",
-			tags: ["x", "y"],
+			return {
+				ok: true,
+				json: async () => ({ ...NOTES, ...body, updated_ns: counter++ }),
+			} as unknown as Response;
 		});
+		const s = new RunStore(f);
+		await s.updateScalars("ws", "sess", "r1", { label: "v1" });
+		await s.updateScalars("ws", "sess", "r1", { label: "v2" });
+		// First PUT: no ETag (first write). Second PUT: If-Match = first response's updated_ns.
+		const headers1 = (calls[0].init.headers ?? {}) as Record<string, string>;
+		const headers2 = (calls[1].init.headers ?? {}) as Record<string, string>;
+		expect(headers1["If-Match"]).toBeUndefined();
+		expect(headers2["If-Match"]).toBe("1");
 	});
 
-	it("updateNotes() dedupes identical consecutive payloads within 300ms", async () => {
+	it("updateScalars() on 412 refreshes ETag and retries with the user's partial (not the server's stale body)", async () => {
+		// The 412 detail returns the current server-side body so the
+		// client can re-merge or display it — but the retry must still
+		// carry the *user's pending edit*, not the server's `notes`.
+		// Otherwise a 412 silently throws away the user's change.
+		const calls: { url: string; init: RequestInit }[] = [];
+		const f = vi.fn(async (url: string, init?: RequestInit) => {
+			calls.push({ url, init: init ?? {} });
+			if (calls.length === 1) {
+				const body = JSON.stringify({
+					detail: {
+						current_updated_ns: 99,
+						notes: {
+							...NOTES,
+							// Server-side body is intentionally distinct from the
+							// user's pending edit so the retry assertion below
+							// can tell which one was sent.
+							label: "server-side-stale-body",
+							tags: ["server-tag"],
+							score: 0.42,
+							updated_ns: 99,
+						},
+					},
+				});
+				return { ok: false, status: 412, text: async () => body } as unknown as Response;
+			}
+			return {
+				ok: true,
+				json: async () => ({ ...NOTES, label: "user-edit", updated_ns: 100 }),
+			} as unknown as Response;
+		}) as unknown as typeof fetch;
+		const s = new RunStore(f);
+		const out = await s.updateScalars("ws", "sess", "r1", { label: "user-edit" });
+		expect(out.label).toBe("user-edit");
+		expect(calls.length).toBe(2);
+
+		// The retry's If-Match comes from the 412's `current_updated_ns`.
+		const headers2 = (calls[1].init.headers ?? {}) as Record<string, string>;
+		expect(headers2["If-Match"]).toBe("99");
+
+		// Body assertion is the load-bearing one: the retry MUST carry the
+		// user's partial (`{ label: "user-edit" }`), not the server's
+		// stale `notes` object from the 412 detail. Without this check, a
+		// client mutation that posted the server body back would still
+		// pass the round-trip test.
+		const retryBody = JSON.parse(calls[1].init.body as string);
+		expect(retryBody).toEqual({ label: "user-edit" });
+		expect(retryBody.label).not.toBe("server-side-stale-body");
+		expect(retryBody.tags).toBeUndefined();
+		expect(retryBody.score).toBeUndefined();
+	});
+
+	it("updateScalars() dedupes identical consecutive payloads within 300ms", async () => {
 		const f = fakeFetch(() => ({ ok: true, json: async () => NOTES }) as unknown as Response);
 		const s = new RunStore(f);
-		const p1 = s.updateNotes("ws", "sess", "r1", { label: "same" });
-		const p2 = s.updateNotes("ws", "sess", "r1", { label: "same" });
+		const p1 = s.updateScalars("ws", "sess", "r1", { label: "same" });
+		const p2 = s.updateScalars("ws", "sess", "r1", { label: "same" });
 		await Promise.all([p1, p2]);
 		expect((f as unknown as { mock: { calls: unknown[][] } }).mock.calls.length).toBe(1);
+	});
+
+	it("appendComment() POSTs to /comments", async () => {
+		let captured: { url: string; init: RequestInit } | null = null;
+		const f = fakeFetch((url, init) => {
+			captured = { url, init: init ?? {} };
+			return {
+				ok: true,
+				json: async () => ({ ...NOTES, comments: [{ ts_ns: 1, author: "u", body: "hi" }] }),
+			} as unknown as Response;
+		});
+		const s = new RunStore(f);
+		const out = await s.appendComment("ws", "sess", "r1", { ts_ns: 1, author: "u", body: "hi" });
+		expect(captured!.url).toBe("/api/workspaces/ws/sessions/sess/runs/r1/notes/comments");
+		expect(captured!.init.method).toBe("POST");
+		expect(JSON.parse(captured!.init.body as string)).toEqual({ ts_ns: 1, author: "u", body: "hi" });
+		expect(out.comments.length).toBe(1);
+	});
+
+	it("deleteComment() DELETEs /comments/{ts_ns}", async () => {
+		let captured: { url: string; init: RequestInit } | null = null;
+		const f = fakeFetch((url, init) => {
+			captured = { url, init: init ?? {} };
+			return { ok: true, json: async () => NOTES } as unknown as Response;
+		});
+		const s = new RunStore(f);
+		await s.deleteComment("ws", "sess", "r1", 42);
+		expect(captured!.url).toBe("/api/workspaces/ws/sessions/sess/runs/r1/notes/comments/42");
+		expect(captured!.init.method).toBe("DELETE");
 	});
 
 	it("notes(runId) throws on 404", async () => {

@@ -589,6 +589,22 @@ async def launch(
                 )
             finally:
                 await registry.unregister(run_id)
+                # Phase 3: refresh the run-index entry for this run. The
+                # JSONL writer flushed the terminal event before this
+                # finally runs (Run.log() is synchronous), so the next
+                # /runs/recent read sees current data without an O(all)
+                # walk. Best-effort; reconcile_on_startup recovers if the
+                # write fails mid-update.
+                try:
+                    from observe import reader, run_index
+
+                    summary = reader._summarize(observe.run_path(workspace, session_id, run_id))
+                    run_index.upsert(
+                        workspace,
+                        {**summary, "session_id": session_id, "workspace": workspace},
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
                 if publish is not None:
                     try:
                         await publish(

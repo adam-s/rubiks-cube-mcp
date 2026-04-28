@@ -162,19 +162,32 @@ export interface ModelInfo {
 	[k: string]: unknown;
 }
 
+// Phase 5: every workspace-channel message carries `epoch`/`seq`/`ts_ns`.
+// Session-channel messages are unchanged (snapshot_start/snapshot_end already
+// covers reconnect via the durable JSONL).
+interface WsEnvelope {
+	epoch?: string;
+	seq?: number;
+	ts_ns?: number;
+}
+
 export type RealtimeMessage =
 	| { type: "snapshot_start" }
 	| { type: "snapshot_end" }
 	| { type: "event"; run_id: string; event: RunEvent }
 	| { type: "run_start"; run_id: string; ts_ns?: number }
 	| { type: "run_end"; run_id: string; ts_ns?: number }
-	| { type: "run_started"; run_id: string; workspace: string; session_id: string; kind?: string; meta?: Record<string, unknown>; ts_ns?: number }
-	| { type: "run_cancelled"; run_id: string; workspace: string; ts_ns?: number }
-	| { type: "run_ended"; run_id: string; workspace: string; session_id: string; ts_ns?: number }
-	| { type: "prompt_changed"; workspace: string; prompt_id: string; head_version_id?: string }
-	| { type: "prompt_deleted"; workspace: string; prompt_id: string }
-	| { type: "agent_changed"; workspace: string; agent_id: string }
-	| { type: "agent_deleted"; workspace: string; agent_id: string }
+	| ({ type: "run_started"; run_id: string; workspace: string; session_id: string; kind?: string; meta?: Record<string, unknown> } & WsEnvelope)
+	| ({ type: "run_cancelled"; run_id: string; workspace: string; session_id?: string } & WsEnvelope)
+	| ({ type: "run_ended"; run_id: string; workspace: string; session_id: string } & WsEnvelope)
+	| ({ type: "prompt_changed"; workspace: string; prompt_id: string; head_version_id?: string } & WsEnvelope)
+	| ({ type: "prompt_deleted"; workspace: string; prompt_id: string } & WsEnvelope)
+	| ({ type: "agent_changed"; workspace: string; agent_id: string } & WsEnvelope)
+	| ({ type: "agent_deleted"; workspace: string; agent_id: string } & WsEnvelope)
+	// Phase 5: resume protocol bracket messages.
+	| { type: "resume_start"; epoch: string; from_seq: number }
+	| { type: "resume_end"; epoch: string; seq: number }
+	| { type: "resync"; epoch: string; seq: number; reason?: "fresh" | "epoch_mismatch" | "out_of_ring" }
 	| { type: "ping" };
 
 /**
@@ -256,10 +269,17 @@ export function wsUrl(workspace: string, session: string): string {
 	return `${proto}//${window.location.host}/ws/workspaces/${encodeURIComponent(workspace)}/sessions/${encodeURIComponent(session)}`;
 }
 
-export function wsWorkspaceUrl(workspace: string): string {
+export function wsWorkspaceUrl(
+	workspace: string,
+	resume?: { epoch: string; seq: number },
+): string {
+	const path = `/ws/workspaces/${encodeURIComponent(workspace)}`;
+	const query = resume
+		? `?since_epoch=${encodeURIComponent(resume.epoch)}&since_seq=${resume.seq}`
+		: "";
 	if (typeof window === "undefined") {
-		return `ws://localhost:8000/ws/workspaces/${encodeURIComponent(workspace)}`;
+		return `ws://localhost:8000${path}${query}`;
 	}
 	const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-	return `${proto}//${window.location.host}/ws/workspaces/${encodeURIComponent(workspace)}`;
+	return `${proto}//${window.location.host}${path}${query}`;
 }

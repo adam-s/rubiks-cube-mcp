@@ -150,10 +150,13 @@ security, performance. Return specific, actionable feedback.
 | Artifact | Status | Notes |
 |---|---|---|
 | `.claude/CLAUDE.md` | ✓ aligned | Project instructions, correctly placed |
-| `.claude/skills/red-team-review/` | ✓ aligned | Frontmatter has `name` + `description`. Could add `allowed-tools` if we wanted to auto-approve the Agent invocation |
-| `.claude/skills/design-critique/` | ✓ aligned | Same shape |
-| `.claude/skills/audit/` | NEW (this PR) | Shell-orchestrator pattern; uses `allowed-tools: Bash(node scripts/*.mjs *)` |
-| `.claude/settings.json` | ✓ aligned | Sparse permissions list. No hooks yet (none needed). |
+| `.claude/skills/red-team-review/` | ✓ aligned | Skill-as-prompt-template (Opus general-purpose agent) |
+| `.claude/skills/red-team-tests/` | ✓ aligned | Same shape; complements red-team-review by hunting bugs *in the test suite* |
+| `.claude/skills/red-team-mutation/` | ✓ aligned | Skill-as-prompt-template with `isolation: "worktree"` (mandatory — agent edits prod code) |
+| `.claude/skills/design-critique/` | ✓ aligned | Same shape; reads `web/.snapshots/<label>/` |
+| `.claude/skills/audit/` | ✓ aligned | Shell-orchestrator pattern; uses `allowed-tools: Bash(node scripts/*.mjs *)`. Note: `scripts/audit_analyze.py` is referenced as optional and may not exist yet — the skill body acknowledges this. |
+| `.claude/skills/fix-ui-bug/` | ✓ aligned | Skill-as-prompt-template; iterative reproduce → patch → verify loop driving Playwright via `web/scripts/probe.mjs` |
+| `.claude/settings.json` | not committed | No project-scoped settings file. Per-machine settings (if any) live in user `~/.claude/`. |
 | `.claude/agents/` | not used | Nothing currently warrants a project-scoped subagent |
 | `.claude/hooks/` | not used | No automated lifecycle behaviors needed yet |
 

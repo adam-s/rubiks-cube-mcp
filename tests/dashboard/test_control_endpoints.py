@@ -96,7 +96,7 @@ def test_agents_crud(gate_on, isolated_data_dir):
     assert r.status_code == 200
     aid = r.json()["id"]
 
-    r2 = c.put(
+    r2 = c.patch(
         f"/api/workspaces/default/agents/{aid}",
         json={"model": "m2"},
     )
@@ -323,6 +323,52 @@ def test_recent_runs_flat_time_sorted(gate_on, isolated_data_dir):
     assert len(rows) == 2
     # Newest first.
     assert rows[0]["started_ns"] >= rows[1]["started_ns"]
+
+
+def test_recent_runs_recovers_unindexed_run_on_read(gate_on, isolated_data_dir):
+    """Regression for the post-finally crash gap: if a run's JSONL has
+    a terminal event on disk but never made it into `runs.index.json`
+    (process died before `_wrapped`'s finally upsert), the next
+    `/runs/recent` request must still return it. Drift detection in
+    `reconcile_on_startup` rebuilds the index lazily on the read path.
+    """
+    workspace = "default"
+    c = TestClient(app)
+
+    # First run: planted and indexed via the route's reconcile path.
+    sid_a = "sess-a"
+    rid_a = "run-a"
+    pa = observe.run_path(workspace, sid_a, rid_a)
+    pa.parent.mkdir(parents=True, exist_ok=True)
+    pa.write_text(
+        json.dumps({"ts_ns": 1_000, "kind": "run_start", "run_id": rid_a, "meta": {}}) + "\n"
+        + json.dumps({"ts_ns": 1_001, "kind": "run_end", "status": "completed"}) + "\n"
+    )
+    rows_first = c.get(f"/api/workspaces/{workspace}/runs/recent?limit=10").json()
+    assert {r["run_id"] for r in rows_first} == {rid_a}
+
+    # Second run: simulate the crash window. Its JSONL hits disk with a
+    # terminal event, but the index update never ran. No dirty marker —
+    # the upsert never even started.
+    sid_b = "sess-b"
+    rid_b = "run-b"
+    pb = observe.run_path(workspace, sid_b, rid_b)
+    pb.parent.mkdir(parents=True, exist_ok=True)
+    pb.write_text(
+        json.dumps({"ts_ns": 2_000, "kind": "run_start", "run_id": rid_b, "meta": {}}) + "\n"
+        + json.dumps({"ts_ns": 2_001, "kind": "run_end", "status": "completed"}) + "\n"
+    )
+    # Sanity: the index does NOT contain run-b yet.
+    from observe import run_index
+
+    assert rid_b not in run_index.read_index(workspace)
+    assert not run_index.is_dirty(workspace)
+
+    # The next /recent must still surface run-b — drift detection
+    # rebuilds on the read path.
+    rows_after = c.get(f"/api/workspaces/{workspace}/runs/recent?limit=10").json()
+    ids = {r["run_id"] for r in rows_after}
+    assert ids == {rid_a, rid_b}
 
 
 @pytest.mark.anyio

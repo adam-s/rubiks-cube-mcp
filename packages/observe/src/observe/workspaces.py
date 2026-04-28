@@ -13,54 +13,15 @@ Existing on-disk projects/<id>/ trees are NOT migrated. Wipe and start fresh.
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
-import os
 import shutil
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Iterator
 
 from observe._io import atomic_write_json
+from observe.locks import workspace_write_lock as _workspace_lock
 from observe.paths import _safe_slug, data_dir
-
-
-# Lock acquisition timeout for per-workspace file locks. A first-create +
-# atomic rename is microseconds; anything longer is a stuck process.
-_LOCK_TIMEOUT_S = 5.0
-
-
-@contextlib.contextmanager
-def _workspace_lock(workspace_id: str) -> Iterator[None]:
-    """Per-workspace exclusive file lock around read-modify-write.
-
-    Uses fcntl.flock on a sibling `.lock` file. Polls non-blockingly so we
-    can enforce a timeout (flock(2) has no native timeout on Linux/macOS).
-    """
-    d = workspace_dir(workspace_id)
-    lock_path = d / ".workspace.lock"
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
-    deadline = time.monotonic() + _LOCK_TIMEOUT_S
-    try:
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(
-                        f"workspace lock timeout: {workspace_id}"
-                    )
-                time.sleep(0.01)
-        try:
-            yield
-        finally:
-            with contextlib.suppress(OSError):
-                fcntl.flock(fd, fcntl.LOCK_UN)
-    finally:
-        os.close(fd)
 
 
 def workspaces_root() -> Path:

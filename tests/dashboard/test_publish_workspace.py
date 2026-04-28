@@ -28,6 +28,9 @@ async def test_publish_only_drops_failing_ws():
     hub = Hub()
     good = _FakeWS()
     bad = _FakeWS(fail=True)
+    # Phase 5 sends an initial `resync` on subscribe; subscribe must
+    # tolerate a failing send without raising so the rest of the channel
+    # keeps working.
     await hub.subscribe_workspace("w", good)  # type: ignore[arg-type]
     await hub.subscribe_workspace("w", bad)  # type: ignore[arg-type]
 
@@ -38,4 +41,6 @@ async def test_publish_only_drops_failing_ws():
     assert bad not in subs
 
     await hub.publish_workspace("w", {"type": "y"})
-    assert {"type": "y"} in good.received
+    # Phase 5 stamps every message with epoch/seq/ts_ns; assert by `type`
+    # rather than full equality.
+    assert any(m.get("type") == "y" for m in good.received)
