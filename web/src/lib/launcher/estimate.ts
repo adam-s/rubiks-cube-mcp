@@ -1,25 +1,36 @@
 // keep in sync with control.py (_MAX_SWEEP_COMBOS)
 export const MAX_SWEEP_COMBOS = 64;
 
-export const PRICING: Record<string, [number, number]> = {
-	"haiku-4.5": [1.0, 5.0],
-	"sonnet-4.6": [3.0, 15.0],
-	"opus-4.7": [15.0, 75.0],
-	"gpt-4o-mini": [0.15, 0.6],
-	"gpt-4o": [2.5, 10.0],
-	"gpt-5": [1.25, 10.0],
-	"claude-haiku-4-5": [1.0, 5.0],
-	"claude-sonnet-4-6": [3.0, 15.0],
-	"claude-opus-4-7": [15.0, 75.0],
-};
+import type { ModelInfo } from "$lib/api";
+
+export type PricingMap = Record<string, [number, number]>;
+
+/**
+ * Build a pricing lookup from the model registry's canonical entries.
+ * Both canonical id and every alias point at the same `[in, out]` pair
+ * so callers can pass either to `worstCaseCost`.
+ */
+export function buildPricing(models: ModelInfo[]): PricingMap {
+	const out: PricingMap = {};
+	for (const m of models) {
+		const pair: [number, number] = [
+			m.pricing.input_per_million_usd,
+			m.pricing.output_per_million_usd,
+		];
+		out[m.id] = pair;
+		for (const a of m.aliases) out[a] = pair;
+	}
+	return out;
+}
 
 export function worstCaseCost(opts: {
 	model: string | null | undefined;
 	prompt: string;
 	turns: number;
+	pricing: PricingMap;
 }): number | null {
-	if (!opts.model || !(opts.model in PRICING)) return null;
-	const [inPer1M, outPer1M] = PRICING[opts.model];
+	if (!opts.model || !(opts.model in opts.pricing)) return null;
+	const [inPer1M, outPer1M] = opts.pricing[opts.model];
 	const inputTokens = Math.ceil(opts.prompt.length / 4) + 500 + 200 * opts.turns;
 	const outputTokens = 512 * opts.turns;
 	return (inputTokens * inPer1M) / 1e6 + (outputTokens * outPer1M) / 1e6;

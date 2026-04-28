@@ -2,9 +2,10 @@
 	import * as Dialog from "$lib/components/ui/dialog";
 	import { Button } from "$lib/components/ui/button";
 	import { Input } from "$lib/components/ui/input";
-	import type { Agent, PromptListItem } from "$lib/api";
+	import type { Agent, ModelInfo, PromptListItem } from "$lib/api";
 	import { agentStore } from "$lib/assets/AgentStore";
 	import { promptStore } from "$lib/assets/PromptStore";
+	import { modelRegistry, PROVIDERS, type Provider } from "$lib/assets/ModelRegistry";
 	import { ui } from "$lib/stores/ui.svelte";
 
 	interface Props {
@@ -17,13 +18,14 @@
 	let { open = $bindable(), setOpen, mode, initial, onSaved }: Props = $props();
 
 	let name = $state(initial?.name ?? "");
-	let provider = $state(initial?.provider ?? "openai");
+	let provider = $state<Provider>((initial?.provider as Provider | undefined) ?? "openai");
 	let model = $state(initial?.model ?? "");
 	let toolSet = $state(initial?.tool_set ?? "cube");
 	let promptId = $state(initial?.prompt_id ?? "");
 	let kind = $state(initial?.kind ?? "solver");
 	let configJson = $state(JSON.stringify(initial?.default_config ?? {}, null, 2));
 	let prompts = $state<PromptListItem[]>([]);
+	let models = $state<ModelInfo[]>([]);
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
 
@@ -35,18 +37,39 @@
 			console.error("AgentFormDialog: failed to load prompts", e);
 			error = `Failed to load prompts: ${(e as Error).message}`;
 		});
+		modelRegistry.list().then((ms) => (models = ms)).catch((e) => {
+			console.error("AgentFormDialog: failed to load models", e);
+			error = `Failed to load models: ${(e as Error).message}`;
+		});
 	});
 
 	$effect(() => {
 		if (initial) {
 			name = initial.name ?? "";
-			provider = initial.provider ?? "openai";
+			provider = (initial.provider as Provider | undefined) ?? "openai";
 			model = initial.model ?? "";
 			toolSet = initial.tool_set ?? "cube";
 			promptId = initial.prompt_id ?? "";
 			kind = initial.kind ?? "solver";
 			configJson = JSON.stringify(initial.default_config ?? {}, null, 2);
 		}
+	});
+
+	const providerModels = $derived(
+		models.filter(
+			(m) => (m.family === "openai" && provider === "openai")
+				|| (m.family === "anthropic" && provider === "claude_code"),
+		),
+	);
+
+	// Provider switch → snap model to a valid option (registry-aware,
+	// not a hardcoded map). On `fake` we clear it: fake driver runs
+	// modelless and rejects any value.
+	$effect(() => {
+		if (provider === "fake") { model = ""; return; }
+		if (providerModels.length === 0) return;
+		if (providerModels.some((m) => m.id === model || m.aliases.includes(model))) return;
+		model = providerModels[0].id;
 	});
 
 	async function onSubmit() {
@@ -99,14 +122,28 @@
 				<label class="grid gap-1">
 					<span class="text-muted-foreground">Provider</span>
 					<select bind:value={provider} class="border-border bg-background rounded-md border px-2 py-1">
-						<option value="openai">openai</option>
-						<option value="anthropic">anthropic</option>
-						<option value="fake">fake</option>
+						{#each PROVIDERS as p (p)}
+							<option value={p}>{p}</option>
+						{/each}
 					</select>
 				</label>
 				<label class="grid gap-1">
 					<span class="text-muted-foreground">Model</span>
-					<Input bind:value={model} data-testid="agent-model" />
+					{#if provider === "fake"}
+						<Input value="(none — fake driver)" disabled data-testid="agent-model" />
+					{:else if providerModels.length === 0}
+						<Input value="(loading…)" disabled data-testid="agent-model" />
+					{:else}
+						<select
+							bind:value={model}
+							class="border-border bg-background rounded-md border px-2 py-1"
+							data-testid="agent-model"
+						>
+							{#each providerModels as m (m.id)}
+								<option value={m.id}>{m.display_name} ({m.id})</option>
+							{/each}
+						</select>
+					{/if}
 				</label>
 				<label class="grid gap-1">
 					<span class="text-muted-foreground">Tool set</span>

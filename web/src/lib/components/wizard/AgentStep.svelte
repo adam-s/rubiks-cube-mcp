@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { Button } from "$lib/components/ui/button";
 	import { Input } from "$lib/components/ui/input";
-	import type { Agent } from "$lib/api";
+	import type { Agent, ModelInfo } from "$lib/api";
 	import { agentStore } from "$lib/assets/AgentStore";
+	import { modelRegistry, PROVIDERS, type Provider } from "$lib/assets/ModelRegistry";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { untrack } from "svelte";
 
@@ -16,16 +17,16 @@
 	}
 	let { agents, prompt_id, onCommit, onBack }: Props = $props();
 
-	// Provider → conventional default model. Driving model defaults from
-	// the provider eliminates the C3 "fake-provider agent saved with
-	// gpt-4o-mini" footgun: switch the provider, the model snaps to that
-	// provider's idiom (or empty for the local fake driver). User can
-	// override and the override persists across the session via wizardDraft.
-	const PROVIDER_MODEL_DEFAULTS: Record<string, string> = {
-		openai: "gpt-4o-mini",
-		claude_code: "claude-sonnet-4-5",
-		fake: "",
-	};
+	// Models come from /api/models (the YAML registry); the dropdown is
+	// filtered by the selected provider's family. The old hardcoded
+	// PROVIDER_MODEL_DEFAULTS map went away with this — registry is the
+	// single source of truth.
+	let models = $state<ModelInfo[]>([]);
+	$effect(() => {
+		modelRegistry.list().then((ms) => (models = ms)).catch((e) => {
+			console.error("AgentStep: failed to load models", e);
+		});
+	});
 
 	// Default mode: prefer "pick" when there are existing agents (the
 	// common path). Fall to "new" only when the workspace has nothing.
@@ -42,12 +43,10 @@
 			: agents[0]?.id ?? "",
 	);
 	let name = $state<string>(ui.wizardDraft.agent_name ?? "");
-	let provider = $state<string>(ui.wizardDraft.agent_provider ?? "openai");
-	let model = $state<string>(
-		ui.wizardDraft.agent_model
-			?? PROVIDER_MODEL_DEFAULTS[ui.wizardDraft.agent_provider ?? "openai"]
-			?? "",
+	let provider = $state<Provider>(
+		(ui.wizardDraft.agent_provider as Provider | undefined) ?? "openai",
 	);
+	let model = $state<string>(ui.wizardDraft.agent_model ?? "");
 	let toolSet = $state<string>(ui.wizardDraft.agent_tool_set ?? "cube");
 	let kind = $state<string>(ui.wizardDraft.agent_kind ?? "solver");
 	let submitting = $state(false);
@@ -57,22 +56,51 @@
 	let touchedName = $state(false);
 	let touchedModel = $state(false);
 
-	// Provider switch → snap model to that provider's idiom. We compare
-	// against the previous provider's default to avoid stomping a value
-	// the user explicitly typed; only auto-rewrite when the field still
-	// holds a stale default.
+	// Models for the currently selected provider, derived from the YAML
+	// registry. `family` is the catalog axis; the runtime driver is the
+	// `provider` field — the registry maps family→provider for us.
+	const providerModels = $derived(
+		models.filter(
+			(m) => (m.family === "openai" && provider === "openai")
+				|| (m.family === "anthropic" && provider === "claude_code"),
+			// fake driver runs without a model; nothing to list.
+		),
+	);
+
+	// Provider switch → snap model to the first option in the new
+	// family unless the current value is still valid there. The
+	// "stale-vs-explicit" heuristic the old PROVIDER_MODEL_DEFAULTS code
+	// tried to implement is no longer load-bearing now that the field is
+	// a closed dropdown — the user *can't* type a stale value into it.
 	let prevProvider = provider;
 	$effect(() => {
 		const cur = provider;
 		const prev = prevProvider;
 		if (cur === prev) return;
 		untrack(() => {
-			const stale = model === (PROVIDER_MODEL_DEFAULTS[prev] ?? "");
-			if (stale) model = PROVIDER_MODEL_DEFAULTS[cur] ?? "";
+			if (cur === "fake") {
+				model = "";
+			} else if (providerModels.length > 0) {
+				const ok = providerModels.some(
+					(m) => m.id === model || m.aliases.includes(model),
+				);
+				if (!ok) model = providerModels[0].id;
+			}
 			prevProvider = cur;
-			// Re-validate model touch state — touching it under one
-			// provider doesn't carry to the next.
 			touchedModel = false;
+		});
+	});
+
+	// First-load default: once models arrive, if `model` is still empty
+	// (no draft, no edit), seed it with the first option in the current
+	// provider family. Avoids the "Continue is greyed out and I don't
+	// know why" beat where the registry hadn't loaded yet.
+	$effect(() => {
+		if (model) return;
+		if (provider === "fake") return;
+		if (providerModels.length === 0) return;
+		untrack(() => {
+			model = providerModels[0].id;
 		});
 	});
 
@@ -171,21 +199,31 @@
 			<label class="grid gap-1">
 				<span class="text-muted-foreground">Provider <span class="req">*</span></span>
 				<select bind:value={provider} class="border-input bg-background h-8 rounded-md border px-2 text-xs" data-testid="wizard-agent-provider">
-					<option value="openai">openai</option>
-					<option value="claude_code">claude_code</option>
-					<option value="fake">fake</option>
+					{#each PROVIDERS as p (p)}
+						<option value={p}>{p}</option>
+					{/each}
 				</select>
 			</label>
 			<label class="grid gap-1">
 				<span class="text-muted-foreground">
 					Model {#if modelRequired}<span class="req">*</span>{:else}<span class="optional">(optional)</span>{/if}
 				</span>
-				<Input
-					bind:value={model}
-					data-testid="wizard-agent-model"
-					placeholder={PROVIDER_MODEL_DEFAULTS[provider] || "(none — fake provider)"}
-					onblur={() => (touchedModel = true)}
-				/>
+				{#if provider === "fake"}
+					<Input value="(none — fake driver)" disabled data-testid="wizard-agent-model" />
+				{:else if providerModels.length === 0}
+					<Input value="(loading…)" disabled data-testid="wizard-agent-model" />
+				{:else}
+					<select
+						bind:value={model}
+						class="border-input bg-background h-8 rounded-md border px-2 text-xs"
+						data-testid="wizard-agent-model"
+						onblur={() => (touchedModel = true)}
+					>
+						{#each providerModels as m (m.id)}
+							<option value={m.id}>{m.display_name} ({m.id})</option>
+						{/each}
+					</select>
+				{/if}
 				{#if touchedModel && modelMissing}<span class="field-err">{provider} requires a model.</span>{/if}
 			</label>
 			<label class="grid gap-1">

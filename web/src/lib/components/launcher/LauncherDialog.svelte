@@ -4,11 +4,12 @@
 	import { Input } from "$lib/components/ui/input";
 	import { Badge } from "$lib/components/ui/badge";
 	import { ui } from "$lib/stores/ui.svelte";
-	import { humanizeApiError, type Agent, type LaunchSpec, type PromptListItem } from "$lib/api";
+	import { humanizeApiError, type Agent, type LaunchSpec, type PromptListItem, type ModelInfo } from "$lib/api";
 	import { agentStore } from "$lib/assets/AgentStore";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { runStore } from "$lib/assets/RunStore";
-	import { worstCaseCost, cartesian, buildLaunchSpec, MAX_SWEEP_COMBOS } from "$lib/launcher/estimate";
+	import { modelRegistry, type Provider } from "$lib/assets/ModelRegistry";
+	import { worstCaseCost, cartesian, buildLaunchSpec, buildPricing, MAX_SWEEP_COMBOS } from "$lib/launcher/estimate";
 	import { log, logErr } from "$lib/debug";
 	import { onMount, onDestroy } from "svelte";
 
@@ -33,8 +34,9 @@
 	let mode = $state<"single" | "sweep">("single");
 	let agents = $state<Agent[]>([]);
 	let prompts = $state<PromptListItem[]>([]);
+	let models = $state<ModelInfo[]>([]);
 	let agentId = $state<string>("");
-	let provider = $state<string>("fake");
+	let provider = $state<Provider>("fake");
 	let model = $state<string>("");
 	let promptId = $state<string>("");
 	let promptVersionId = $state<string>("");
@@ -100,7 +102,35 @@
 			console.error("LauncherDialog: failed to load prompts", e);
 			loadError = `Failed to load prompts: ${(e as Error).message}`;
 		});
+		modelRegistry.list().then((ms) => (models = ms)).catch((e) => {
+			console.error("LauncherDialog: failed to load models", e);
+			loadError = `Failed to load models: ${(e as Error).message}`;
+		});
 	});
+
+	// Models for the currently selected provider. `fake` has a single
+	// catalog entry whose id IS "fake" — letting it through the dropdown
+	// silently sets `model="fake"` on the launch spec, which the harness
+	// rejects (the fake driver wants no model). Filter it out instead and
+	// rely on the existing fakeScenario UI to do the disambiguation.
+	const providerModels = $derived(
+		models.filter(
+			(m) => (m.family === "openai" && provider === "openai")
+				|| (m.family === "anthropic" && provider === "claude_code")
+				|| (m.family === "fake" && provider === "fake"),
+		),
+	);
+
+	// When provider flips, snap `model` to the first option in the new
+	// family unless the current value still resolves under the new family.
+	$effect(() => {
+		if (provider === "fake") { model = ""; return; }
+		if (providerModels.length === 0) return;
+		if (providerModels.some((m) => m.id === model || m.aliases.includes(model))) return;
+		model = providerModels[0].id;
+	});
+
+	const pricing = $derived(buildPricing(models));
 
 	$effect(() => {
 		if (!ui.launchDialogOpen) return;
@@ -124,7 +154,7 @@
 	const effectivePromptText = $derived(promptText || (selectedPrompt?.name ?? "") + " v" + (selectedPrompt?.version ?? ""));
 
 	const singleEstimate = $derived(
-		worstCaseCost({ model: effectiveModel, prompt: effectivePromptText, turns: maxTurns })
+		worstCaseCost({ model: effectiveModel, prompt: effectivePromptText, turns: maxTurns, pricing })
 	);
 
 	function parseValues(raw: string): string[] {
@@ -151,7 +181,7 @@
 		let total = 0;
 		for (const combo of sweepCombos) {
 			const m = (combo.model as string) ?? effectiveModel;
-			const c = worstCaseCost({ model: m, prompt: effectivePromptText, turns: maxTurns });
+			const c = worstCaseCost({ model: m, prompt: effectivePromptText, turns: maxTurns, pricing });
 			if (c === null) return null;
 			total += c;
 		}
@@ -301,7 +331,21 @@
 					</label>
 					<label class="grid gap-1">
 						<span class="text-muted-foreground">Model</span>
-						<Input bind:value={model} placeholder="gpt-4o-mini" data-testid="model-input" />
+						{#if provider === "fake"}
+							<Input value="(none — fake driver)" disabled data-testid="model-input" />
+						{:else if providerModels.length === 0}
+							<Input value="(loading…)" disabled data-testid="model-input" />
+						{:else}
+							<select
+								bind:value={model}
+								class="border-input bg-background h-8 rounded-md border px-2 text-xs"
+								data-testid="model-input"
+							>
+								{#each providerModels as m (m.id)}
+									<option value={m.id}>{m.display_name} ({m.id})</option>
+								{/each}
+							</select>
+						{/if}
 					</label>
 					{#if provider === "fake"}
 						<label class="grid gap-1">

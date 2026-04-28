@@ -3,10 +3,31 @@ import {
 	worstCaseCost,
 	cartesian,
 	buildLaunchSpec,
-	PRICING,
+	buildPricing,
+	type PricingMap,
 	type BuildSpecInput,
 } from "$lib/launcher/estimate";
+import type { ModelInfo } from "$lib/api";
 import { RunStore } from "$lib/assets/RunStore";
+
+// Minimal fixture mirroring the /api/models response shape. Only the
+// fields buildPricing reads are filled out; capabilities/series_color
+// are tagged so the fixture stays type-correct without coupling tests
+// to fields they don't exercise.
+function model(id: string, family: string, inUsd: number, outUsd: number, aliases: string[] = []): ModelInfo {
+	return {
+		id, family, display_name: id, aliases,
+		pricing: { input_per_million_usd: inUsd, output_per_million_usd: outUsd, cached_input_per_million_usd: null },
+		capabilities: { text: true, thinking: false, streaming: true, parallel_tools: true, structured_output: true, cache_input: false },
+		series_color: "--series-1", notes: "",
+	};
+}
+
+const FIXTURE_MODELS: ModelInfo[] = [
+	model("gpt-4o-mini", "openai", 0.15, 0.6, ["mini"]),
+	model("claude-haiku-4-5", "anthropic", 1.0, 5.0, ["haiku"]),
+];
+const PRICING: PricingMap = buildPricing(FIXTURE_MODELS);
 
 const baseInput: BuildSpecInput = {
 	workspace: "default",
@@ -26,17 +47,19 @@ const baseInput: BuildSpecInput = {
 
 describe("launcher estimate helpers", () => {
 	it("worstCaseCost returns null for unpriced model (estimate unavailable)", () => {
-		expect(worstCaseCost({ model: "made-up", prompt: "x", turns: 3 })).toBeNull();
+		expect(worstCaseCost({ model: "made-up", prompt: "x", turns: 3, pricing: PRICING })).toBeNull();
 	});
 
 	it("worstCaseCost is positive for priced models", () => {
-		const c = worstCaseCost({ model: "gpt-4o-mini", prompt: "hello", turns: 5 });
+		const c = worstCaseCost({ model: "gpt-4o-mini", prompt: "hello", turns: 5, pricing: PRICING });
 		expect(c! > 0).toBe(true);
 	});
 
-	it("PRICING table contains documented entries", () => {
-		expect(PRICING["haiku-4.5"]).toEqual([1.0, 5.0]);
-		expect(PRICING["gpt-4o"]).toEqual([2.5, 10.0]);
+	it("buildPricing exposes both canonical id and aliases", () => {
+		// Aliases pricing-equivalent so callers can pass either form.
+		expect(PRICING["claude-haiku-4-5"]).toEqual([1.0, 5.0]);
+		expect(PRICING["haiku"]).toEqual([1.0, 5.0]);
+		expect(PRICING["mini"]).toEqual([0.15, 0.6]);
 	});
 
 	it("cartesian of model:[a,b] seed:[1,2,3] is 6 combos", () => {

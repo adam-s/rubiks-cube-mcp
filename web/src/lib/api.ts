@@ -156,10 +156,32 @@ export interface RunNotes {
 	updated_ns: number;
 }
 
+// Mirrors the server-side dataclass in packages/observe/src/observe/models.py
+// (returned by GET /api/models). `family` is the catalog axis (openai /
+// anthropic / fake); the runtime *driver* (openai / claude_code / fake)
+// is a separate axis — see ModelRegistry.providerOf().
+export interface Capabilities {
+	text: boolean;
+	thinking: boolean;
+	streaming: boolean;
+	parallel_tools: boolean;
+	structured_output: boolean;
+	cache_input: boolean;
+}
+export interface Pricing {
+	input_per_million_usd: number;
+	output_per_million_usd: number;
+	cached_input_per_million_usd: number | null;
+}
 export interface ModelInfo {
-	provider: string;
-	model: string;
-	[k: string]: unknown;
+	id: string;
+	family: string;
+	display_name: string;
+	aliases: string[];
+	pricing: Pricing;
+	capabilities: Capabilities;
+	series_color: string;
+	notes: string;
 }
 
 // Phase 5: every workspace-channel message carries `epoch`/`seq`/`ts_ns`.
