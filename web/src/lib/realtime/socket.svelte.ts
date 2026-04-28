@@ -241,6 +241,33 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 			next.delete(msg.run_id);
 			ui.activeRuns = next;
 			void refresh();
+			// Nudge surfaces that fetch their own recent-runs window (e.g.
+			// PromptsView reads runStore.recent(ws, 200), distinct from this
+			// socket's 50). Without this bump the prompt-row chip stays
+			// stale until the user toggles views. Bumping only on completion
+			// (not on every event) keeps the noise bounded; the cost per
+			// run-end is one /prompts + one /agents + one /runs/recent
+			// refetch from listeners.
+			ui.bumpReload();
+		} else if (msg.type === "prompt_deleted") {
+			// If the deleted prompt was the user's active selection, clear
+			// it before bumping reload — otherwise the wizard / inspector
+			// re-fetch with a now-stale id and 404. The activePromptId
+			// setter cascades into clearing activePromptVersionId.
+			if (ui.activePromptId === msg.prompt_id) ui.activePromptId = null;
+			ui.bumpReload();
+		} else if (msg.type === "agent_deleted") {
+			if (ui.activeAgentId === msg.agent_id) ui.activeAgentId = null;
+			ui.bumpReload();
+		} else if (msg.type === "prompt_changed" || msg.type === "agent_changed") {
+			// CRUD broadcasts from the API — surface them across every tab
+			// listening on this workspace (the originating tab also receives
+			// its own message, which is fine: bumpReload() is idempotent and
+			// the local mutation handler may also have called it). Cost: one
+			// extra refetch on local-tab actions; benefit: cross-tab and
+			// cross-client (CLI / MCP / future agents) stay in sync without
+			// any caller having to explicitly broadcast.
+			ui.bumpReload();
 		}
 	}
 

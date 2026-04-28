@@ -273,12 +273,16 @@ def api_get_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
     "/api/workspaces/{workspace}/prompts/{prompt_id}",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_delete_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
+async def api_delete_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(prompt_id, "prompt id")
     if not _prompt_store.exists(prompt_id, workspace=workspace):
         raise HTTPException(status_code=404, detail=f"prompt not found: {prompt_id}")
     _prompt_store.delete(prompt_id, workspace=workspace)
+    await hub.publish_workspace(
+        workspace,
+        {"type": "prompt_deleted", "workspace": workspace, "prompt_id": prompt_id},
+    )
     return {"ok": True, "id": prompt_id}
 
 
@@ -286,19 +290,42 @@ def api_delete_prompt(workspace: str, prompt_id: str) -> dict[str, Any]:
     "/api/workspaces/{workspace}/prompts",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_save_prompt(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def api_save_prompt(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
-    if not body.get("name") or not isinstance(body.get("body"), str):
-        raise HTTPException(status_code=400, detail="name and body required")
+    # `body` field is always required. `name` is required when minting a new
+    # prompt, but for an existing prompt (id provided) we inherit it from
+    # the stored doc — that's what the +New version flow on the frontend
+    # relies on, since the dialog only knows the id and the new body.
+    if not isinstance(body.get("body"), str):
+        raise HTTPException(status_code=400, detail="body required")
+    name = body.get("name")
+    if not name:
+        prompt_id = body.get("id")
+        if not prompt_id:
+            raise HTTPException(status_code=400, detail="name required for new prompts")
+        try:
+            existing = _prompt_store.get(prompt_id, workspace=workspace)
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        name = existing.name
     prompt = _prompt_store.put(
         make_prompt_input(
             id=body.get("id"),
-            name=body["name"],
+            name=name,
             body=body["body"],
             variables=body.get("variables"),
             tags=body.get("tags"),
         ),
         workspace=workspace,
+    )
+    await hub.publish_workspace(
+        workspace,
+        {
+            "type": "prompt_changed",
+            "workspace": workspace,
+            "prompt_id": prompt.id,
+            "head_version_id": prompt.head_version_id,
+        },
     )
     return {
         "id": prompt.id,
@@ -335,7 +362,7 @@ def api_get_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     "/api/workspaces/{workspace}/agents",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_save_agent(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+async def api_save_agent(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     if not body.get("name") or not body.get("provider"):
         raise HTTPException(status_code=400, detail="name and provider required")
@@ -355,6 +382,10 @@ def api_save_agent(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str
         )
     except TypeError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    await hub.publish_workspace(
+        workspace,
+        {"type": "agent_changed", "workspace": workspace, "agent_id": agent.id},
+    )
     return _agent_dict(agent)
 
 
@@ -362,7 +393,7 @@ def api_save_agent(workspace: str, body: dict[str, Any] = Body(...)) -> dict[str
     "/api/workspaces/{workspace}/agents/{agent_id}",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_update_agent(
+async def api_update_agent(
     workspace: str, agent_id: str, body: dict[str, Any] = Body(...)
 ) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
@@ -386,6 +417,10 @@ def api_update_agent(
         agent = _agent_store.put(merged, workspace=workspace)
     except TypeError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    await hub.publish_workspace(
+        workspace,
+        {"type": "agent_changed", "workspace": workspace, "agent_id": agent.id},
+    )
     return _agent_dict(agent)
 
 
@@ -393,12 +428,16 @@ def api_update_agent(
     "/api/workspaces/{workspace}/agents/{agent_id}",
     dependencies=[Depends(assert_launch_allowed)],
 )
-def api_delete_agent(workspace: str, agent_id: str) -> dict[str, Any]:
+async def api_delete_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(agent_id, "agent id")
     if not _agent_store.exists(agent_id, workspace=workspace):
         raise HTTPException(status_code=404, detail=f"agent not found: {agent_id}")
     _agent_store.delete(agent_id, workspace=workspace)
+    await hub.publish_workspace(
+        workspace,
+        {"type": "agent_deleted", "workspace": workspace, "agent_id": agent_id},
+    )
     return {"ok": True, "id": agent_id}
 
 

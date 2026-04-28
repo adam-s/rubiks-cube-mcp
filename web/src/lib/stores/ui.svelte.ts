@@ -69,6 +69,39 @@ export interface SidebarFilters {
 	workspaces: Set<string>;
 }
 
+// Center-column toggle. "timeline" is the cube + timestrip + trace tree
+// (the original run-centric view). "prompts" is the prompt-centric view
+// where the prompt is the main subject and runs are listed under it.
+// Both views stay mounted so neither destroys the other's local state on
+// switch — see Shell.svelte.
+export type CenterViewMode = "timeline" | "prompts";
+
+// Wizard step ids. Order is fixed; the wizard *enters* at the deepest
+// step that already-active context satisfies (active prompt → enter at
+// "agent"; active prompt + active agent → enter at "run"; else "prompt").
+export type WizardStep = "prompt" | "agent" | "run";
+
+export interface WizardDraft {
+	// When non-null, the wizard is using an existing artifact rather than
+	// creating one. The "Save & exit" / "Continue" CTAs at that step are
+	// no-ops on the artifact and just advance.
+	prompt_id?: string | null;
+	prompt_version_id?: string | null;
+	prompt_body?: string;
+	prompt_name?: string;
+	prompt_tags?: string;
+	agent_id?: string | null;
+	agent_name?: string;
+	agent_provider?: string;
+	agent_model?: string;
+	agent_tool_set?: string;
+	agent_kind?: string;
+	run_max_turns?: number;
+	run_budget?: number;
+	run_seed?: number | null;
+	run_fake_scenario?: string;
+}
+
 function createUiStore() {
 	let selectedWorkspaceId = $state<string | null>(null);
 	let selectedSessionId = $state<string | null>(null);
@@ -92,7 +125,6 @@ function createUiStore() {
 	// rather than a boolean lets the dialog know exactly what it's acting
 	// on without a separate "current target" state.
 	let deleteWorkspaceTarget = $state<string | null>(null);
-	let librarySection = $state<"runs" | "prompts" | "agents">("runs");
 	let activeRuns = $state<Map<string, ActiveRunMeta>>(new Map());
 	let sidebarFilters = $state<SidebarFilters>({
 		providers: loadSet("filters.providers"),
@@ -104,15 +136,58 @@ function createUiStore() {
 	let playing = $state<boolean>(false);
 	let playbackSpeed = $state<number>(1);
 	let timecodeMode = $state<"wall" | "index">("wall");
+	// Replay mode: every individual cube move animates in full; the wall clock
+	// pauses while an animation is in flight (see TimeStrip RAF guard +
+	// CubePanel orchestrator). Persisted so a user who studies solves keeps the
+	// affordance across reloads.
+	let replayMode = $state<boolean>(loadLS<boolean>("replayMode", false));
+	// Transient signal from the cube orchestrator: true while a move (or queue
+	// of moves) is animating. Read by the timestrip's RAF loop to gate
+	// `currentT` advancement when replay mode is on. Never persisted.
+	let cubeAnimating = $state<boolean>(false);
 	// Bumped by destructive ops (delete run/workspace/etc) to nudge the
 	// Sidebar / Library lists to refetch. The websocket already covers run
 	// start/end; this is for events the WS doesn't broadcast.
 	let reloadVersion = $state<number>(0);
 
+	// Center-column view toggle. Persisted so the user lands back where
+	// they were on reload. Both views stay mounted in Shell so neither
+	// destroys the other's scroll / selection on switch.
+	let viewMode = $state<CenterViewMode>(loadLS<CenterViewMode>("viewMode", "timeline"));
+
+	// Active prompt/agent for the prompts view + wizard. These are
+	// *explicit user selections* — the PromptsView falls back to the
+	// selected run's prompt_id when this is null (see PromptsView.svelte).
+	let activePromptId = $state<string | null>(null);
+	let activePromptVersionId = $state<string | null>(null);
+	let activeAgentId = $state<string | null>(null);
+
+	// Unified create wizard. One dialog walks prompt → agent → run with
+	// each step optionally short-circuited if active context already
+	// satisfies it.
+	let wizardOpen = $state<boolean>(false);
+	let wizardStep = $state<WizardStep>("prompt");
+	let wizardDraft = $state<WizardDraft>({});
+
 	function persistFilters() {
 		saveSet("filters.providers", sidebarFilters.providers);
 		saveSet("filters.statuses", sidebarFilters.statuses);
 		saveSet("filters.workspaces", sidebarFilters.workspaces);
+	}
+
+	// When the focused run changes, the playback state of the prior run is
+	// stale by definition: its currentT is a wall-clock value in another run's
+	// nanosecond range, `playing` would carry over and silently auto-resume,
+	// `cubeAnimating` could be stuck true if a tween was mid-flight, and the
+	// RAF loop's `lastFrame` would be from minutes ago and the next tick would
+	// jump forward by a giant dt. Reset all four atomically here so every
+	// run-switch entry point (selectedRunId setter, focused setter, workspace
+	// switch) can call this without re-deriving the rule.
+	function resetPlaybackOnRunSwitch() {
+		currentT = null;
+		selectedEventId = null;
+		playing = false;
+		cubeAnimating = false;
 	}
 
 	return {
@@ -134,11 +209,22 @@ function createUiStore() {
 			selectedRunId = null;
 			selectedEventId = null;
 			focused = null;
+			// activePromptId / activeAgentId / activePromptVersionId are
+			// also workspace-scoped — a prompt id from workspace A is
+			// meaningless under workspace B and would cause PromptDetail
+			// to issue `GET /api/workspaces/B/prompts/<A's prompt id>`,
+			// which 404s. Clear them alongside the run-shaped state.
+			activePromptId = null;
+			activePromptVersionId = null;
+			activeAgentId = null;
+			resetPlaybackOnRunSwitch();
 		},
 		get selectedSessionId() { return selectedSessionId; },
 		set selectedSessionId(v) { selectedSessionId = v; },
 		get selectedRunId() { return selectedRunId; },
 		set selectedRunId(v) {
+			if (v === selectedRunId) return;
+			resetPlaybackOnRunSwitch();
 			selectedRunId = v;
 			if (v) focused = { kind: "run", id: v, session_id: selectedSessionId ?? undefined, workspace: selectedWorkspaceId ?? undefined };
 			else if (focused?.kind === "run") focused = null;
@@ -158,7 +244,11 @@ function createUiStore() {
 		get searchQuery() { return searchQuery; },
 		set searchQuery(v) { searchQuery = v; },
 		get autoFollow() { return autoFollow; },
-		set autoFollow(v) { autoFollow = v; },
+		set autoFollow(v) {
+			if (v === autoFollow) return;
+			log("ui.autoFollow.set", v ? "engaged" : "disengaged (manual scrub)", () => ({ from: autoFollow, to: v }));
+			autoFollow = v;
+		},
 		get mobileNavOpen() { return mobileNavOpen; },
 		set mobileNavOpen(v) { mobileNavOpen = v; },
 		get sidebarWidth() { return sidebarWidth; },
@@ -174,6 +264,15 @@ function createUiStore() {
 
 		get focused() { return focused; },
 		set focused(v) {
+			// Reset playback only when the underlying *run identity* changes.
+			// Transitioning run→event (focusing an event within the same
+			// run) must NOT reset — playback continues on the same run.
+			// This setter writes `selectedRunId = v.id` via the closure var
+			// (bypassing the selectedRunId setter), so the reset must live
+			// here too for the RunRow click path.
+			if (v?.kind === "run" && v.id !== selectedRunId) {
+				resetPlaybackOnRunSwitch();
+			}
 			focused = v;
 			if (v?.kind === "run") {
 				selectedRunId = v.id;
@@ -203,8 +302,6 @@ function createUiStore() {
 		set newWorkspaceDialogOpen(v) { newWorkspaceDialogOpen = v; },
 		get deleteWorkspaceTarget() { return deleteWorkspaceTarget; },
 		set deleteWorkspaceTarget(v) { deleteWorkspaceTarget = v; },
-		get librarySection() { return librarySection; },
-		set librarySection(v) { librarySection = v; },
 		get activeRuns() { return activeRuns; },
 		set activeRuns(v) { activeRuns = v; },
 		get sidebarFilters() { return sidebarFilters; },
@@ -229,10 +326,27 @@ function createUiStore() {
 			log("ui.playing.set", "write", () => ({ from: playing, to: v, stack: new Error().stack?.split("\n").slice(1, 6).join(" | ") }));
 			playing = v;
 		},
+		// Unified write for "user just launched a run, start playing in
+		// real time as events arrive". autoFollow keeps the playhead
+		// pinned to the live tail; playing=true wakes the RAF loop so the
+		// cube animates continuously between events. Both are cleared by
+		// manual scrub (TimeStrip + Header handlers) and by run completion.
+		startLivePlayback() {
+			log("ui.startLivePlayback", "called", () => ({ wasPlaying: playing, wasFollowing: autoFollow }));
+			autoFollow = true;
+			playing = true;
+		},
 		get playbackSpeed() { return playbackSpeed; },
 		set playbackSpeed(v) { playbackSpeed = v; },
 		get timecodeMode() { return timecodeMode; },
 		set timecodeMode(v) { timecodeMode = v; },
+		get replayMode() { return replayMode; },
+		set replayMode(v) {
+			replayMode = v;
+			saveLS("replayMode", v);
+		},
+		get cubeAnimating() { return cubeAnimating; },
+		set cubeAnimating(v) { cubeAnimating = v; },
 
 		toggleExpanded(id: string) {
 			const next = new Set(expandedEventIds);
@@ -269,6 +383,72 @@ function createUiStore() {
 
 		get reloadVersion() { return reloadVersion; },
 		bumpReload() { reloadVersion += 1; },
+
+		get viewMode() { return viewMode; },
+		set viewMode(v) {
+			if (v === viewMode) return;
+			viewMode = v;
+			saveLS("viewMode", v);
+		},
+		toggleViewMode() {
+			this.viewMode = viewMode === "timeline" ? "prompts" : "timeline";
+		},
+
+		get activePromptId() { return activePromptId; },
+		set activePromptId(v) {
+			if (v === activePromptId) return;
+			activePromptId = v;
+			// Clear the version pin when the prompt itself changes — a
+			// version id is meaningless against a different prompt.
+			if (activePromptVersionId !== null) activePromptVersionId = null;
+		},
+		get activePromptVersionId() { return activePromptVersionId; },
+		set activePromptVersionId(v) { activePromptVersionId = v; },
+		get activeAgentId() { return activeAgentId; },
+		set activeAgentId(v) { activeAgentId = v; },
+
+		get wizardOpen() { return wizardOpen; },
+		set wizardOpen(v) {
+			wizardOpen = v;
+			if (!v) wizardDraft = {};
+		},
+		get wizardStep() { return wizardStep; },
+		set wizardStep(v) { wizardStep = v; },
+		get wizardDraft() { return wizardDraft; },
+		set wizardDraft(v) { wizardDraft = v; },
+
+		// Open the wizard at the deepest step the *given* context satisfies.
+		// Callers pass an explicit hint — usually `{}` for a "+ New" button
+		// from a generic surface, or `{ promptId: ... }` to lock a step.
+		// The wizard reads ui.activePromptId / ui.activeAgentId as fallback,
+		// so the hint is only needed when the caller knows more than the
+		// store (e.g. PromptInspector's "Use in new run" wants the version
+		// pinned even when activePromptId already points at the same prompt).
+		openWizard(hint?: {
+			promptId?: string | null;
+			promptVersionId?: string | null;
+			agentId?: string | null;
+			startAt?: WizardStep;
+		}) {
+			const pid = hint?.promptId ?? activePromptId;
+			const aid = hint?.agentId ?? activeAgentId;
+			const draft: WizardDraft = {
+				prompt_id: pid ?? undefined,
+				prompt_version_id: hint?.promptVersionId ?? activePromptVersionId ?? undefined,
+				agent_id: aid ?? undefined,
+			};
+			wizardDraft = draft;
+			if (hint?.startAt) {
+				wizardStep = hint.startAt;
+			} else if (pid && aid) {
+				wizardStep = "run";
+			} else if (pid) {
+				wizardStep = "agent";
+			} else {
+				wizardStep = "prompt";
+			}
+			wizardOpen = true;
+		},
 	};
 }
 

@@ -18,6 +18,10 @@ web/build/
 web/.svelte-kit/
 web/.snapshots/
 web/scripts/_steps/
+web/scripts/_iter/
+web/scripts/_states/
+web/test-results/
+docs/temp/
 
 # Editor / OS
 .DS_Store

@@ -10,6 +10,9 @@
 	import LauncherDialog from "$lib/components/launcher/LauncherDialog.svelte";
 	import NewWorkspaceDialog from "$lib/components/topbar/NewWorkspaceDialog.svelte";
 	import DeleteWorkspaceDialog from "$lib/components/topbar/DeleteWorkspaceDialog.svelte";
+	import ViewToggle from "$lib/components/shell/ViewToggle.svelte";
+	import PromptsView from "$lib/components/prompts/PromptsView.svelte";
+	import CreateWizard from "$lib/components/wizard/CreateWizard.svelte";
 	import { log } from "$lib/debug";
 
 	log("Shell.init", "script ran", () => ({ launchOpen: ui.launchDialogOpen }));
@@ -84,7 +87,18 @@
 			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tgt?.isContentEditable) return;
 			if (document.querySelector('[data-slot="dialog-content"]')) return;
 			e.preventDefault();
-			ui.launchDialogOpen = true;
+			// Wizard reads active context to enter at the deepest pre-satisfied step.
+			ui.openWizard();
+			return;
+		}
+		// Cmd/Ctrl-Shift-P toggles the center-column view (timeline ↔ prompts).
+		if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "p" || e.key === "P")) {
+			const tgt = e.target as HTMLElement | null;
+			const tag = tgt?.tagName;
+			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tgt?.isContentEditable) return;
+			if (document.querySelector('[data-slot="dialog-content"]')) return;
+			e.preventDefault();
+			ui.toggleViewMode();
 			return;
 		}
 		if (e.key !== "Escape") return;
@@ -116,27 +130,37 @@
 		<TopBar {events} {status} />
 		<div class="flex flex-1 min-h-0 overflow-hidden">
 			<div class="center-col flex flex-1 min-w-0 flex-col overflow-hidden">
-				{#if hasFocusedRun && ui.selectedSessionId}
-					<div class="cube-slot">
-						<CubePanel events={focusEvents} />
-					</div>
-					<div class="time-slot">
-						<TimeStrip events={focusEvents} />
-					</div>
-					<div class="trace-slot">
-						<TraceTree events={focusEvents} />
-					</div>
-				{:else}
-					<div class="cube-slot ghost-slot" data-testid="empty-cube-slot">
-						<CubePanel events={[]} ghost />
-					</div>
-					<div class="time-slot ghost-slot" data-testid="empty-time-slot">
-						<TimeStrip events={[]} />
-					</div>
-					<div class="trace-slot ghost-slot" data-testid="empty-trace-slot">
-						<div class="trace-empty-hint">event stream — pick a run to populate</div>
-					</div>
-				{/if}
+				<ViewToggle />
+				<!-- Both views are kept mounted; only the active one is
+				     visible. Toggling preserves scroll position, list
+				     selection, and any non-store-backed local state in the
+				     hidden view. -->
+				<div class="view view-timeline" class:hidden={ui.viewMode !== "timeline"} data-testid="view-timeline">
+					{#if hasFocusedRun && ui.selectedSessionId}
+						<div class="cube-slot">
+							<CubePanel events={focusEvents} />
+						</div>
+						<div class="time-slot">
+							<TimeStrip events={focusEvents} />
+						</div>
+						<div class="trace-slot">
+							<TraceTree events={focusEvents} />
+						</div>
+					{:else}
+						<div class="cube-slot ghost-slot" data-testid="empty-cube-slot">
+							<CubePanel events={[]} ghost />
+						</div>
+						<div class="time-slot ghost-slot" data-testid="empty-time-slot">
+							<TimeStrip events={[]} />
+						</div>
+						<div class="trace-slot ghost-slot" data-testid="empty-trace-slot">
+							<div class="trace-empty-hint">event stream — pick a run to populate</div>
+						</div>
+					{/if}
+				</div>
+				<div class="view view-prompts" class:hidden={ui.viewMode !== "prompts"} data-testid="view-prompts">
+					<PromptsView />
+				</div>
 			</div>
 			<Inspector events={focusEvents} />
 		</div>
@@ -147,12 +171,27 @@
 	<LauncherDialog prefill={ui.launchPrefill ?? undefined} />
 {/if}
 
+<CreateWizard />
 <NewWorkspaceDialog />
 <DeleteWorkspaceDialog />
 
 <style>
 	.center-col {
 		background: var(--surface-1);
+	}
+	.view {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+	.view.hidden {
+		/* `display: none` so layout doesn't reserve space and CSS-driven
+		   intrinsic sizes (cube panel measuring its container) collapse
+		   correctly when the view comes back. State stays alive because
+		   the components are still mounted; the CSS just hides them. */
+		display: none;
 	}
 	.cube-slot {
 		flex: 1 1 auto;

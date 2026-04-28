@@ -151,12 +151,10 @@
 	--row-tall: 28px;
 	--cube-cell: 28px;
 	--cube-grid-tile: 32px;
-	--cube-gizmo: 42px;
 	--strip-grid-tile: 40px;
 	--strip-thumb-w: 64px;
 	--strip-thumb-h: 48px;
 	--strip-thumb-center: -32px; /* = strip-thumb-w / -2; keep paired. */
-	--strip-hist-h: 36px;
 	--strip-states-h: 56px;
 	--strip-playback-ms: 6000;
 }
@@ -452,124 +450,131 @@ body {
 	}
 	.dash-follow:hover { color: var(--text-primary); }
 
-	/* Filter row — compact tool toggles, closer to Blender/AE header strips */
+	/* Filter row.
+	 *
+	 * The chips reuse the dashboard's existing color-as-text idiom: in
+	 * RunRow, the verdict word `solved` is rendered green, `error` red,
+	 * etc. (.dash-runrow .verdict[data-verdict=...]). The cube-status,
+	 * trace-row severity, and metric tracks all carry color the same way
+	 * — through the text/glyph itself, not through a bordered box.
+	 *
+	 * So a filter chip is just a colored word. No swatch, no border, no
+	 * fill. Inactive: the chip's color dimmed toward muted. Hover:
+	 * brighter. Active: full color + 1px underline accent (same affordance
+	 * the .dash-tab uses on its active state). The result reads as a
+	 * legend of clickable values that match the colored verdicts they
+	 * filter, instead of a row of badge-shaped buttons.
+	 */
+	/* Filter chips follow the Badge primitive's contract (see
+	 * web/src/lib/components/ui/badge/badge.svelte) so a chip and a V2 /
+	 * SOLVER badge live in the same family — same height, padding, font,
+	 * border, and corner radius.
+	 *
+	 * Rest    = `outline` variant: 1px border-soft, transparent fill,
+	 *           text-secondary.
+	 * Hover   = `outline` hover: border-element, text-primary.
+	 * Active  = filter-specific: border + tint background pull from the
+	 *           chip's status/provider color so a selected chip
+	 *           announces both *that* it's on and *which color* it
+	 *           represents (matches the colored verdict word in RunRow,
+	 *           so toggling `solved` and seeing a `solved` row read as
+	 *           the same green).
+	 *
+	 * The 6×6 swatch sits inside, on the left, the only addition over a
+	 * plain Badge — chips need a color identity and badges don't.
+	 */
 	.dash-filter-row {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 		padding: 8px;
 		border-bottom: 1px solid var(--border-soft);
-		background: var(--surface-0);
-		font-family: var(--font-mono);
-		font-size: 10px;
-		letter-spacing: 0;
-		color: var(--text-muted);
-		line-height: 1;
+		background: var(--surface-subtle); /* rgb(36, 36, 36) — hsl(0 0% 14%) */
 	}
 	.dash-filter-group {
 		display: flex;
 		align-items: flex-start;
-		gap: 8px;
+		gap: 10px;
 	}
-	.dash-filter-group .dash-filter-label {
+	.dash-filter-label {
 		flex: 0 0 56px;
-		/* Pad-down to align with the first row of chips when the label is
-		   shorter than a chip's hit-target. Without this the uppercase
-		   label sits flush against the chip's top edge and reads as
-		   floating; 6px keeps it on the chip's text baseline. */
-		padding-top: 6px;
+		/* Pad-down so the uppercase glyphs land on the chip-text baseline
+		   (chip is 18px tall — same as Badge — with 10px text). */
+		padding-top: 4px;
 		text-align: left;
+		font-family: var(--font-mono);
+		font-size: 10px;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-disabled);
 	}
-	/* Chips form their own 2-column grid inside the row. Wrapping happens
-	   inside this box, so the second row of chips stays aligned with the
-	   first instead of flowing back under the label column. Two columns
-	   gives a tidy, predictable shape regardless of how many chips a group
-	   carries (5 statuses → 3 + 2; 3 providers → 2 + 1). */
 	.dash-filter-chips {
 		flex: 1 1 0;
 		min-width: 0;
-		display: grid;
-		grid-template-columns: 1fr 1fr;
+		display: flex;
+		flex-wrap: wrap;
 		gap: 4px;
 	}
-	.dash-filter-label {
-		color: var(--text-disabled);
-		text-transform: uppercase;
-		font-size: 10px;
-		letter-spacing: 0.06em;
-	}
-	/* Each chip carries a `--chip-color` set by attribute selector below.
-	   The 6px round dot uses it (always visible; dim when inactive,
-	   solid when active), the active fill tints with that color, and the
-	   border lights up with it on focus / active. The chip itself is
-	   borderless until hover so a row of chips reads as a clean strip
-	   rather than a noisy fence of boxes. */
 	.dash-filter-word {
 		--chip-color: var(--text-muted);
+		/* Badge contract: h-[18px] px-1.5 text-[10px] uppercase
+		   font-medium tracking-[0.04em] rounded-md border. */
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		height: var(--row-compact);
-		padding: 0 8px;
+		height: 18px;
+		padding: 0 6px;
 		margin: 0;
-		font: inherit;
-		font-size: 11px;
+		font-size: 10px;
+		font-weight: 500;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
 		color: var(--text-secondary);
 		background: transparent;
-		border: 1px solid transparent;
+		border: 1px solid var(--border-soft);
 		border-radius: var(--radius-md);
 		cursor: pointer;
-		overflow: hidden;
-		text-overflow: ellipsis;
 		white-space: nowrap;
 		transition:
 			background var(--motion-quick) var(--ease-out),
 			border-color var(--motion-quick) var(--ease-out),
-			color var(--motion-quick) var(--ease-out),
-			transform var(--motion-snap) var(--ease-out);
+			color var(--motion-quick) var(--ease-out);
 	}
-	/* Box-style indicator: a small square swatch in the chip's color. The
-	   square reads as a "color sample" rather than a generic dot, which
-	   matches the rest of the dashboard's box-and-grid visual language
-	   (timestrip thumbs, face histograms, dopesheet clips). */
+	/* Color identity — a small square swatch matching the
+	   box-and-grid visual language (timestrip thumbs, dopesheet clips). */
 	.dash-filter-word::before {
 		content: "";
 		display: inline-block;
-		width: 8px; height: 8px;
-		border-radius: 0;
+		flex: 0 0 6px;
+		width: 6px; height: 6px;
 		background: var(--chip-color);
-		opacity: 0.65;
-		flex: 0 0 8px;
-		box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4) inset;
-		pointer-events: none;
-		transition: opacity var(--motion-quick) var(--ease-out), box-shadow var(--motion-quick) var(--ease-out);
+		opacity: 0.7;
+		transition: opacity var(--motion-quick) var(--ease-out);
 	}
 	.dash-filter-word:hover {
-		background: var(--surface-2);
-		border-color: var(--border-hard);
+		border-color: var(--border-element);
 		color: var(--text-primary);
 	}
-	.dash-filter-word:hover::before { opacity: 0.85; }
-	.dash-filter-word:active { transform: translateY(1px); }
+	.dash-filter-word:hover::before { opacity: 1; }
+	.dash-filter-word:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
 	.dash-filter-word.active {
-		/* Tint the chip with its own color at low alpha + light up the
-		   border. The dot pops to full opacity with a bright ring. */
-		background: color-mix(in oklch, var(--chip-color) 22%, var(--surface-2));
+		/* Tint background with chip color, brighten the border to match.
+		   Keeps the same 18px height — no shift between rest and active. */
+		background: color-mix(in oklch, var(--chip-color) 18%, var(--surface-element));
 		border-color: var(--chip-color);
 		color: var(--text-primary);
 	}
-	.dash-filter-word.active::before {
-		opacity: 1;
-		box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
-	}
-	/* Status palette */
+	.dash-filter-word.active::before { opacity: 1; }
+	/* Status palette — same tokens RunRow.verdict uses. */
 	.dash-filter-word[data-status="live"]      { --chip-color: var(--status-live); }
 	.dash-filter-word[data-status="solved"]    { --chip-color: var(--status-ok); }
 	.dash-filter-word[data-status="error"]     { --chip-color: var(--status-error); }
 	.dash-filter-word[data-status="cancelled"] { --chip-color: var(--status-cancel); }
 	.dash-filter-word[data-status="abandoned"] { --chip-color: var(--status-warn); }
-	/* Provider palette — pulled from the existing series tokens so the
-	   sidebar's color language is consistent with the timestrip tracks. */
+	/* Provider palette — series tokens, matching timestrip metric tracks. */
 	.dash-filter-word[data-provider="openai"]      { --chip-color: var(--series-4); }
 	.dash-filter-word[data-provider="claude_code"] { --chip-color: var(--series-7); }
 	.dash-filter-word[data-provider="fake"]        { --chip-color: var(--series-5); }
@@ -625,6 +630,7 @@ body {
 	top: calc(100% + 4px);
 	left: 0;
 	min-width: 160px;
+	max-width: 280px;
 	background: var(--surface-2);
 	border: 1px solid var(--border-element);
 	border-radius: var(--radius-lg);
@@ -632,6 +638,12 @@ body {
 	z-index: var(--z-popover);
 	padding: 2px 0;
 	overflow: hidden;
+}
+.dash-ws-list {
+	display: flex; flex-direction: column;
+	max-height: 360px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 .dash-ws-item {
 	height: var(--row-default);
@@ -642,6 +654,9 @@ body {
 	font-size: 12px;
 	color: var(--text-secondary);
 	text-align: left; cursor: pointer;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	transition: background var(--motion-snap) var(--ease-out);
 }
 .dash-ws-item:hover { background: var(--surface-3); color: var(--text-primary); }

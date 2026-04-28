@@ -7,7 +7,7 @@
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
 	import FilterChips from "./FilterChips.svelte";
 	import RunRow from "./RunRow.svelte";
-	import LibraryList from "$lib/components/library/LibraryList.svelte";
+	import WorkspaceTree from "$lib/components/library/WorkspaceTree.svelte";
 
 	let loadedWorkspaces = false;
 	let workspaceSocket = $state<WorkspaceSocket | null>(null);
@@ -88,10 +88,6 @@
 
 	type Tab = "runs" | "library";
 	let tab = $state<Tab>("runs");
-
-	$effect(() => {
-		if (tab === "library" && ui.librarySection === "runs") ui.librarySection = "prompts";
-	});
 </script>
 
 {#if ui.mobileNavOpen}
@@ -155,6 +151,6 @@
 			{/if}
 		</div>
 	{:else}
-		<LibraryList />
+		<WorkspaceTree />
 	{/if}
 </aside>

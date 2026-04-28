@@ -7,9 +7,8 @@
 <button
 	type="button"
 	onclick={() => {
-		log("LaunchButton.click", "clicked", () => ({ before: ui.launchDialogOpen }));
-		ui.launchDialogOpen = true;
-		log("LaunchButton.click", "set true", () => ({ after: ui.launchDialogOpen }));
+		log("LaunchButton.click", "clicked", () => ({ activePromptId: ui.activePromptId, activeAgentId: ui.activeAgentId }));
+		ui.openWizard();
 	}}
 	data-testid="launch-button"
 	class="lb"

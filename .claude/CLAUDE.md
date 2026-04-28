@@ -30,6 +30,13 @@ thing; behavioral changes need `pnpm e2e`. Patches that escape into the
 running app earn a regression test before they're called done — not
 because tests are mandatory, because *that specific bug* shouldn't return.
 
+**Match the existing vocabulary.** Before reaching for a primitive, find
+the nearest sibling already doing the same thing and copy its choice —
+icon set, prop shape, class name, density token, motion timing. Caret
+and chevron are the same affordance; pick whichever the codebase
+already uses and don't introduce a parallel one. New file diverging
+from siblings is a smell; if you have a reason, justify it in the diff.
+
 ### Stack traces are mechanical
 
 When a stack trace is in hand, instrumentation is not a "best guess"

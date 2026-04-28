@@ -107,6 +107,10 @@
 		const id = agent.id;
 		try {
 			await agentStore.delete(id, { workspace });
+			// Mirror PromptInspector.onDelete: clear active id alongside
+			// focused so any consumer keyed on `ui.activeAgentId` doesn't
+			// re-fetch a deleted entity.
+			if (ui.activeAgentId === id) ui.activeAgentId = null;
 			ui.focused = null;
 			ui.bumpReload();
 		} catch (e) {

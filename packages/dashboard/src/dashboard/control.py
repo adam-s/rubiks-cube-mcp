@@ -422,6 +422,19 @@ async def launch(
         # Apply axes overrides at the spec layer so both providers honor them.
         combo_model = combo.get("model", spec.model)
 
+        # Validate provider-specific requirements SYNCHRONOUSLY, before
+        # spawning the async _drive. Earlier this check lived inside
+        # `_drive` for the openai branch (line 519 below); by the time
+        # _drive runs the launch endpoint has already returned 200 with
+        # a run_id, so any validation error is invisible to the caller
+        # — the run silently never actually starts. Hoist it here so
+        # /runs honestly 400s on bad specs.
+        if provider_name == "openai" and not combo_model:
+            raise HTTPException(
+                status_code=400,
+                detail="openai provider requires a model",
+            )
+
         if provider_name == "claude_code":
             kind = "claude_code"
 

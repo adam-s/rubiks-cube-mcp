@@ -27,6 +27,11 @@
 			const ws = ui.selectedWorkspaceId ?? "default";
 			const p = await promptStore.put({ workspace: ws, prompt: { id: promptId, body } });
 			onCreated?.(p);
+			// Notify other surfaces (PromptDetail in the prompts view,
+			// WorkspaceTree, the wizard's pickers) that the prompts list
+			// changed. Without this, those surfaces show a stale version
+			// count until the user navigates away and back.
+			ui.bumpReload();
 			setOpen(false);
 		} catch (e) {
 			error = (e as Error).message;

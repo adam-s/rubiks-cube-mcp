@@ -6,6 +6,7 @@
 	import { Button } from "$lib/components/ui/button";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
+	import { runsForPrompt, versionStats as deriveVersionStats, formatStatsChip } from "$lib/derive/promptStats";
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	let NewVersionDialog = $state<any>(null);
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,7 +21,6 @@
 	let prompt = $state<Prompt | null>(null);
 	let error = $state<string | null>(null);
 	let selectedVersionId = $state<string | null>(null);
-	let showAll = $state(false);
 	let versionDialogOpen = $state(false);
 	let compareOpen = $state(false);
 	let reload = $state(0);
@@ -60,43 +60,19 @@
 	const versions = $derived(prompt ? [...prompt.versions].sort((a, b) => b.version - a.version) : []);
 	const selected = $derived(versions.find((v) => v.id === selectedVersionId) ?? versions[0] ?? null);
 	const headVersion = $derived(versions.find((v) => v.id === prompt?.head_version_id) ?? null);
-	const bodyPreview = $derived.by(() => {
-		if (!selected) return "";
-		if (showAll || selected.body.length < 400) return selected.body;
-		return selected.body.slice(0, 400) + "…";
-	});
 
 	const promptRuns = $derived.by(() => {
 		const pid = prompt?.id;
 		if (!pid) return [] as RecentRun[];
-		return recentRuns.filter((r) => {
-			const m = r.meta;
-			return typeof m?.prompt_id === "string" && m.prompt_id === pid;
-		});
+		return runsForPrompt(recentRuns, pid);
 	});
 
-	const versionStats = $derived.by(() => {
-		const map = new Map<string, { n: number; solved: number; cost: number; costN: number }>();
-		for (const r of promptRuns) {
-			const m = r.meta;
-			const vid = typeof m?.prompt_version_id === "string" ? m.prompt_version_id : null;
-			if (!vid) continue;
-			const e = map.get(vid) ?? { n: 0, solved: 0, cost: 0, costN: 0 };
-			e.n++;
-			if (r.status === "solved") e.solved++;
-			if (typeof m?.cost_usd === "number") { e.cost += m.cost_usd as number; e.costN++; }
-			map.set(vid, e);
-		}
-		return map;
-	});
+	const versionStats = $derived(deriveVersionStats(promptRuns));
 
 	function chipFor(vid: string): string | null {
 		const s = versionStats.get(vid);
-		if (!s || s.n === 0) return null;
-		const pct = Math.round((s.solved / s.n) * 100);
-		const avg = s.costN === 0 ? 0 : s.cost / s.costN;
-		const avgStr = avg === 0 ? "" : avg < 0.01 ? ` · avg $${avg.toFixed(4)}` : ` · avg $${avg.toFixed(3)}`;
-		return `${s.n} run${s.n === 1 ? "" : "s"} · ${pct}% solved${avgStr}`;
+		if (!s) return null;
+		return formatStatsChip(s);
 	}
 
 	function onVersionClick(e: MouseEvent, vid: string) {
@@ -127,8 +103,10 @@
 
 	function useInNewRun() {
 		if (!prompt || !selected) return;
-		ui.launchPrefill = { prompt_id: prompt.id, prompt_version_id: selected.id, mode: "single" };
-		ui.launchDialogOpen = true;
+		// Wizard opens at "agent" with the prompt locked since we have an
+		// active prompt (and the version pinned to the one the user is
+		// looking at, not just the head).
+		ui.openWizard({ promptId: prompt.id, promptVersionId: selected.id });
 	}
 
 	function onNewVersion(p: typeof prompt) {
@@ -157,6 +135,11 @@
 		const id = prompt.id;
 		try {
 			await promptStore.delete(id, { workspace });
+			// Clear every reference to this prompt before bumping reload —
+			// otherwise PromptDetail's effect (gated on `effectivePromptId
+			// = ui.activePromptId ?? fallback`) re-fires with a stale id
+			// and 404-retries the deleted prompt's GET.
+			if (ui.activePromptId === id) ui.activePromptId = null;
 			ui.focused = null;
 			ui.bumpReload();
 		} catch (e) {
@@ -218,14 +201,7 @@
 
 		<div class="grid gap-1">
 			<div class="text-muted-foreground uppercase tracking-wide">Body</div>
-			<pre class="border-border bg-background max-h-48 overflow-auto whitespace-pre-wrap rounded-md border p-2 font-mono text-[10px]">{bodyPreview}</pre>
-			{#if selected.body.length >= 400}
-				<button
-					type="button"
-					class="text-primary text-left underline"
-					onclick={() => (showAll = !showAll)}
-				>{showAll ? "show less" : "show all"}</button>
-			{/if}
+			<pre class="border-border bg-background max-h-48 overflow-auto whitespace-pre-wrap rounded-md border p-2 font-mono text-[10px]">{selected.body}</pre>
 		</div>
 
 		<div class="flex flex-col gap-1.5">

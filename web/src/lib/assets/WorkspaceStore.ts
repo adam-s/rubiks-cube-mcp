@@ -1,10 +1,17 @@
 import { apiFetch, type Workspace } from "$lib/api";
+import { dedupe } from "./dedup";
 
 export class WorkspaceStore {
+	private listDedup = dedupe<Workspace[]>();
+
 	constructor(private fetchFn?: typeof fetch) {}
 
 	list(): Promise<Workspace[]> {
-		return apiFetch<Workspace[]>(`/api/workspaces`, undefined, this.fetchFn);
+		// Multiple components (TopBar, Sidebar) read this on mount and on
+		// every reloadVersion bump. Dedup collapses simultaneous callers.
+		return this.listDedup.run("all", () =>
+			apiFetch<Workspace[]>(`/api/workspaces`, undefined, this.fetchFn),
+		);
 	}
 
 	get(id: string): Promise<Workspace> {

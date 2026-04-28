@@ -12,7 +12,6 @@
 	import MomentTrack from "./MomentTrack.svelte";
 	import SpanTrack from "./SpanTrack.svelte";
 	import MetricTrack from "./MetricTrack.svelte";
-	import MarkerTrack from "./MarkerTrack.svelte";
 
 	interface Props {
 		events: RunEvent[];
@@ -76,34 +75,6 @@
 		return out;
 	});
 
-	// Sticker palette — read from the canonical face tokens in app.css so
-	// CubeNet, the per-state histogram, and any future face-aware widget
-	// share one source of truth. Python viz.py owns the cross-language
-	// definition of the hex values.
-	const FACE_COLORS: Record<string, string> = {
-		U: "var(--face-U)", R: "var(--face-R)", F: "var(--face-F)",
-		D: "var(--face-D)", L: "var(--face-L)", B: "var(--face-B)",
-	};
-
-	// Per-state face histograms: one column per state thumbnail, six
-	// vertical bars per column (U/R/F/D/L/B), bar heights = correct/9.
-	// Anchored on the same ts_ns as the matching thumbnail so the user
-	// reads "thumb above shows the cube; bars below show how many cells
-	// of each face are home" without any visual cognition gap.
-	const histogramCols = $derived.by(() => {
-		const letters = ["U", "R", "F", "D", "L", "B"];
-		return stateThumbs.map((s) => {
-			const bars: { letter: string; color: string; correct: number }[] = [];
-			for (let i = 0; i < 6; i++) {
-				let c = 0;
-				for (let k = 0; k < 9; k++) {
-					if (s.facelet[i * 9 + k] === SOLVED[i * 9 + k]) c++;
-				}
-				bars.push({ letter: letters[i], color: FACE_COLORS[letters[i]], correct: c });
-			}
-			return { ts_ns: s.ts_ns, key: s.key, bars };
-		});
-	});
 	// Two refs to distinguish coordinate spaces:
 	//   scrollEl  — the .time-rows scroll wrapper, viewport-sized. Used to
 	//               attach wheel-zoom and to read viewport width.
@@ -247,14 +218,26 @@
 		// Anchor on runBounds, NOT timeline.domain — domain shrinks with
 		// wheel-zoom; using it here would rewind to the visible-window
 		// start instead of the run start.
-		{
+		//
+		// `untrack`ing the currentT read is critical: this effect's only
+		// real dependency is `ui.playing`. A bare `ui.currentT` read here
+		// makes the effect re-run on every RAF tick (since the tick mutates
+		// currentT), tearing down the RAF and re-creating it — `lastFrame`
+		// resets each time and a runtime review caught it as a steady
+		// stream of `playEffect entry` records during steady playback.
+		untrack(() => {
 			const cur = ui.currentT;
 			const [r0, r1] = runBounds;
+			// Empty domain (autoplay-on-launch beats the first run_start
+			// to the WS): leave currentT null so the domain-init effect
+			// seeds it once events arrive. Zeroing it here would defeat
+			// that guard and the playhead would never escape T+0.
+			if (r0 === 0 && r1 === 0) return;
 			if (cur === null || cur >= r1) {
 				ui.currentT = r0;
 				log("TimeStrip.playEffect", "rewind to start before play", () => ({ from: cur, to: r0 }));
 			}
-		}
+		});
 		lastFrame = performance.now();
 		// At 1× the whole RUN plays back over BASE_PLAYBACK_MS of wall
 		// time — independent of zoom. Earlier this used timeline.domain,
@@ -264,20 +247,54 @@
 		// span and slow the per-tick advance. Use runBounds so 1× means
 		// the same thing across every zoom level.
 		const BASE_PLAYBACK_MS = 6000;
-		log("TimeStrip.playEffect", "starting", () => ({ runId: myRunId, lastFrame, runBounds, currentT: ui.currentT, speed: ui.playbackSpeed, basePlaybackMs: BASE_PLAYBACK_MS }));
+		untrack(() => log("TimeStrip.playEffect", "starting", () => ({ runId: myRunId, lastFrame, runBounds, currentT: ui.currentT, speed: ui.playbackSpeed, basePlaybackMs: BASE_PLAYBACK_MS })));
 		const tick = (now: number) => {
 			const dt = now - lastFrame;
 			lastFrame = now;
-			const speed = ui.playbackSpeed;
+			// Replay mode pauses wall-clock advancement while a cube animation
+			// is in flight. The RAF keeps spinning so we resume the instant
+			// `cubeAnimating` flips back to false. lastFrame was already
+			// updated above, so the next tick's dt won't accumulate the
+			// pause window into a giant jump.
+			if (ui.replayMode && ui.cubeAnimating) {
+				raf = requestAnimationFrame(tick);
+				return;
+			}
 			const cur = ui.currentT;
 			const [r0, r1] = runBounds;
-			const advance = playbackAdvanceNs(r1 - r0, dt, speed, BASE_PLAYBACK_MS);
+			// "Live tail" mode: this run is still in flight AND the user
+			// hasn't manually scrubbed off the live edge. Pace the playhead
+			// at true wallclock (1 ms wall = 1 ms run-time) so the cube
+			// animates alongside the running agent. Don't auto-pause at r1
+			// — new events will extend r1 and the playhead naturally tracks
+			// it. When run_end finally arrives the run leaves activeRuns,
+			// followLive flips false, and the next branch handles pausing.
+			const runId = ui.selectedRunId;
+			const followLive = runId !== null && ui.activeRuns.has(runId) && ui.autoFollow;
 			if (cur === null) {
+				// Race: TimeStrip mounted with empty events (WS hasn't
+				// delivered run_start yet). Don't seed currentT from a
+				// zero-domain — the domain effect will set it once events
+				// arrive. Keep RAF spinning so we resume the instant data
+				// shows up.
+				if (r0 === 0 && r1 === 0) {
+					raf = requestAnimationFrame(tick);
+					return;
+				}
 				ui.currentT = r0;
 			} else {
+				const advance = followLive
+					? dt * 1_000_000
+					: playbackAdvanceNs(r1 - r0, dt, ui.playbackSpeed, BASE_PLAYBACK_MS);
 				const next = cur + advance;
 				if (next >= r1) {
 					ui.currentT = r1;
+					if (followLive) {
+						// Pin to the tail and keep the loop alive — r1 will
+						// extend as new events land.
+						raf = requestAnimationFrame(tick);
+						return;
+					}
 					ui.playing = false;
 					log("TimeStrip.playEffect", "reached end, pausing", () => ({ runId: myRunId, next, r1 }));
 					return;
@@ -314,6 +331,14 @@
 		return sorted[idx] ?? t;
 	}
 
+	// Manual scrub: any user-initiated playhead jump disengages live-follow.
+	// The Header surfaces a "rejoin live" affordance to come back. Mirrors
+	// `tail -f` etc.
+	function scrubTo(ns: number) {
+		ui.autoFollow = false;
+		ui.currentT = ns;
+	}
+
 	function onKeydown(e: KeyboardEvent) {
 		if (events.length === 0) return;
 		const tgt = e.target as HTMLElement | null;
@@ -324,16 +349,16 @@
 			ui.playing = !ui.playing;
 		} else if (e.key === "ArrowLeft") {
 			e.preventDefault();
-			ui.currentT = snapPrev(e.shiftKey ? 10 : 1, t);
+			scrubTo(snapPrev(e.shiftKey ? 10 : 1, t));
 		} else if (e.key === "ArrowRight") {
 			e.preventDefault();
-			ui.currentT = snapNext(e.shiftKey ? 10 : 1, t);
+			scrubTo(snapNext(e.shiftKey ? 10 : 1, t));
 		} else if (e.key === "Home") {
 			e.preventDefault();
-			ui.currentT = events[0].ts_ns;
+			scrubTo(events[0].ts_ns);
 		} else if (e.key === "End") {
 			e.preventDefault();
-			ui.currentT = events[events.length - 1].ts_ns;
+			scrubTo(events[events.length - 1].ts_ns);
 		}
 	}
 
@@ -393,14 +418,13 @@
 		const target = e.target as HTMLElement;
 		if (target.closest("button")) return;
 		const rect = bodyEl.getBoundingClientRect();
-		ui.currentT = nsAt(e.clientX - rect.left);
+		scrubTo(nsAt(e.clientX - rect.left));
 	}
 
 	const TRACKS = [
 		{ id: "model", label: "model" },
 		{ id: "tools", label: "tools" },
 		{ id: "distance", label: "distance" },
-		{ id: "markers", label: "markers" },
 	];
 </script>
 
@@ -430,8 +454,6 @@
 						<SpanTrack {events} />
 					{:else if t.id === "distance"}
 						<MetricTrack {events} />
-					{:else if t.id === "markers"}
-						<MarkerTrack {events} />
 					{/if}
 				</div>
 			</div>
@@ -451,42 +473,12 @@
 							class="state-thumb"
 							style:left={`${pxAt(t.ts_ns)}px`}
 							title={`T+${((t.ts_ns - timeline.domain[0]) / 1e9).toFixed(3)}s`}
-							onclick={() => (ui.currentT = t.ts_ns)}
+							onclick={() => scrubTo(t.ts_ns)}
 							data-testid="state-thumb"
 							data-ts-ns={t.ts_ns}
 						>
 							<CubeNet facelet={t.facelet} />
 						</button>
-					{/each}
-				</div>
-			</div>
-			<!-- Per-state face histogram: one column per state thumbnail
-			     with six bars (U/R/F/D/L/B) whose heights = correct/9.
-			     Lines up vertically with the thumbnail above, scrolls
-			     together. Reading down a column tells you "how many of
-			     each face are home at this state"; reading across rows
-			     shows the convergence pattern from scrambled → solved. -->
-			<div class="trow faces-hist" style:width="{naturalWidth + 80}px" data-testid="timestrip-faces-hist">
-				<div class="lhead"><span class="lbl">faces</span></div>
-				<div class="track-body faces-hist-body" style:width="{naturalWidth}px">
-					{#each histogramCols as col (col.key)}
-						<div
-							class="hist-col"
-							style:left={`${pxAt(col.ts_ns)}px`}
-							title={`T+${((col.ts_ns - timeline.domain[0]) / 1e9).toFixed(3)}s`}
-							data-testid="hist-col"
-							data-ts-ns={col.ts_ns}
-						>
-							{#each col.bars as b (b.letter)}
-								<span
-									class="hist-bar"
-									class:full={b.correct === 9}
-									style:background={b.color}
-									style:height={`${(b.correct / 9) * 100}%`}
-									title={`${b.letter}: ${b.correct}/9`}
-								></span>
-							{/each}
-						</div>
 					{/each}
 				</div>
 			</div>
@@ -598,14 +590,11 @@
 		position: absolute;
 		top: 4px;
 		bottom: 4px;
-		/* Explicit width — matches `.hist-col`. Without this the absolutely
-		   positioned button shrinks-to-fit the available space inside
-		   `.states-body`'s overflow:hidden box, so a thumb whose intrinsic
-		   right edge sits past the parent's right edge collapses to a
-		   sliver (e.g. 42px instead of 64). The histogram column at the
-		   same ts_ns kept its full width because `.hist-col` already
-		   declares `width: var(--strip-thumb-w)` — leaving the visual:
-		   "step goes missing on scroll" while its histogram bar is intact. */
+		/* Explicit width. Without this the absolutely positioned button
+		   shrinks-to-fit the available space inside `.states-body`'s
+		   overflow:hidden box, so a thumb whose intrinsic right edge sits
+		   past the parent's right edge collapses to a sliver (e.g. 42px
+		   instead of 64) — symptom: "step goes missing on scroll." */
 		width: var(--strip-thumb-w);
 		/* Centered on its timestamp; the -50% translate is bound to
 		   strip-thumb-w via strip-thumb-center so the math stays in lock-

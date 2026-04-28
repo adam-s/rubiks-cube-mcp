@@ -3,8 +3,11 @@
 <script lang="ts">
 	interface Props {
 		facelet: string;
+		/** When true, draw the face letter (U/R/F/D/L/B) on each face's
+		 *  center sticker so faces can be identified at a glance. */
+		showLabels?: boolean;
 	}
-	let { facelet }: Props = $props();
+	let { facelet, showLabels = false }: Props = $props();
 
 	// Sticker colors are tokens — see web/src/app.css `--face-U…--face-B`.
 	// The CSS-var indirection means the palette can be retuned without
@@ -35,6 +38,22 @@
 	const HEIGHT = 9 * CELL;
 
 	type Cell = { id: string; x: number; y: number; color: string };
+
+	interface FaceLabel { letter: string; cx: number; cy: number }
+	function buildLabels(): FaceLabel[] {
+		const out: FaceLabel[] = [];
+		for (const f of FACE_ORDER) {
+			const pos = FACE_POS[f];
+			if (!pos) continue;
+			out.push({
+				letter: f,
+				cx: (pos[0] + 1.5) * CELL,
+				cy: (pos[1] + 1.5) * CELL,
+			});
+		}
+		return out;
+	}
+	const labels: FaceLabel[] = buildLabels();
 
 	const cells = $derived.by<Cell[]>(() => {
 		const out: Cell[] = [];
@@ -80,4 +99,20 @@
 			data-cell-id={cell.id}
 		/>
 	{/each}
+	{#if showLabels}
+		{#each labels as l (l.letter)}
+			<text
+				x={l.cx}
+				y={l.cy}
+				text-anchor="middle"
+				dominant-baseline="middle"
+				font-family="var(--font-mono, ui-monospace, monospace)"
+				font-size={CELL * 0.55}
+				font-weight="600"
+				fill="var(--face-stroke)"
+				data-testid="cube-face-label"
+				style="pointer-events:none; user-select:none;"
+			>{l.letter}</text>
+		{/each}
+	{/if}
 </svg>

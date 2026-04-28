@@ -42,27 +42,6 @@
 
 	const stateChanged = $derived(beforeFacelet !== null && facelet !== null && beforeFacelet !== facelet);
 
-	// Per-face "correct pieces" count (0-9 per face) against the SOLVED
-	// reference. Faces are stored U/R/F/D/L/B in the standard 9-stride
-	// layout — index k is in face floor(k/9). Correct = facelet[k] === SOLVED[k].
-	function perFaceCorrect(f: string): { faces: { letter: string; correct: number }[]; total: number } {
-		const faces: { letter: string; correct: number }[] = [];
-		const letters = ["U", "R", "F", "D", "L", "B"];
-		let total = 0;
-		for (let i = 0; i < 6; i++) {
-			let c = 0;
-			for (let k = 0; k < 9; k++) {
-				if (f[i * 9 + k] === SOLVED[i * 9 + k]) c++;
-			}
-			faces.push({ letter: letters[i], correct: c });
-			total += c;
-		}
-		return { faces, total };
-	}
-
-	const beforeStats = $derived(beforeFacelet ? perFaceCorrect(beforeFacelet) : null);
-	const afterStats = $derived(facelet ? perFaceCorrect(facelet) : null);
-
 	function onJumpToTime() {
 		if (event && typeof event.ts_ns === "number") ui.currentT = event.ts_ns;
 	}
@@ -85,22 +64,16 @@
 		</div>
 		<div class="summary">{eventSummary(event, 200)}</div>
 
-		{#if stateChanged && beforeFacelet && facelet && beforeStats && afterStats}
+		{#if stateChanged && beforeFacelet && facelet}
 			<div class="cube-diff" data-testid="event-cube-diff">
 				<div class="diff-col">
 					<div class="diff-lbl">before</div>
 					<div class="mini-net"><CubeNet facelet={beforeFacelet} /></div>
-					<div class="diff-stats">
-						{#each beforeStats.faces as f (f.letter)}<span class="face-stat" class:full={f.correct === 9}>{f.letter}<b>{f.correct}</b></span>{/each}
-					</div>
 				</div>
 				<div class="diff-arrow" aria-hidden="true">→</div>
 				<div class="diff-col">
 					<div class="diff-lbl">after</div>
 					<div class="mini-net"><CubeNet facelet={facelet} /></div>
-					<div class="diff-stats">
-						{#each afterStats.faces as f (f.letter)}<span class="face-stat" class:full={f.correct === 9}>{f.letter}<b>{f.correct}</b></span>{/each}
-					</div>
 				</div>
 			</div>
 		{/if}
@@ -162,21 +135,4 @@
 		display: flex; align-items: center; justify-content: center;
 		font-size: 12px; color: var(--text-muted);
 	}
-	.diff-stats {
-		display: grid;
-		grid-template-columns: repeat(6, 1fr);
-		gap: 2px;
-		font-family: "JetBrains Mono", ui-monospace, monospace;
-		font-size: 9.5px;
-	}
-	.face-stat {
-		display: inline-flex; align-items: baseline; justify-content: center;
-		gap: 2px;
-		padding: 1px 0;
-		color: var(--text-muted);
-		background: var(--surface-1);
-		border-radius: 2px;
-	}
-	.face-stat b { color: var(--text-secondary); font-weight: 500; }
-	.face-stat.full b { color: var(--status-ok); }
 </style>

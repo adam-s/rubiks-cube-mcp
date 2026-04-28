@@ -65,9 +65,19 @@
 		}
 	}
 
+	// Single mount-or-reload effect. Tracks `ui.reloadVersion` so external
+	// mutations (workspace create/delete elsewhere) refresh the menu, but
+	// `started` gates the very-first run so we don't double-fetch on mount.
+	// The previous shape — two adjacent effects, one for mount and one for
+	// reload — fired loadList() twice on cold load because the second
+	// effect's tracked dependency was already true after the first set.
 	$effect(() => {
-		if (started) return;
-		started = true;
+		void ui.reloadVersion;
+		if (!started) {
+			started = true;
+			void loadList();
+			return;
+		}
 		void loadList();
 	});
 
@@ -106,12 +116,6 @@
 		ui.deleteWorkspaceTarget = id;
 	}
 
-	// React to deletes from elsewhere — keep the dropdown's list fresh.
-	$effect(() => {
-		void ui.reloadVersion;
-		if (started) void loadList();
-	});
-
 	function onDocClick(e: MouseEvent) {
 		// Use composedPath(), not target.closest(). When a click handler
 		// inside the menu mutates the DOM (e.g. "+ New workspace" sets
@@ -143,7 +147,6 @@
 <div
 	class="dash-topbar"
 	data-testid="top-bar"
-	title={ui.selectedSessionId ?? ""}
 >
 	<button
 		type="button"
@@ -181,27 +184,29 @@
 						>retry</button>
 					</div>
 				{:else}
-					{#each workspaces as w (w.id)}
-						<div class="dash-ws-row" data-testid="workspace-row-{w.id}">
-							<button
-								type="button"
-								class="dash-ws-item dash-ws-pick"
-								class:selected={w.id === ui.selectedWorkspaceId}
-								onclick={() => pick(w.id)}
-								data-testid="workspace-item-{w.id}"
-								role="menuitem"
-							>{w.name}</button>
-							{#if w.id !== "default"}
+					<div class="dash-ws-list" data-testid="workspace-list">
+						{#each workspaces as w (w.id)}
+							<div class="dash-ws-row" data-testid="workspace-row-{w.id}">
 								<button
 									type="button"
-									class="dash-ws-del"
-									title={`delete ${w.id}`}
-									onclick={(e) => onDelete(e, w.id)}
-									data-testid="workspace-delete-{w.id}"
-								>×</button>
-							{/if}
-						</div>
-					{/each}
+									class="dash-ws-item dash-ws-pick"
+									class:selected={w.id === ui.selectedWorkspaceId}
+									onclick={() => pick(w.id)}
+									data-testid="workspace-item-{w.id}"
+									role="menuitem"
+								>{w.name}</button>
+								{#if w.id !== "default"}
+									<button
+										type="button"
+										class="dash-ws-del"
+										title={`delete ${w.id}`}
+										onclick={(e) => onDelete(e, w.id)}
+										data-testid="workspace-delete-{w.id}"
+									>×</button>
+								{/if}
+							</div>
+						{/each}
+					</div>
 					<div class="dash-ws-sep"></div>
 					<button
 						type="button"

@@ -4,9 +4,10 @@ import { render, fireEvent, cleanup } from "@testing-library/svelte";
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
+	try { localStorage.clear(); } catch { /* ignore */ }
 });
 
-import LibraryList from "$lib/components/library/LibraryList.svelte";
+import WorkspaceTree from "$lib/components/library/WorkspaceTree.svelte";
 import { ui } from "$lib/stores/ui.svelte";
 
 const PROMPTS = [
@@ -30,16 +31,11 @@ const AGENTS = [
 
 beforeEach(() => {
 	ui.selectedWorkspaceId = "default";
-	ui.librarySection = "prompts";
 	ui.focused = null;
 });
 
-function stubFetch(impl?: (url: string, init?: RequestInit) => unknown) {
-	const fn = vi.fn(async (url: string, init?: RequestInit) => {
-		if (impl) {
-			const r = impl(url, init);
-			if (r) return r as Response;
-		}
+function stubFetch() {
+	const fn = vi.fn(async (url: string) => {
 		if (url.endsWith("/prompts")) return { ok: true, json: async () => PROMPTS } as unknown as Response;
 		if (url.endsWith("/agents")) return { ok: true, json: async () => AGENTS } as unknown as Response;
 		return { ok: true, json: async () => ({}) } as unknown as Response;
@@ -48,42 +44,69 @@ function stubFetch(impl?: (url: string, init?: RequestInit) => unknown) {
 	return fn;
 }
 
-describe("LibraryList", () => {
-	it("renders prompt list from API mock", async () => {
+describe("WorkspaceTree", () => {
+	it("renders two top-level branches with counts (Prompts, Agents)", async () => {
 		stubFetch();
-		const { findAllByTestId } = render(LibraryList);
-		const rows = await findAllByTestId("prompt-row");
-		expect(rows.length).toBe(2);
-		expect(rows[0].textContent).toContain("cube-solve-basic");
+		const { findAllByTestId } = render(WorkspaceTree);
+		const branches = await findAllByTestId("tree-branch");
+		expect(branches.length).toBe(2);
+		const labels = branches.map((b) => b.getAttribute("data-branch"));
+		expect(labels).toEqual(["prompts", "agents"]);
 	});
 
-	it("clicking a prompt row sets ui.focused to {kind:'prompt', id}", async () => {
+	it("loads prompts and agents on mount", async () => {
 		stubFetch();
-		const { findAllByTestId } = render(LibraryList);
+		const { findAllByTestId } = render(WorkspaceTree);
+		const promptRows = await findAllByTestId("prompt-row");
+		expect(promptRows.length).toBe(2);
+		const agentRows = await findAllByTestId("agent-row");
+		expect(agentRows.length).toBe(1);
+	});
+
+	it("clicking a prompt row sets ui.focused = {kind:'prompt', id}", async () => {
+		stubFetch();
+		const { findAllByTestId } = render(WorkspaceTree);
 		const rows = await findAllByTestId("prompt-row");
 		await fireEvent.click(rows[0]);
 		expect(ui.focused).toEqual({ kind: "prompt", id: "p1" });
 	});
 
-	it("switching to Agents tab renders agent rows with kind chip", async () => {
+	it("clicking an agent row sets ui.focused = {kind:'agent', id}", async () => {
 		stubFetch();
-		const { findByTestId, findAllByTestId } = render(LibraryList);
-		await fireEvent.click(await findByTestId("library-tab-agents"));
-		const rows = await findAllByTestId("agent-row");
-		expect(rows.length).toBe(1);
-		expect(rows[0].textContent).toContain("cube-solver-openai");
-		expect(rows[0].textContent).toContain("solver");
-	});
-
-	it("clicking an agent row sets ui.focused to {kind:'agent', id}", async () => {
-		stubFetch();
-		const { findByTestId, findAllByTestId } = render(LibraryList);
-		await fireEvent.click(await findByTestId("library-tab-agents"));
+		const { findAllByTestId } = render(WorkspaceTree);
 		const rows = await findAllByTestId("agent-row");
 		await fireEvent.click(rows[0]);
 		expect(ui.focused).toEqual({ kind: "agent", id: "a1" });
 	});
 
+	it("collapsing a branch persists state to localStorage", async () => {
+		stubFetch();
+		const { findAllByTestId } = render(WorkspaceTree);
+		const branches = await findAllByTestId("tree-branch");
+		// Default: all branches expanded. Click the prompts header to collapse.
+		await fireEvent.click(branches[0]);
+		const raw = localStorage.getItem("rubiks-dash:tree.expanded");
+		expect(raw).not.toBeNull();
+		const v = JSON.parse(raw as string);
+		expect(v.prompts).toBe(false);
+		expect(v.agents).toBe(true);
+	});
+
+	it("shows an empty-state message when no workspace is selected", async () => {
+		ui.selectedWorkspaceId = null;
+		stubFetch();
+		const { findByTestId, findAllByTestId } = render(WorkspaceTree);
+		const root = await findByTestId("workspace-tree");
+		expect(root.textContent).toContain("Pick a workspace");
+		// Branches still render with empty counts; lists inside are empty.
+		const branches = await findAllByTestId("tree-branch");
+		expect(branches.length).toBe(2);
+		expect(root.querySelectorAll("[data-testid='prompt-row']").length).toBe(0);
+		expect(root.querySelectorAll("[data-testid='agent-row']").length).toBe(0);
+	});
+});
+
+describe("PromptStore.put / AgentStore.put — workspace endpoints", () => {
 	it("PromptStore.put POSTs to the workspace prompts endpoint", async () => {
 		const calls: { url: string; init: RequestInit }[] = [];
 		const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {

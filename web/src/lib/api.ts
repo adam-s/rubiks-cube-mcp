@@ -171,6 +171,10 @@ export type RealtimeMessage =
 	| { type: "run_started"; run_id: string; workspace: string; session_id: string; kind?: string; meta?: Record<string, unknown>; ts_ns?: number }
 	| { type: "run_cancelled"; run_id: string; workspace: string; ts_ns?: number }
 	| { type: "run_ended"; run_id: string; workspace: string; session_id: string; ts_ns?: number }
+	| { type: "prompt_changed"; workspace: string; prompt_id: string; head_version_id?: string }
+	| { type: "prompt_deleted"; workspace: string; prompt_id: string }
+	| { type: "agent_changed"; workspace: string; agent_id: string }
+	| { type: "agent_deleted"; workspace: string; agent_id: string }
 	| { type: "ping" };
 
 /**

@@ -24,26 +24,45 @@
 		const ws = workspace;
 		const s = session_id;
 		let cancelled = false;
-		runStore.summary(id, { workspace: ws, session: s })
-			.then((r) => { if (!cancelled) summary = r; })
-			.catch((e) => {
-				if (cancelled) return;
-				// 404 means this (workspace, session, run) tuple doesn't
-				// exist on the backend. Typical causes: a stale URL after
-				// the user switched workspaces (the URL was written when
-				// workspace=A but now reads workspace=B + run from A);
-				// the run was deleted; the workspace was deleted. Clear
-				// the focus so the dashboard self-heals back to its empty
-				// state instead of showing a wall of errors. The +page.svelte
-				// $effect will then rewrite the URL without the stale
-				// session/run params.
-				if (e instanceof ApiError && e.status === 404) {
-					log("RunInspector.summary", "404 -- clearing stale focus", () => ({ id, ws, s }));
-					ui.focused = null;
+		// Retry the summary fetch on 404 before self-healing. A freshly-
+		// launched run returns its id from POST /runs *before* the runner
+		// has flushed run_start to JSONL — there's a ~30-500ms race window
+		// where the summary endpoint legitimately 404s. Without retries,
+		// the wizard's "set focus on launch" flow fires this branch
+		// immediately, clearing focus and erasing the user's just-launched
+		// run before they see it. Retry budget chosen to cover real-provider
+		// startup latency without delaying actual stale-URL recovery: 4
+		// attempts, ~100/200/400/800ms = 1.5s total worst case.
+		const RETRY_DELAYS_MS = [100, 200, 400, 800];
+		(async () => {
+			for (let attempt = 0; ; attempt++) {
+				try {
+					const r = await runStore.summary(id, { workspace: ws, session: s });
+					if (!cancelled) summary = r;
+					return;
+				} catch (e) {
+					if (cancelled) return;
+					if (e instanceof ApiError && e.status === 404) {
+						if (attempt < RETRY_DELAYS_MS.length) {
+							log("RunInspector.summary", `404 -- retry in ${RETRY_DELAYS_MS[attempt]}ms`, () => ({ id, attempt }));
+							await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+							if (cancelled) return;
+							continue;
+						}
+						// All retries exhausted — this really is a stale focus.
+						// 404 means this (workspace, session, run) tuple doesn't
+						// exist on the backend. Typical causes: a stale URL
+						// after workspace switch; the run was deleted. Clear
+						// focus so the dashboard self-heals back to empty.
+						log("RunInspector.summary", "404 -- clearing stale focus", () => ({ id, ws, s }));
+						ui.focused = null;
+						return;
+					}
+					error = (e as Error).message;
 					return;
 				}
-				error = (e as Error).message;
-			});
+			}
+		})();
 		return () => { cancelled = true; };
 	});
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeline } from "$lib/timeline/scale.svelte";
-	import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Play, Pause } from "lucide-svelte";
+	import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Play, Pause, Repeat } from "lucide-svelte";
 	import type { RunEvent } from "$lib/api";
 
 	interface Props {
@@ -32,23 +32,45 @@
 		return `T+${s.toFixed(3)}s`;
 	});
 
-	function jumpFirst() { if (events.length) ui.currentT = events[0].ts_ns; }
-	function jumpLast() { if (events.length) ui.currentT = events[events.length - 1].ts_ns; }
+	// Manual scrub: any user-initiated playhead jump from the transport
+	// disengages live-follow, matching TimeStrip's keyboard / click-row
+	// behavior. The badge below offers a one-click "rejoin live" path.
+	function scrubTo(ns: number) {
+		ui.autoFollow = false;
+		ui.currentT = ns;
+	}
+	function jumpFirst() { if (events.length) scrubTo(events[0].ts_ns); }
+	function jumpLast() { if (events.length) scrubTo(events[events.length - 1].ts_ns); }
 	function step(dir: number) {
 		if (!events.length) return;
 		const t = ui.currentT ?? events[0].ts_ns;
 		if (dir < 0) {
 			let prev = events[0].ts_ns;
 			for (const e of events) { if (e.ts_ns < t) prev = e.ts_ns; else break; }
-			ui.currentT = prev;
+			scrubTo(prev);
 		} else {
-			for (const e of events) { if (e.ts_ns > t) { ui.currentT = e.ts_ns; return; } }
+			for (const e of events) { if (e.ts_ns > t) { scrubTo(e.ts_ns); return; } }
 		}
 	}
 	function toggleMode() {
 		ui.timecodeMode = ui.timecodeMode === "wall" ? "index" : "wall";
 	}
 	const speeds = [0.25, 0.5, 1, 2, 4];
+
+	// Live = the run is still in flight (membership in the workspace
+	// socket's activeRuns map). On run_end / run_cancelled the workspace
+	// socket removes the id, this flips false, the LIVE badge disappears,
+	// and the RAF loop pauses naturally at the final event.
+	const live = $derived.by(() => {
+		const id = ui.selectedRunId;
+		return id !== null && ui.activeRuns.has(id);
+	});
+
+	function rejoinLive() {
+		ui.autoFollow = true;
+		if (events.length) ui.currentT = events[events.length - 1].ts_ns;
+		ui.playing = true;
+	}
 </script>
 
 <header class="th" data-testid="timestrip-header">
@@ -73,8 +95,29 @@
 				<option value={s}>{s}×</option>
 			{/each}
 		</select>
+		<button
+			type="button"
+			class="ic"
+			class:active={ui.replayMode}
+			onclick={() => (ui.replayMode = !ui.replayMode)}
+			aria-pressed={ui.replayMode}
+			aria-label="replay mode"
+			title="replay mode — every move animates fully"
+			data-testid="tr-replay"
+		><Repeat size="12" /></button>
 	</div>
 	<div class="right">
+		{#if live}
+			{#if ui.autoFollow}
+				<span class="live-badge" data-testid="live-badge" title="Following the live tail — scrub to disengage">
+					<span class="dot"></span>LIVE
+				</span>
+			{:else}
+				<button type="button" class="rejoin" onclick={rejoinLive} data-testid="rejoin-live" title="Snap to the latest event and resume live tail">
+					<span class="dot dim"></span>rejoin live
+				</button>
+			{/if}
+		{/if}
 		<span class="hint" data-testid="key-hint">Space · ←/→ · Home/End</span>
 	</div>
 </header>
@@ -120,6 +163,8 @@
 		cursor: pointer;
 	}
 	.ic:hover { background: var(--surface-3); color: var(--text-primary); }
+	.ic.active { background: var(--surface-3); color: var(--accent); }
+	.ic.active:hover { color: var(--accent); }
 	.speed {
 		height: 20px;
 		background: var(--surface-0);
@@ -136,5 +181,35 @@
 		color: var(--text-muted);
 		padding: 0 6px;
 		letter-spacing: 0.02em;
+	}
+	.live-badge, .rejoin {
+		display: inline-flex; align-items: center; gap: 4px;
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 10px;
+		letter-spacing: 0.06em;
+		padding: 1px 6px;
+		border-radius: 2px;
+	}
+	.live-badge {
+		color: var(--status-live, #ef4444);
+		background: color-mix(in oklch, var(--status-live, #ef4444) 12%, transparent);
+		border: 1px solid color-mix(in oklch, var(--status-live, #ef4444) 30%, transparent);
+	}
+	.rejoin {
+		background: transparent;
+		border: 1px solid var(--border-soft);
+		color: var(--text-secondary);
+		cursor: pointer;
+	}
+	.rejoin:hover { color: var(--text-primary); border-color: var(--border-strong, var(--border-soft)); }
+	.dot {
+		width: 6px; height: 6px; border-radius: 50%;
+		background: var(--status-live, #ef4444);
+		animation: pulse 1.4s ease-in-out infinite;
+	}
+	.dot.dim { background: var(--text-muted); animation: none; }
+	@keyframes pulse {
+		0%, 100% { opacity: 1; }
+		50% { opacity: 0.35; }
 	}
 </style>
