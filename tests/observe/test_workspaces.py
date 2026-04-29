@@ -60,6 +60,48 @@ def test_ensure_creates_when_missing(store):
     assert again.created_ns == ws.created_ns
 
 
+def test_load_ignores_unknown_legacy_fields(store, tmp_path):
+    """Schema-tolerance contract: a workspace.json written before a field
+    was removed (e.g. the now-deleted `tags` array) must still load.
+
+    Pre-fix: `Workspace(**doc)` raised TypeError on the legacy `tags`
+    key, and `list()` swallowed it via `except (json.JSONDecodeError,
+    TypeError)`, so every existing record disappeared from the dashboard
+    after the field was removed. The unit suite did not catch it because
+    fixtures only ever wrote the *current* schema. This test plants raw
+    JSON with a legacy field set and proves both `list()` and `get()`
+    recover the record.
+    """
+    import json
+
+    meta = tmp_path / "workspaces" / "legacy" / "workspace.json"
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_text(
+        json.dumps(
+            {
+                "id": "legacy",
+                "name": "Legacy",
+                "description": "",
+                "default_provider": None,
+                "default_model": None,
+                "default_tool_set": None,
+                "tags": ["one", "two"],  # legacy field, no longer on the dataclass
+                "created_ns": 1,
+                "updated_ns": 2,
+                "_extra_future_field": "ignored",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    listed_ids = [w.id for w in store.list()]
+    assert "legacy" in listed_ids, "legacy workspace was silently dropped on list()"
+    got = store.get("legacy")
+    assert got.id == "legacy"
+    assert got.name == "Legacy"
+    assert got.created_ns == 1
+
+
 def test_workspace_dir_is_under_data_root(store, tmp_path):
     store.put(Workspace(id="alpha", name="Alpha"))
     assert workspace_dir("alpha") == tmp_path / "workspaces" / "alpha"

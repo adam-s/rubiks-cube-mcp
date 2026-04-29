@@ -140,7 +140,6 @@ def create_workspace(body: WorkspaceCreate) -> dict[str, Any]:
             default_provider=body.default_provider,
             default_model=body.default_model,
             default_tool_set=body.default_tool_set,
-            tags=body.tags,
         )
     except WorkspaceAlreadyExists as e:
         raise HTTPException(
@@ -373,7 +372,6 @@ async def api_save_prompt(workspace: str, body: PromptSave) -> dict[str, Any]:
             name=body.name,
             body=body.body,
             variables=body.variables,
-            tags=body.tags,
         )
     except PromptValidationError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -576,8 +574,6 @@ def api_recent_runs(workspace: str, limit: int = 50) -> list[dict[str, Any]]:
 # Notes payload limits.
 _NOTES_MAX_BODY_BYTES = 256 * 1024
 _NOTES_MAX_LABEL = 200
-_NOTES_MAX_TAG = 64
-_NOTES_MAX_TAGS = 64
 _NOTES_MAX_COMMENTS = 1000
 _NOTES_MAX_COMMENT_BODY = 8 * 1024
 
@@ -662,7 +658,6 @@ def api_get_run_notes_scoped(workspace: str, session_id: str, run_id: str) -> di
             return {
                 "run_id": run_id,
                 "label": "",
-                "tags": [],
                 "score": None,
                 "comments": [],
                 "updated_ns": 0,
@@ -678,7 +673,7 @@ def api_get_run_notes_scoped(workspace: str, session_id: str, run_id: str) -> di
 async def api_put_run_notes_scoped(
     workspace: str, session_id: str, run_id: str, request: Request
 ) -> dict[str, Any]:
-    """Scalars-only PUT (label/tags/score). Comments arrive via the
+    """Scalars-only PUT (label/score). Comments arrive via the
     dedicated /comments endpoints. Optional `If-Match` header carries the
     last-seen `updated_ns`; mismatch returns 412 with the current notes
     body so the client can re-merge.
@@ -702,7 +697,6 @@ async def api_put_run_notes_scoped(
             session_id,
             run_id,
             label=scalars.label,
-            tags=list(scalars.tags),
             score=scalars.score,
             expected_updated_ns=expected,
         )

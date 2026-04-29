@@ -23,8 +23,8 @@ Reads alongside [data-inventory.md](data-inventory.md) (schemas) and
 Plus one **non-bucket sidecar** that travels with a Run:
 
 - **Run notes** — `<run_id>.notes.json` next to the JSONL. Mutable,
-  rare write, holds label + tags + score + comments. Not its own
-  bucket because it's 1:1 with a Run and never queried independently.
+  rare write, holds label + score + comments. Not its own bucket
+  because it's 1:1 with a Run and never queried independently.
 
 ## The on-disk layout
 
@@ -194,8 +194,6 @@ would consume them:
 - **Annotations** (event-scoped) — separate from Run notes, which are
   run-scoped. Lands when there's a need to attach commentary to a
   specific event.
-- **Tags** as their own bucket — currently a string array on each
-  asset. Promote only when cross-bucket tag queries appear.
 
 ## The naming rule
 

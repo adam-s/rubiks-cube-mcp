@@ -114,12 +114,11 @@ class Client:
         workspace: str,
         name: str,
         body: str,
-        tags: list[str] | None = None,
     ) -> dict[str, Any]:
         return await self._request(
             "POST",
             f"/api/workspaces/{workspace}/prompts",
-            json={"name": name, "body": body, "tags": tags or []},
+            json={"name": name, "body": body},
         )
 
     async def add_prompt_version(
@@ -346,7 +345,7 @@ async def list_workspaces() -> list[dict[str, Any]]:
 
 @mcp.tool()
 async def get_workspace(workspace: str) -> dict[str, Any]:
-    """Read one workspace's record (id, name, defaults, tags, timestamps)."""
+    """Read one workspace's record (id, name, defaults, timestamps)."""
     return await _client.get_workspace(workspace)
 
 
@@ -383,12 +382,11 @@ async def create_prompt(
     workspace: str,
     name: str,
     body: str,
-    tags: list[str] | None = None,
 ) -> dict[str, Any]:
     """Create a brand-new prompt at version 1. Returns the prompt
     record including `id` and `head_version_id`.
     """
-    return await _client.create_prompt(workspace, name, body, tags)
+    return await _client.create_prompt(workspace, name, body)
 
 
 @mcp.tool()

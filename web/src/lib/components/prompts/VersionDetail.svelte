@@ -10,7 +10,6 @@
 
 	import type { Prompt, RecentRun } from "$lib/api";
 	import { Button } from "$lib/components/ui/button";
-	import { Badge } from "$lib/components/ui/badge";
 	import DiffView from "$lib/components/prompts/DiffView.svelte";
 	import PaneHeader from "$lib/components/prompts/PaneHeader.svelte";
 	import { promptStore } from "$lib/assets/PromptStore";
@@ -115,7 +114,7 @@
 			const ws = ui.selectedWorkspaceId ?? "default";
 			const updated = await promptStore.put({
 				workspace: ws,
-				prompt: { id: prompt.id, name: prompt.name, body: next, tags: selected.tags, variables: selected.variables },
+				prompt: { id: prompt.id, name: prompt.name, body: next, variables: selected.variables },
 			});
 			editing = false;
 			// Pin the active version to the new head so the user stays
@@ -237,11 +236,6 @@
 			{:else}
 				<div class="body-wrap">
 					<pre class="body" data-testid="vd-body">{selected.body}</pre>
-					{#if selected.tags?.length}
-						<div class="tags">
-							{#each selected.tags as t (t)}<Badge variant="outline">{t}</Badge>{/each}
-						</div>
-					{/if}
 					<div class="body-actions">
 						<Button size="sm" variant="outline" onclick={startEdit} data-testid="vd-edit">Edit</Button>
 					</div>
@@ -357,7 +351,6 @@
 		white-space: pre-wrap;
 		margin: 0;
 	}
-	.tags { display: flex; gap: 4px; flex-wrap: wrap; }
 	.editor { display: flex; flex-direction: column; gap: 8px; }
 	.ed-area {
 		min-height: 220px;

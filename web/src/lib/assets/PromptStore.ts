@@ -5,7 +5,6 @@ export interface PromptPutBody {
 	id?: string;
 	name?: string;
 	body: string;
-	tags?: string[];
 	variables?: string[];
 }
 

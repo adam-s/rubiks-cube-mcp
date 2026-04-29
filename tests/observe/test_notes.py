@@ -24,7 +24,6 @@ def test_absent_file_returns_empty(tmp_path):
     n = read_notes(p, run_id="abc")
     assert n == empty_notes("abc")
     assert n.run_id == "abc"
-    assert n.tags == []
     assert n.score is None
 
 
@@ -33,7 +32,6 @@ def test_round_trip(tmp_path):
     notes = RunNotes(
         run_id="abc",
         label="interesting failure",
-        tags=["regression"],
         score=0.75,
         comments=[Comment(ts_ns=1, author="user", body="hmm")],
     )
@@ -41,7 +39,6 @@ def test_round_trip(tmp_path):
     assert written.updated_ns > 0
     again = read_notes(p, run_id="abc")
     assert again.label == "interesting failure"
-    assert again.tags == ["regression"]
     assert again.score == 0.75
     assert again.comments == [Comment(ts_ns=1, author="user", body="hmm")]
     assert again.updated_ns == written.updated_ns
@@ -96,10 +93,9 @@ def notes_in_workspace():
 def test_scalar_put_round_trip(notes_in_workspace):
     p = notes_in_workspace
     n = write_notes_scalars(
-        p, workspace="ws", run_id="run-1", label="hello", tags=["a", "b"], score=0.5
+        p, workspace="ws", run_id="run-1", label="hello", score=0.5
     )
     assert n.label == "hello"
-    assert n.tags == ["a", "b"]
     assert n.score == 0.5
     assert n.updated_ns > 0
     assert n.comments == []
@@ -109,8 +105,8 @@ def test_scalar_put_preserves_existing_comments(notes_in_workspace):
     p = notes_in_workspace
     # Seed a comment via the legacy unconditional writer.
     write_notes(p, RunNotes(run_id="run-1", comments=[Comment(ts_ns=1, author="a", body="hi")]))
-    n = write_notes_scalars(p, workspace="ws", run_id="run-1", label="L", tags=[], score=None)
-    # Scalar PUT only touches label/tags/score. Comments survive.
+    n = write_notes_scalars(p, workspace="ws", run_id="run-1", label="L", score=None)
+    # Scalar PUT only touches label/score. Comments survive.
     assert n.label == "L"
     assert len(n.comments) == 1
     assert n.comments[0].body == "hi"
@@ -118,7 +114,7 @@ def test_scalar_put_preserves_existing_comments(notes_in_workspace):
 
 def test_scalar_put_stale_etag_raises(notes_in_workspace):
     p = notes_in_workspace
-    first = write_notes_scalars(p, workspace="ws", run_id="run-1", label="v1", tags=[], score=None)
+    first = write_notes_scalars(p, workspace="ws", run_id="run-1", label="v1", score=None)
     # Second PUT with stale ETag → StaleNotes.
     with pytest.raises(StaleNotes) as exc:
         write_notes_scalars(
@@ -126,7 +122,6 @@ def test_scalar_put_stale_etag_raises(notes_in_workspace):
             workspace="ws",
             run_id="run-1",
             label="v2",
-            tags=[],
             score=None,
             expected_updated_ns=first.updated_ns - 1,
         )
@@ -138,13 +133,12 @@ def test_scalar_put_stale_etag_raises(notes_in_workspace):
 
 def test_scalar_put_current_etag_succeeds(notes_in_workspace):
     p = notes_in_workspace
-    first = write_notes_scalars(p, workspace="ws", run_id="run-1", label="v1", tags=[], score=None)
+    first = write_notes_scalars(p, workspace="ws", run_id="run-1", label="v1", score=None)
     second = write_notes_scalars(
         p,
         workspace="ws",
         run_id="run-1",
         label="v2",
-        tags=[],
         score=None,
         expected_updated_ns=first.updated_ns,
     )

@@ -81,7 +81,6 @@ export interface PromptVersion {
 	version: number;
 	parent_version_id: string | null;
 	created_ns: number;
-	tags: string[];
 }
 
 export interface Prompt {
@@ -98,7 +97,6 @@ export interface PromptListItem {
 	name: string;
 	head_version_id: string;
 	version: number;
-	tags: string[];
 	n_versions: number;
 	created_ns: number;
 }
@@ -123,7 +121,6 @@ export interface Workspace {
 	default_provider: string | null;
 	default_model: string | null;
 	default_tool_set: string | null;
-	tags: string[];
 	created_ns: number;
 }
 
@@ -155,7 +152,6 @@ export interface LaunchResult {
 export interface RunNotes {
 	run_id: string;
 	label: string;
-	tags: string[];
 	score: number | null;
 	comments: { ts_ns: number; author: string; body: string }[];
 	updated_ns: number;

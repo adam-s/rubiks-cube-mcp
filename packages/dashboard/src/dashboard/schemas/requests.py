@@ -13,14 +13,12 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field
 
 # Limits — moved here from `api.py` so they're discoverable next to the
 # fields they apply to. Anything not yet expressible as a Pydantic
 # constraint (e.g. body-size cap) stays at the route layer.
 _LABEL_MAX = 200
-_TAG_MAX = 64
-_TAGS_MAX = 64
 _COMMENT_BODY_MAX = 8 * 1024
 
 
@@ -42,7 +40,6 @@ class WorkspaceCreate(_Strict):
     default_provider: str | None = None
     default_model: str | None = None
     default_tool_set: str | None = None
-    tags: list[str] = Field(default_factory=list)
 
 
 class WorkspaceUpdate(_Strict):
@@ -55,7 +52,6 @@ class WorkspaceUpdate(_Strict):
     default_provider: str | None = None
     default_model: str | None = None
     default_tool_set: str | None = None
-    tags: list[str] | None = None
 
 
 # ---- Prompts ----------------------------------------------------------------
@@ -75,7 +71,6 @@ class PromptSave(_Strict):
     name: str | None = None
     body: str
     variables: list[str] | None = None
-    tags: list[str] | None = None
 
 
 # ---- Agents -----------------------------------------------------------------
@@ -137,16 +132,12 @@ class LaunchRequest(_Strict):
 # ---- Notes ------------------------------------------------------------------
 
 
-_BoundedTag = Annotated[str, StringConstraints(max_length=_TAG_MAX)]
-
-
 class NotesScalarsUpdate(_Strict):
     """PUT body for `/api/.../notes`. Comments-in-body are silently
     ignored (clients append/delete comments via the dedicated endpoints).
     """
 
     label: str = Field(default="", max_length=_LABEL_MAX)
-    tags: list[_BoundedTag] = Field(default_factory=list, max_length=_TAGS_MAX)
     score: float | None = None
 
     # Allow `comments` in the body for backwards compat — see

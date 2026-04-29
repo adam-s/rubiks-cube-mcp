@@ -201,22 +201,7 @@ Items further down the list are detailed below; treat the full sweep as the sour
 
 ## 2. Domain elements
 
-### 2.1 Filter chip ([FilterChips.svelte](../../web/src/lib/components/sidebar/FilterChips.svelte) + [app.css:429-497](../../web/src/app.css))
-
-- Purpose: toggle a status / provider filter on the sidebar list.
-- Tokens: uses status / series tokens for `--chip-color` mapping. ✓
-- Density: 22px height, 2-col grid, 4px gap. ✓ on grid.
-- Type: 11px mono (close to `text.sm`). ✓
-- Color: monochrome at rest, swatch + tint at active. ✓ Charter-aligned.
-- State: rest / hover / active / pressed (translate-y) — full state model. ✓
-- Motion: 80–100ms (`motion.snap` / `motion.quick`).
-- Duplication: not duplicated; a strong canonical pattern.
-
-**Findings:** `border-radius: 11px` on chip and `1px` on swatch are off-scale. Padding `0 9px 0 7px` is off-grid. Swatch box-shadow uses literal `rgba(0,0,0,0.4)` — could be tokenized but low value.
-
-**Verdict:** `refine`. **Recommendation:** Chip radius → `radius.control` (2px); swatch radius → `radius.sharp` (0). Padding 9/7 → 8/8. Width swatch 8×8 stays — it's a token-worthy literal: `chip.swatch-size` if reused.
-
-### 2.2 Run row ([RunRow.svelte](../../web/src/lib/components/sidebar/RunRow.svelte) + [app.css:269-308](../../web/src/app.css))
+### 2.1 Run row ([RunRow.svelte](../../web/src/lib/components/sidebar/RunRow.svelte) + [app.css:269-308](../../web/src/app.css))
 
 - Purpose: one row in the recent-runs list.
 - Tokens: uses status tokens via inline `var(--status-*)` for the icon color.
@@ -319,9 +304,9 @@ Items further down the list are detailed below; treat the full sweep as the sour
 
 **Verdict:** `keep`. **Recommendation:** Keep the visual as-is — this is one of the dashboard's signature ideas (Tufte small-multiples of solve progress). Deduplicate the palette.
 
-### 2.10 Tag input + run notes grid ([RunNotes.svelte](../../web/src/lib/components/inspector/RunNotes.svelte) + [app.css:622-697](../../web/src/app.css))
+### 2.10 Run notes grid ([RunNotes.svelte](../../web/src/lib/components/inspector/RunNotes.svelte) + [app.css:622-697](../../web/src/app.css))
 
-- Purpose: editable run notes (title, tags, body) inside the inspector.
+- Purpose: editable run notes (label + comments) inside the inspector.
 - Tokens: surface, border, text — used.
 - Density: 22px row min-height, 70/1fr grid, 2/8 gap.
 - Type: 11px label / 12px value mono.
@@ -355,8 +340,8 @@ Items further down the list are detailed below; treat the full sweep as the sour
 
 ### 3.2 Left sidebar ([Sidebar.svelte](../../web/src/lib/components/sidebar/Sidebar.svelte))
 
-- Purpose: workspace runs list (bucketed) + library tabs + filter chips + launch button.
-- Tokens: outer uses Tailwind shadcn (`bg-card border-r w-[280px]`); rows use `dash-runrow`; chips use `dash-filter-word`.
+- Purpose: workspace runs list (bucketed) + library tabs + launch button.
+- Tokens: outer uses Tailwind shadcn (`bg-card border-r w-[280px]`); rows use `dash-runrow`.
 - Density: 280px wide; tab row `py-1.5`; bucket gap-2; row gap-0.5 (= 2px, on grid).
 - Type: `text-xs` (12px) tabs; `text-[10px]` bucket labels; row labels 11.5px.
 - Color: `border-primary` on active tab — uses shadcn `primary` (white in dark mode), at odds with our `accent` cyan.

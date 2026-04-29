@@ -66,7 +66,6 @@ describe("TopBar workspace menu", () => {
 				default_provider: null,
 				default_model: null,
 				default_tool_set: null,
-				tags: [],
 				created_ns: 0,
 			},
 		]);

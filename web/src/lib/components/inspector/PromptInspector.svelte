@@ -2,7 +2,6 @@
 	import type { Prompt, RecentRun } from "$lib/api";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { runStore } from "$lib/assets/RunStore";
-	import { Badge } from "$lib/components/ui/badge";
 	import { Button } from "$lib/components/ui/button";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
@@ -160,11 +159,6 @@
 			<div class="text-muted-foreground">
 				v{selected.version} of {versions.length} · {timeago(selected.created_ns)}
 			</div>
-			{#if selected.tags?.length}
-				<div class="flex flex-wrap gap-1">
-					{#each selected.tags as t (t)}<Badge variant="outline">{t}</Badge>{/each}
-				</div>
-			{/if}
 		</div>
 
 		<div class="grid gap-1">

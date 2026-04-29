@@ -46,11 +46,6 @@
 						<span class="rail" aria-hidden="true"></span>
 						<span class="name truncate" data-testid="prompt-list-name-{p.id}">{p.name}</span>
 						<span class="meta truncate">{chip ?? "no runs yet"}</span>
-						{#if p.tags && p.tags.length > 0}
-							<span class="tags truncate" aria-label="tags">
-								{#each p.tags as t (t)}<span class="tag">#{t}</span>{/each}
-							</span>
-						{/if}
 					</button>
 				</li>
 			{/each}
@@ -83,7 +78,7 @@
 	.row {
 		display: grid;
 		grid-template-columns: 2px 1fr;
-		grid-template-areas: "rail name" "rail meta" "rail tags";
+		grid-template-areas: "rail name" "rail meta";
 		align-items: center;
 		column-gap: 8px;
 		row-gap: 0;
@@ -112,15 +107,5 @@
 	.row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 	.name { grid-area: name; font-weight: 500; }
 	.meta { grid-area: meta; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; }
-	.tags { grid-area: tags; display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
-	.tag {
-		font-family: var(--font-mono);
-		font-size: 9.5px;
-		color: var(--text-muted);
-		background: var(--surface-3);
-		border: 1px solid var(--border-soft);
-		border-radius: 3px;
-		padding: 0 4px;
-	}
 	.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 </style>

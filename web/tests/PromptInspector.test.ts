@@ -13,9 +13,9 @@ const PROMPT = {
 	name: "cube-solve-basic",
 	head_version_id: "v3",
 	versions: [
-		{ id: "v1", name: "cube-solve-basic", body: "v1 body", variables: [], version: 1, parent_version_id: null, created_ns: 1, tags: [] },
-		{ id: "v2", name: "cube-solve-basic", body: "v2 body", variables: [], version: 2, parent_version_id: "v1", created_ns: 2, tags: [] },
-		{ id: "v3", name: "cube-solve-basic", body: "v3 body", variables: [], version: 3, parent_version_id: "v2", created_ns: 3, tags: ["x"] },
+		{ id: "v1", name: "cube-solve-basic", body: "v1 body", variables: [], version: 1, parent_version_id: null, created_ns: 1 },
+		{ id: "v2", name: "cube-solve-basic", body: "v2 body", variables: [], version: 2, parent_version_id: "v1", created_ns: 2 },
+		{ id: "v3", name: "cube-solve-basic", body: "v3 body", variables: [], version: 3, parent_version_id: "v2", created_ns: 3 },
 	],
 };
 

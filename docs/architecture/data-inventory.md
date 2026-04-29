@@ -59,14 +59,13 @@ to the JSONL. Absent file = no notes; UI treats both equivalently.
 ```ts
 { run_id: string,
   label: string,
-  tags: string[],
   score: number | null,           // critic agents will populate later; user-facing read-only for now
   comments: { ts_ns, author, body }[],
   updated_ns: int }
 ```
 
-**Home**: bottom of RunInspector. Label + tags inline-editable; comment
-composer appends; score is read-only display.
+**Home**: bottom of RunInspector. Label inline-editable; comment composer
+appends; score is read-only display.
 
 ## 3. Event schemas (by `kind`)
 
@@ -318,7 +317,7 @@ One row per datum. *Primary* = the canonical surface where this lives; *Secondar
 | --- | --- | --- |
 | **Run identity** (id, workspace, session) | TopBar breadcrumb | URL |
 | **Env fingerprint** (git sha, models.yaml sha, versions) | RunInspector "Reproducibility" group | — |
-| **Notes** (label, tags, score, comments) | RunInspector "Notes" group | RunRow tag chips (when set) |
+| **Notes** (label, score, comments) | RunInspector "Notes" group | — |
 | **Provider/model** | RunInspector header | TopBar · RunRow badge |
 | **Status** | RunInspector header | Sidebar status icon · RunRow · TopBar dot |
 | **Live indicator** | Sidebar pulse dot · TopBar | ActiveRunsStrip |

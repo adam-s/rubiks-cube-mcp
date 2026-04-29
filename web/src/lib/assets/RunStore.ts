@@ -15,12 +15,11 @@ import {
 // with a partial body clobbers the absent ones. The fix at the API
 // layer would be to make the schema PATCH-style (Optional, "absent =
 // don't change"); the lighter fix is to require callers to provide
-// the full triple here. Callers who want to "just change tags" must
-// thread the current `label` and `score` through too — which is fine
-// because every call site already has them in component state.
+// the full pair here. Callers who want to "just change one" must
+// thread the other through too — which is fine because every call
+// site already has them in component state.
 interface NotesScalars {
 	label: string;
-	tags: string[];
 	score: number | null;
 }
 
@@ -153,7 +152,7 @@ export class RunStore {
 	}
 
 	/**
-	 * Scalar PUT: replace label/tags/score atomically. Sends `If-Match`
+	 * Scalar PUT: replace label/score atomically. Sends `If-Match`
 	 * with the last-seen updated_ns. On 412, parses the server's current
 	 * notes from the response detail, refreshes the ETag, and retries
 	 * once. A second 412 propagates as ApiError to the caller.

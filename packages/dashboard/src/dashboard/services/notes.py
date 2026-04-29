@@ -40,7 +40,6 @@ class NotesService:
         run_id: str,
         *,
         label: str,
-        tags: list[str],
         score: float | None,
         expected_updated_ns: int | None = None,
     ) -> RunNotes:
@@ -53,7 +52,6 @@ class NotesService:
             workspace=workspace,
             run_id=run_id,
             label=label,
-            tags=tags,
             score=score,
             expected_updated_ns=expected_updated_ns,
         )

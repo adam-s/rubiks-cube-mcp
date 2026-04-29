@@ -15,7 +15,6 @@
 
 	let name = $state("");
 	let body = $state("");
-	let tags = $state("");
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
 
@@ -24,10 +23,9 @@
 		error = null;
 		try {
 			const ws = ui.selectedWorkspaceId ?? "default";
-			const t = tags.split(",").map((s) => s.trim()).filter(Boolean);
-			const p = await promptStore.put({ workspace: ws, prompt: { name, body, tags: t } });
+			const p = await promptStore.put({ workspace: ws, prompt: { name, body } });
 			onCreated?.(p);
-			name = ""; body = ""; tags = "";
+			name = ""; body = "";
 			setOpen(false);
 		} catch (e) {
 			error = (e as Error).message;
@@ -55,10 +53,6 @@
 					class="border-border bg-background rounded-md border px-2 py-1 font-mono"
 					data-testid="new-prompt-body"
 				></textarea>
-			</label>
-			<label class="grid gap-1">
-				<span class="text-muted-foreground">Tags (comma-separated)</span>
-				<Input bind:value={tags} />
 			</label>
 			{#if error}<p class="text-destructive">{error}</p>{/if}
 		</div>

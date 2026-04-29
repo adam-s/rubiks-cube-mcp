@@ -27,7 +27,7 @@ function freshId(prefix: string): string {
 
 async function externalCreatePrompt(api: APIRequestContext, name: string): Promise<string> {
 	const r = await api.post(`/api/workspaces/${WS}/prompts`, {
-		data: { name, body: "external prompt body — created via direct API", tags: [] },
+		data: { name, body: "external prompt body — created via direct API" },
 	});
 	expect(r.status(), await r.text()).toBe(200);
 	const body = (await r.json()) as { id: string };

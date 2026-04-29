@@ -165,7 +165,7 @@ Only one non-default value.
 
 | Token | Value | For |
 |---|---|---|
-| `tracking.label` | `0.06em` | Uppercase tiny labels — `.dash-filter-label`, the run-row uppercase metric prefixes. Used only with `text.xs` and uppercase. |
+| `tracking.label` | `0.06em` | Uppercase tiny labels — the run-row uppercase metric prefixes. Used only with `text.xs` and uppercase. |
 
 ## 16. Radius
 

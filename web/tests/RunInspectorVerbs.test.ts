@@ -37,7 +37,6 @@ beforeEach(() => {
 				provider: "openai",
 				// allow notes endpoint to also resolve to JSON
 				comments: [],
-				tags: [],
 				label: "",
 				score: null,
 				updated_ns: 0,

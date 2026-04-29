@@ -118,7 +118,7 @@ def test_notes_service_scalars_etag_round_trip(isolated_data_dir):
     WorkspaceService().create(id="ws", name="ws")
     _seed_run_for_notes("ws", "s", "r1")
     n = NotesService()
-    first = n.update_scalars("ws", "s", "r1", label="v1", tags=[], score=None)
+    first = n.update_scalars("ws", "s", "r1", label="v1", score=None)
     # Stale ETag → StaleNotes.
     with pytest.raises(StaleNotes):
         n.update_scalars(
@@ -126,7 +126,6 @@ def test_notes_service_scalars_etag_round_trip(isolated_data_dir):
             "s",
             "r1",
             label="v2",
-            tags=[],
             score=None,
             expected_updated_ns=first.updated_ns - 1,
         )
@@ -136,7 +135,6 @@ def test_notes_service_scalars_etag_round_trip(isolated_data_dir):
         "s",
         "r1",
         label="v2",
-        tags=[],
         score=None,
         expected_updated_ns=first.updated_ns,
     )

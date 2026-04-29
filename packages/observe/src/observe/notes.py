@@ -8,7 +8,7 @@ Concurrency model (Phase 1): mutations go through helpers that take the
 per-workspace write lock from `observe.locks`. Two semantics, per the
 refactor's CC-2:
 
-- **Scalar PUT** (`write_notes_scalars`): replaces label/tags/score
+- **Scalar PUT** (`write_notes_scalars`): replaces label/score
   atomically. Optional `expected_updated_ns` enforces optimistic
   concurrency — caller passes the ETag they last saw; mismatch raises
   `StaleNotes` so the API can return 412.
@@ -59,7 +59,6 @@ class Comment:
 class RunNotes:
     run_id: str
     label: str = ""
-    tags: list[str] = field(default_factory=list)
     score: float | None = None
     comments: list[Comment] = field(default_factory=list)
     updated_ns: int = 0
@@ -93,7 +92,6 @@ def read_notes(path: Path, *, run_id: str) -> RunNotes:
     return RunNotes(
         run_id=doc.get("run_id", run_id),
         label=doc.get("label", ""),
-        tags=list(doc.get("tags", [])),
         score=doc.get("score"),
         comments=comments,
         updated_ns=int(doc.get("updated_ns", 0)),
@@ -105,7 +103,6 @@ def _write_unlocked(path: Path, notes: RunNotes) -> RunNotes:
     updated = RunNotes(
         run_id=notes.run_id,
         label=notes.label,
-        tags=list(notes.tags),
         score=notes.score,
         comments=list(notes.comments),
         updated_ns=time.time_ns(),
@@ -128,11 +125,10 @@ def write_notes_scalars(
     workspace: str,
     run_id: str,
     label: str,
-    tags: list[str],
     score: float | None,
     expected_updated_ns: int | None = None,
 ) -> RunNotes:
-    """Replace the scalar fields (label/tags/score) atomically.
+    """Replace the scalar fields (label/score) atomically.
 
     `comments` are preserved as-is from the on-disk file. `expected_updated_ns`
     enforces optimistic concurrency — pass the ETag the client sent; mismatch
@@ -145,7 +141,6 @@ def write_notes_scalars(
         merged = RunNotes(
             run_id=run_id,
             label=label,
-            tags=list(tags),
             score=score,
             comments=list(current.comments),
         )
@@ -169,7 +164,6 @@ def append_comment(
         merged = RunNotes(
             run_id=run_id,
             label=current.label,
-            tags=list(current.tags),
             score=current.score,
             comments=[*current.comments, comment],
         )
@@ -195,7 +189,6 @@ def delete_comment(
         merged = RunNotes(
             run_id=run_id,
             label=current.label,
-            tags=list(current.tags),
             score=current.score,
             comments=kept,
         )

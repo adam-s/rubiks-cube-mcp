@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from observe._io import atomic_write_json, new_id
+from observe._io import atomic_write_json, from_doc, new_id
 from observe.locks import workspace_write_lock
 from observe.paths import workspace_dir
 
@@ -51,7 +51,7 @@ class AgentStore:
         out: list[Agent] = []
         for f in agents_dir(workspace).glob("*.json"):
             try:
-                out.append(Agent(**json.loads(f.read_text("utf-8"))))
+                out.append(from_doc(Agent, json.loads(f.read_text("utf-8"))))
             except (json.JSONDecodeError, TypeError):
                 continue
         out.sort(key=lambda a: a.updated_ns, reverse=True)
@@ -62,7 +62,7 @@ class AgentStore:
         p = _path(workspace, asset_id)
         if not p.exists():
             raise FileNotFoundError(f"agent not found: {workspace}/{asset_id}")
-        return Agent(**json.loads(p.read_text("utf-8")))
+        return from_doc(Agent, json.loads(p.read_text("utf-8")))
 
     def put(self, asset: Agent, *, workspace: str | None = None) -> Agent:
         assert workspace is not None, "workspace required"
@@ -95,7 +95,7 @@ class AgentStore:
             p = _path(workspace, asset.id)
             if not p.exists():
                 raise FileNotFoundError(f"agent not found: {workspace}/{asset.id}")
-            cur = Agent(**json.loads(p.read_text("utf-8")))
+            cur = from_doc(Agent, json.loads(p.read_text("utf-8")))
             merged = Agent(
                 id=cur.id,
                 name=asset.name,
@@ -138,7 +138,7 @@ class AgentStore:
             p = _path(workspace, asset_id)
             if not p.exists():
                 raise FileNotFoundError(f"agent not found: {workspace}/{asset_id}")
-            cur = Agent(**json.loads(p.read_text("utf-8")))
+            cur = from_doc(Agent, json.loads(p.read_text("utf-8")))
             merged = Agent(
                 id=cur.id,
                 name=partial.get("name", cur.name),

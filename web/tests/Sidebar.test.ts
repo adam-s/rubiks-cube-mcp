@@ -4,7 +4,6 @@ import { render, fireEvent, cleanup } from "@testing-library/svelte";
 afterEach(() => cleanup());
 
 import RunRow from "$lib/components/sidebar/RunRow.svelte";
-import FilterChips from "$lib/components/sidebar/FilterChips.svelte";
 import { ui } from "$lib/stores/ui.svelte";
 
 describe("Sidebar primitives", () => {
@@ -30,15 +29,4 @@ describe("Sidebar primitives", () => {
 		});
 	});
 
-	it("toggling a status chip flips it on, then off", async () => {
-		ui.clearSidebarFilters();
-		const { getByTestId } = render(FilterChips);
-		const chip = getByTestId("chip-status-solved");
-		expect(chip.getAttribute("data-active")).toBe("false");
-		await fireEvent.click(chip);
-		expect(chip.getAttribute("data-active")).toBe("true");
-		expect(ui.sidebarFilters.statuses.has("solved")).toBe(true);
-		await fireEvent.click(chip);
-		expect(ui.sidebarFilters.statuses.has("solved")).toBe(false);
-	});
 });

@@ -9,9 +9,9 @@ const PROMPT: Prompt = {
 	name: "demo",
 	head_version_id: "v3",
 	versions: [
-		{ id: "v1", name: "demo", body: "first", variables: [], version: 1, parent_version_id: null, created_ns: 1, tags: [] },
-		{ id: "v2", name: "demo", body: "second", variables: [], version: 2, parent_version_id: "v1", created_ns: 2, tags: [] },
-		{ id: "v3", name: "demo", body: "third", variables: [], version: 3, parent_version_id: "v2", created_ns: 3, tags: [] },
+		{ id: "v1", name: "demo", body: "first", variables: [], version: 1, parent_version_id: null, created_ns: 1 },
+		{ id: "v2", name: "demo", body: "second", variables: [], version: 2, parent_version_id: "v1", created_ns: 2 },
+		{ id: "v3", name: "demo", body: "third", variables: [], version: 3, parent_version_id: "v2", created_ns: 3 },
 	],
 };
 

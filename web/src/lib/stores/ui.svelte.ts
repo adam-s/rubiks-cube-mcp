@@ -46,14 +46,6 @@ function saveLS(key: string, val: unknown): void {
 	}
 }
 
-function loadSet(key: string): Set<string> {
-	const arr = loadLS<string[]>(key, []);
-	return new Set(arr);
-}
-function saveSet(key: string, val: Set<string>): void {
-	saveLS(key, Array.from(val));
-}
-
 export type FocusKind = "run" | "prompt" | "agent" | "event";
 export interface FocusedRef {
 	kind: FocusKind;
@@ -61,12 +53,6 @@ export interface FocusedRef {
 	// Run focus carries the session for the WS subscription.
 	session_id?: string;
 	workspace?: string;
-}
-
-export interface SidebarFilters {
-	providers: Set<string>;
-	statuses: Set<string>;
-	workspaces: Set<string>;
 }
 
 // Center-column toggle. "timeline" is the cube + timestrip + trace tree
@@ -89,7 +75,6 @@ export interface WizardDraft {
 	prompt_version_id?: string | null;
 	prompt_body?: string;
 	prompt_name?: string;
-	prompt_tags?: string;
 	agent_id?: string | null;
 	agent_name?: string;
 	agent_provider?: string;
@@ -126,11 +111,6 @@ function createUiStore() {
 	// on without a separate "current target" state.
 	let deleteWorkspaceTarget = $state<string | null>(null);
 	let activeRuns = $state<Map<string, ActiveRunMeta>>(new Map());
-	let sidebarFilters = $state<SidebarFilters>({
-		providers: loadSet("filters.providers"),
-		statuses: loadSet("filters.statuses"),
-		workspaces: loadSet("filters.workspaces"),
-	});
 	let currentT = $state<number | null>(null);
 	let expandedTrace = $state<Set<string>>(new Set());
 	let playing = $state<boolean>(false);
@@ -192,12 +172,6 @@ function createUiStore() {
 	let wizardOpen = $state<boolean>(false);
 	let wizardStep = $state<WizardStep>("prompt");
 	let wizardDraft = $state<WizardDraft>({});
-
-	function persistFilters() {
-		saveSet("filters.providers", sidebarFilters.providers);
-		saveSet("filters.statuses", sidebarFilters.statuses);
-		saveSet("filters.workspaces", sidebarFilters.workspaces);
-	}
 
 	// When the focused run changes, the playback state of the prior run is
 	// stale by definition: its currentT is a wall-clock value in another run's
@@ -328,8 +302,6 @@ function createUiStore() {
 		set deleteWorkspaceTarget(v) { deleteWorkspaceTarget = v; },
 		get activeRuns() { return activeRuns; },
 		set activeRuns(v) { activeRuns = v; },
-		get sidebarFilters() { return sidebarFilters; },
-		set sidebarFilters(v) { sidebarFilters = v; persistFilters(); },
 		get currentT() { return currentT; },
 		set currentT(v) {
 			// Light log — just noteworthy when v is null or jumps massively.
@@ -403,18 +375,6 @@ function createUiStore() {
 		clearKindFilters() { activeKindFilters = new Set(); },
 		clearToolFilters() { activeToolFilters = new Set(); },
 
-		toggleSidebarFilter(group: keyof SidebarFilters, value: string) {
-			const cur = new Set(sidebarFilters[group]);
-			if (cur.has(value)) cur.delete(value);
-			else cur.add(value);
-			sidebarFilters = { ...sidebarFilters, [group]: cur };
-			persistFilters();
-		},
-		clearSidebarFilters() {
-			sidebarFilters = { providers: new Set(), statuses: new Set(), workspaces: new Set() };
-			persistFilters();
-		},
-
 		get reloadVersion() { return reloadVersion; },
 		bumpReload() { reloadVersion += 1; },
 
@@ -477,12 +437,24 @@ function createUiStore() {
 		// so the hint is only needed when the caller knows more than the
 		// store (e.g. PromptInspector's "Use in new run" wants the version
 		// pinned even when activePromptId already points at the same prompt).
+		//
+		// The wizard is the canonical "general create" surface — prompt /
+		// agent / run all live as a hierarchy in the prompts view, so we
+		// switch the underlying view to prompts before opening. This way
+		// closing the wizard lands the user on the management surface
+		// instead of dropping them back into a timeline that has no
+		// connection to what they just created. Contextual launches from
+		// the inspectors (Re-run, Sweep, AgentInspector "New run",
+		// "+ New version") use `launchPrefill` + LauncherDialog instead
+		// and are deliberately *not* routed through here, so this
+		// transition is scoped to the general-create flows only.
 		openWizard(hint?: {
 			promptId?: string | null;
 			promptVersionId?: string | null;
 			agentId?: string | null;
 			startAt?: WizardStep;
 		}) {
+			this.viewMode = "prompts";
 			const pid = hint?.promptId ?? activePromptId;
 			const aid = hint?.agentId ?? activeAgentId;
 			const draft: WizardDraft = {

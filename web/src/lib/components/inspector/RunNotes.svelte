@@ -8,8 +8,6 @@
 
 	let notes = $state<RunNotes | null>(null);
 	let label = $state("");
-	let tagInput = $state("");
-	let tags = $state<string[]>([]);
 	let commentBody = $state("");
 	let error = $state<string | null>(null);
 
@@ -21,7 +19,6 @@
 				if (cancelled) return;
 				notes = n;
 				label = n.label ?? "";
-				tags = [...(n.tags ?? [])];
 				error = null;
 			})
 			.catch((e) => {
@@ -30,9 +27,8 @@
 				// PUT-to-create path on edit can succeed without showing a raw
 				// HTTP error to the user.
 				if (e instanceof ApiError && e.status === 404) {
-					notes = { run_id: id, label: "", tags: [], score: null, comments: [], updated_ns: 0 };
+					notes = { run_id: id, label: "", score: null, comments: [], updated_ns: 0 };
 					label = "";
-					tags = [];
 					error = null;
 					return;
 				}
@@ -41,18 +37,15 @@
 		return () => { cancelled = true; };
 	});
 
-	// The backend's scalar PUT replaces all three fields atomically — a
+	// The backend's scalar PUT replaces both fields atomically — a
 	// partial body silently clobbers the absent ones with the schema
-	// defaults (label="", tags=[], score=null). Always send the full
-	// triple from local state, regardless of which field the user
-	// actually touched. Pre-fix: typing a tag wiped the label, blurring
-	// a label wiped the tags, etc.
+	// defaults (label="", score=null). Always send the full pair from
+	// local state, regardless of which field the user actually touched.
 	async function persistScalars() {
 		if (!notes) return;
 		try {
 			const out = await runStore.updateScalars(workspace, session_id, run_id, {
 				label,
-				tags,
 				score: notes.score ?? null,
 			});
 			notes = out;
@@ -64,39 +57,6 @@
 	function onLabelBlur() {
 		if (!notes) return;
 		if (label === notes.label) return;
-		void persistScalars();
-	}
-
-	function addTagFromInput() {
-		const raw = tagInput.trim();
-		if (!raw) return;
-		// Lowercase + 32-char cap (matches backend) so "Foo" and "foo" dedupe.
-		const parts = raw
-			.split(",")
-			.map((s) => s.trim().toLowerCase().slice(0, 32))
-			.filter(Boolean);
-		const seen = new Set<string>();
-		const next: string[] = [];
-		for (const t of [...tags, ...parts]) {
-			if (seen.has(t)) continue;
-			seen.add(t);
-			next.push(t);
-		}
-		const changed = next.length !== tags.length || next.some((t, i) => t !== tags[i]);
-		tags = next;
-		tagInput = "";
-		if (changed) void persistScalars();
-	}
-
-	function onTagKey(e: KeyboardEvent) {
-		if (e.key === "Enter" || e.key === ",") {
-			e.preventDefault();
-			addTagFromInput();
-		}
-	}
-
-	function removeTag(t: string) {
-		tags = tags.filter((x) => x !== t);
 		void persistScalars();
 	}
 
@@ -139,30 +99,6 @@
 			onblur={onLabelBlur}
 			data-testid="notes-label"
 		/>
-	</div>
-
-	<div class="row">
-		<span>tags</span>
-		<div class="tagline">
-			{#each tags as t, i (t)}
-				<button
-					type="button"
-					class="tag"
-					onclick={() => removeTag(t)}
-					data-testid="notes-tag"
-					title="remove"
-				>{t}</button>{#if i < tags.length - 1}<span class="comma">,</span>{/if}
-			{/each}
-			<input
-				type="text"
-				class="bare tag-input"
-				placeholder={tags.length === 0 ? "tag" : ""}
-				bind:value={tagInput}
-				onkeydown={onTagKey}
-				onblur={addTagFromInput}
-				data-testid="notes-tag-input"
-			/>
-		</div>
 	</div>
 
 	<div class="row">

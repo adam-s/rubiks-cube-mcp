@@ -16,10 +16,10 @@ from __future__ import annotations
 import json
 import shutil
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from observe._io import atomic_write_json
+from observe._io import atomic_write_json, from_doc
 from observe.locks import workspace_write_lock as _workspace_lock
 from observe.paths import _safe_slug, data_dir
 
@@ -48,7 +48,6 @@ class Workspace:
     default_provider: str | None = None
     default_model: str | None = None
     default_tool_set: str | None = None
-    tags: list[str] = field(default_factory=list)
     created_ns: int = 0
     updated_ns: int = 0
 
@@ -78,7 +77,7 @@ class WorkspaceStore:
             if not meta.exists():
                 continue
             try:
-                out.append(Workspace(**json.loads(meta.read_text("utf-8"))))
+                out.append(from_doc(Workspace, json.loads(meta.read_text("utf-8"))))
             except (json.JSONDecodeError, TypeError):
                 continue
         return out
@@ -87,7 +86,7 @@ class WorkspaceStore:
         path = _meta_path(asset_id)
         if not path.exists():
             raise FileNotFoundError(f"workspace not found: {asset_id}")
-        return Workspace(**json.loads(path.read_text("utf-8")))
+        return from_doc(Workspace, json.loads(path.read_text("utf-8")))
 
     def put(self, asset: Workspace, *, workspace: str | None = None) -> Workspace:  # noqa: ARG002
         _safe_slug(asset.id)
@@ -99,7 +98,7 @@ class WorkspaceStore:
             existing = None
             if path.exists():
                 try:
-                    existing = Workspace(**json.loads(path.read_text("utf-8")))
+                    existing = from_doc(Workspace, json.loads(path.read_text("utf-8")))
                 except (json.JSONDecodeError, TypeError):
                     existing = None
             merged = Workspace(
@@ -109,7 +108,6 @@ class WorkspaceStore:
                 default_provider=asset.default_provider,
                 default_model=asset.default_model,
                 default_tool_set=asset.default_tool_set,
-                tags=list(asset.tags),
                 created_ns=existing.created_ns if existing else (asset.created_ns or now),
                 updated_ns=now,
             )

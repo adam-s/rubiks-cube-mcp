@@ -201,7 +201,6 @@ async def test_summary_returns_starting_stub_during_launch_warmup(gate_on, isola
             assert n.json() == {
                 "run_id": run_id,
                 "label": "",
-                "tags": [],
                 "score": None,
                 "comments": [],
                 "updated_ns": 0,
@@ -811,25 +810,23 @@ def test_run_notes_round_trip(gate_on, isolated_data_dir):
     assert g.status_code == 200
     assert g.json()["label"] == ""
 
-    body = {"label": "interesting", "tags": ["regression"], "comments": []}
+    body = {"label": "interesting", "comments": []}
     r = c.put(base, json=body)
     assert r.status_code == 200, r.text
     assert r.json()["label"] == "interesting"
-    assert r.json()["tags"] == ["regression"]
 
     sidecar = p.with_suffix(".notes.json")
     assert sidecar.exists()
 
     g2 = c.get(base).json()
     assert g2["label"] == "interesting"
-    assert g2["tags"] == ["regression"]
 
 
 def test_run_notes_404_for_missing_run(gate_on, isolated_data_dir):
     c = TestClient(app)
     r = c.put(
         "/api/workspaces/default/sessions/sess-x/runs/no-such-run/notes",
-        json={"label": "x", "tags": []},
+        json={"label": "x"},
     )
     assert r.status_code == 404
 

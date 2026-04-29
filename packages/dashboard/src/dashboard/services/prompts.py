@@ -42,7 +42,6 @@ class PromptService:
         name: str | None,
         body: str,
         variables: list[str] | None = None,
-        tags: list[str] | None = None,
     ) -> Prompt:
         """Append a new version, or mint a new prompt. Inherits name from
         the stored doc when updating an existing prompt without a new
@@ -59,7 +58,6 @@ class PromptService:
                 name=name,
                 body=body,
                 variables=variables,
-                tags=tags,
             ),
             workspace=workspace,
         )

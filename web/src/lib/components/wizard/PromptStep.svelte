@@ -31,7 +31,6 @@
 	);
 	let body = $state<string>(ui.wizardDraft.prompt_body ?? "");
 	let name = $state<string>(ui.wizardDraft.prompt_name ?? "");
-	let tags = $state<string>(ui.wizardDraft.prompt_tags ?? "");
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
 
@@ -42,12 +41,12 @@
 	let touchedName = $state(false);
 
 	$effect(() => {
-		// Track local state only — read body/name/tags but NOT
+		// Track local state only — read body/name but NOT
 		// ui.wizardDraft (would self-loop). `untrack` reads the current
 		// draft once without subscribing the effect to changes in it.
-		void body; void name; void tags;
+		void body; void name;
 		untrack(() => {
-			ui.wizardDraft = { ...ui.wizardDraft, prompt_body: body, prompt_name: name, prompt_tags: tags };
+			ui.wizardDraft = { ...ui.wizardDraft, prompt_body: body, prompt_name: name };
 		});
 	});
 
@@ -72,8 +71,7 @@
 				prompt_id = pickedId;
 			} else {
 				const ws = ui.selectedWorkspaceId ?? "default";
-				const t = tags.split(",").map((s) => s.trim()).filter(Boolean);
-				p = await promptStore.put({ workspace: ws, prompt: { name, body, tags: t } });
+				p = await promptStore.put({ workspace: ws, prompt: { name, body } });
 				prompt_id = p.id;
 				prompt_version_id = p.head_version_id;
 				ui.bumpReload();
@@ -126,22 +124,16 @@
 			></textarea>
 			{#if touchedBody && bodyMissing}<span class="field-err">Prompt body can't be empty.</span>{/if}
 		</label>
-		<div class="grid grid-cols-2 gap-2">
-			<label class="grid gap-1">
-				<span class="text-muted-foreground">Name <span class="req">*</span></span>
-				<Input
-					bind:value={name}
-					data-testid="wizard-prompt-name"
-					placeholder="solve-cube-basic"
-					onblur={() => (touchedName = true)}
-				/>
-				{#if touchedName && nameMissing}<span class="field-err">Give the prompt a name.</span>{/if}
-			</label>
-			<label class="grid gap-1">
-				<span class="text-muted-foreground">Tags (comma-separated)</span>
-				<Input bind:value={tags} placeholder="solver, exploration" />
-			</label>
-		</div>
+		<label class="grid gap-1">
+			<span class="text-muted-foreground">Name <span class="req">*</span></span>
+			<Input
+				bind:value={name}
+				data-testid="wizard-prompt-name"
+				placeholder="solve-cube-basic"
+				onblur={() => (touchedName = true)}
+			/>
+			{#if touchedName && nameMissing}<span class="field-err">Give the prompt a name.</span>{/if}
+		</label>
 	{:else}
 		<label class="grid gap-1">
 			<span class="text-muted-foreground">Prompt</span>

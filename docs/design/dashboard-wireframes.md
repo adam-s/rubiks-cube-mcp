@@ -209,7 +209,6 @@ Shift-click runs in sidebar → main switches to a grid:
     │   ├── ActiveRunsStrip
     │   ├── LaunchButton  → triggers LauncherDialog
     │   ├── Tabs (Runs | Library)
-    │   ├── FilterChips
     │   └── RunList | LibraryList
     ├── Main
     │   └── (route based on ui.focused.kind / multi-select size):

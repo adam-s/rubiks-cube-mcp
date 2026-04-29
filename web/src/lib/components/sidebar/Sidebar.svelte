@@ -4,7 +4,6 @@
 	import { ui } from "$lib/stores/ui.svelte";
 	import type { WorkspaceSocket } from "$lib/realtime/socket.svelte";
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
-	import FilterChips from "./FilterChips.svelte";
 	import RunRow from "./RunRow.svelte";
 	import WorkspaceTree from "$lib/components/library/WorkspaceTree.svelte";
 
@@ -40,21 +39,6 @@
 	});
 
 	const runs = $derived(workspaceSocket?.recent ?? []);
-	const filtered = $derived.by(() => {
-		const f = ui.sidebarFilters;
-		return runs.filter((r) => {
-			if (f.statuses.size > 0) {
-				const live = ui.activeRuns.has(r.run_id);
-				const effective = live ? "live" : r.status;
-				if (!f.statuses.has(effective)) return false;
-			}
-			if (f.providers.size > 0) {
-				const p = (r as unknown as { meta?: { provider?: string } }).meta?.provider;
-				if (!p || !f.providers.has(p)) return false;
-			}
-			return true;
-		});
-	});
 
 	type Bucket = { label: string; items: RecentRun[] };
 	const buckets = $derived.by<Bucket[]>(() => {
@@ -65,7 +49,7 @@
 		const startToday = new Date(now);
 		startToday.setHours(0, 0, 0, 0);
 		const startYesterday = startToday.getTime() - 86400000;
-		for (const r of filtered) {
+		for (const r of runs) {
 			const ts = (r.started_ns ?? 0) / 1e6;
 			if (ts >= startToday.getTime()) today.push(r);
 			else if (ts >= startYesterday) yesterday.push(r);
@@ -121,12 +105,11 @@
 	</div>
 
 	{#if ui.sidebarTab === "runs"}
-		<FilterChips />
 		<div class="flex-1 overflow-y-auto px-1 pb-2" data-testid="run-list">
 			{#if !workspaceSocket}
 				<p class="text-muted-foreground px-2 text-xs">Pick a workspace.</p>
-			{:else if filtered.length === 0}
-				<p class="text-muted-foreground px-2 py-2 text-xs">No runs match.</p>
+			{:else if runs.length === 0}
+				<p class="text-muted-foreground px-2 py-2 text-xs">No runs yet.</p>
 			{:else}
 				{#each buckets as b (b.label)}
 					<div class="text-muted-foreground px-2 pb-0.5 pt-2 text-[10px] tracking-wide">{b.label}</div>

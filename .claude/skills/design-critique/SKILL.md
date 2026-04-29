@@ -72,7 +72,7 @@ Walk through what is here. Begin with the snapshot at
 `web/.snapshots/<LABEL>/` — read the nine scenarios as a whole
 composition, not as items in a list. Then read the code, in this
 order, as much or as little as the snapshot demands: the Shell, the
-TopBar, the Sidebar (RunRow, ActiveRunsStrip, FilterChips,
+TopBar, the Sidebar (RunRow, ActiveRunsStrip,
 LaunchButton), the CubePanel + CubeNet, the TimeStrip and its tracks
 (MomentTrack, SpanTrack, MetricTrack), the TraceTree, the
 Inspector and its surface variants (Run / Event / Prompt / Agent), the

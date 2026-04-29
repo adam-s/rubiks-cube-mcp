@@ -136,10 +136,10 @@ async def test_create_prompt_posts_minimal_body():
     c, captured = _client_with(
         lambda req: _json_response({"id": "p1", "name": "test", "head_version_id": "v1"})
     )
-    await c.create_prompt("ws1", "test", "body-text", tags=["a", "b"])
+    await c.create_prompt("ws1", "test", "body-text")
     body = json.loads(captured[0].content)
     assert "id" not in body
-    assert body == {"name": "test", "body": "body-text", "tags": ["a", "b"]}
+    assert body == {"name": "test", "body": "body-text"}
 
 
 async def test_add_prompt_version_posts_with_id():

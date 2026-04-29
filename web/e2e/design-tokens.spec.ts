@@ -70,20 +70,6 @@ test.describe("design tokens — surfaces & radii resolve to the charter values"
 		expect(tokens.stripThumbW).toBe("64px");
 	});
 
-	test("filter chip is square-cornered, on-grid, not a pill", async ({ page }) => {
-		await page.goto("/?view=timeline");
-		await waitForTokens(page);
-		const chip = page.locator('.dash-filter-word').first();
-		await expect(chip).toBeVisible();
-		const cs = await chip.evaluate((el) => {
-			const s = getComputedStyle(el);
-			return { borderRadius: s.borderRadius, height: s.height, padding: s.padding };
-		});
-		expect(cs.borderRadius).toBe("2px"); // not 11px (pill)
-		expect(cs.height).toBe("18px");      // badge-compact
-		expect(cs.padding).toBe("0px 6px");  // on grid
-	});
-
 	test("active sidebar tab uses cyan accent underline, not white", async ({ page }) => {
 		await page.goto("/?view=timeline");
 		await waitForTokens(page);

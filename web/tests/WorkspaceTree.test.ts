@@ -118,17 +118,17 @@ describe("PromptStore.put / AgentStore.put — workspace endpoints", () => {
 					name: "x",
 					head_version_id: "v1",
 					versions: [
-						{ id: "v1", name: "x", body: "y", variables: [], version: 1, parent_version_id: null, created_ns: 0, tags: [] },
+						{ id: "v1", name: "x", body: "y", variables: [], version: 1, parent_version_id: null, created_ns: 0 },
 					],
 				}),
 			} as unknown as Response;
 		});
 		const { PromptStore } = await import("$lib/assets/PromptStore");
 		const s = new PromptStore(fakeFetch as unknown as typeof fetch);
-		await s.put({ workspace: "default", prompt: { name: "x", body: "y", tags: ["t"] } });
+		await s.put({ workspace: "default", prompt: { name: "x", body: "y" } });
 		expect(calls[0].url).toBe("/api/workspaces/default/prompts");
 		expect(calls[0].init.method).toBe("POST");
-		expect(JSON.parse(calls[0].init.body as string)).toEqual({ name: "x", body: "y", tags: ["t"] });
+		expect(JSON.parse(calls[0].init.body as string)).toEqual({ name: "x", body: "y" });
 	});
 
 	it("AgentStore.put POSTs to the workspace agents endpoint", async () => {

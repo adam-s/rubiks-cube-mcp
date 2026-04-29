@@ -9,8 +9,8 @@ const PROMPT: Prompt = {
 	name: "demo",
 	head_version_id: "v2",
 	versions: [
-		{ id: "v1", name: "demo", body: "alpha\nfirst", variables: [], version: 1, parent_version_id: null, created_ns: 1, tags: [] },
-		{ id: "v2", name: "demo", body: "alpha\nsecond", variables: [], version: 2, parent_version_id: "v1", created_ns: 2, tags: ["x"] },
+		{ id: "v1", name: "demo", body: "alpha\nfirst", variables: [], version: 1, parent_version_id: null, created_ns: 1 },
+		{ id: "v2", name: "demo", body: "alpha\nsecond", variables: [], version: 2, parent_version_id: "v1", created_ns: 2 },
 	],
 };
 
@@ -110,7 +110,7 @@ describe("VersionDetail", () => {
 						id: "p1", name: "demo", head_version_id: "v3",
 						versions: [
 							...PROMPT.versions,
-							{ id: "v3", name: "demo", body: "alpha\nthird", variables: [], version: 3, parent_version_id: "v2", created_ns: 3, tags: ["x"] },
+							{ id: "v3", name: "demo", body: "alpha\nthird", variables: [], version: 3, parent_version_id: "v2", created_ns: 3 },
 						],
 					}),
 				} as unknown as Response;

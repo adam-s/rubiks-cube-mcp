@@ -22,7 +22,7 @@ const WS = "default";
 async function seedPrompt(api: APIRequestContext): Promise<{ prompt_id: string; name: string }> {
 	const name = `e2e-versions-${Date.now().toString(36)}`;
 	const r = await api.post(`/api/workspaces/${WS}/prompts`, {
-		data: { name, body: "v1 body", tags: [] },
+		data: { name, body: "v1 body" },
 	});
 	expect(r.status(), await r.text()).toBe(200);
 	const body = (await r.json()) as { id: string };
@@ -55,7 +55,7 @@ test("clicking two version rows enables the Diff tab", async ({ page, request })
 	// PromptSave: `id` present → append a new version. `name` is
 	// inherited from the existing prompt when the id resolves.
 	const r2 = await request.post(`/api/workspaces/${WS}/prompts`, {
-		data: { id: prompt_id, body: "v2 body via api", tags: [] },
+		data: { id: prompt_id, body: "v2 body via api" },
 	});
 	expect(r2.status(), await r2.text()).toBe(200);
 

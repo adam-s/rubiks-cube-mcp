@@ -8,6 +8,13 @@ import { join } from "node:path";
 // behind without polluting ~/.local/share/rubiks-cube-mcp.
 const E2E_DATA_DIR = mkdtempSync(join(tmpdir(), "rubiks-e2e-"));
 
+// Re-export the data dir to the test process so specs that need to plant
+// pre-backend fixtures (e.g. cold-load-no-errors plants legacy-shape JSON
+// to pin the schema-tolerance contract) can find the dir without parsing
+// the closure or duplicating mkdtemp logic. Set early so config-time
+// resolution sees it.
+process.env.PW_E2E_DATA_DIR = E2E_DATA_DIR;
+
 // Fixed ports outside the project's other defaults: 8000 (dev backend),
 // 8765 (replay daemon), 5173 (dev vite). 8766 / 5175 keep e2e isolated
 // and let `make serve` / `make replay` keep running alongside.

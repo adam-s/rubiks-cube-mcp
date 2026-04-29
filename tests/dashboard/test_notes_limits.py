@@ -61,24 +61,6 @@ def test_notes_put_rejects_long_label_400(gate_on, isolated_data_dir):
     assert "label" in r.text.lower()
 
 
-def test_notes_put_rejects_too_many_tags_400(gate_on, isolated_data_dir):
-    rid = "1700000000-run003"
-    sid = "sess-a"
-    _plant_run("default", sid, rid)
-    c = TestClient(app)
-    r = c.put(_url("default", sid, rid), json={"tags": [f"t{i}" for i in range(65)]})
-    assert r.status_code == 400
-
-
-def test_notes_put_rejects_long_tag_400(gate_on, isolated_data_dir):
-    rid = "1700000000-run004"
-    sid = "sess-a"
-    _plant_run("default", sid, rid)
-    c = TestClient(app)
-    r = c.put(_url("default", sid, rid), json={"tags": ["x" * 65]})
-    assert r.status_code == 400
-
-
 def test_notes_post_comment_413_when_total_exceeds_cap(gate_on, isolated_data_dir):
     """Phase 1: comments are appended one-at-a-time via POST /comments, so
     'too many comments' is enforced at the cap on each append rather than

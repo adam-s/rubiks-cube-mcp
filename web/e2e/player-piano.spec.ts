@@ -41,7 +41,7 @@ async function seedPrompt(
 ): Promise<{ prompt_id: string; version_id: string }> {
 	const name = `piano-prompt-${Date.now().toString(36)}`;
 	const r = await api.post(`/api/workspaces/${WS}/prompts`, {
-		data: { name, body: "v1 player-piano body", tags: [] },
+		data: { name, body: "v1 player-piano body" },
 	});
 	expect(r.status(), await r.text()).toBe(200);
 	const body = (await r.json()) as { id: string; head_version_id: string };
@@ -92,7 +92,7 @@ test("set_view command toggles the dashboard view in real time", async ({ page, 
 test("set_active_prompt command focuses a prompt and version", async ({ page, request }) => {
 	const { prompt_id } = await seedPrompt(request);
 	const r2 = await request.post(`/api/workspaces/${WS}/prompts`, {
-		data: { id: prompt_id, body: "v2 player-piano body", tags: [] },
+		data: { id: prompt_id, body: "v2 player-piano body" },
 	});
 	expect(r2.status(), await r2.text()).toBe(200);
 	const updated = (await r2.json()) as { head_version_id: string };

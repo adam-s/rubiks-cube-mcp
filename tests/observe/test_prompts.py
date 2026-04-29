@@ -11,7 +11,7 @@ def _save(workspace: str, **kwargs):
 
 
 def test_save_and_get_round_trip():
-    p = _save("default", name="solver", body="solve the cube", tags=["v1"])
+    p = _save("default", name="solver", body="solve the cube")
     assert p.id and p.head_version_id
     assert p.head.body == "solve the cube"
     assert p.head.version == 1
@@ -20,7 +20,6 @@ def test_save_and_get_round_trip():
     fetched = PromptStore().get(p.id, workspace="default")
     assert fetched.id == p.id
     assert fetched.head.body == "solve the cube"
-    assert fetched.head.tags == ["v1"]
 
 
 def test_body_change_creates_new_version():
@@ -66,6 +65,53 @@ def test_delete_and_exists():
     assert s.exists(p.id, workspace="default") is True
     s.delete(p.id, workspace="default")
     assert s.exists(p.id, workspace="default") is False
+
+
+def test_load_ignores_unknown_legacy_fields_on_versions():
+    """Schema-tolerance contract: a prompt JSON written before a
+    `PromptVersion` field was removed (e.g. the now-deleted `tags`
+    array) must still load.
+
+    Pre-fix: `_doc_to_prompt` did `PromptVersion(**v)` and any legacy
+    key — most recently `tags` — raised TypeError, which propagated as
+    a 500 from `GET /api/workspaces/<ws>/prompts`. The unit suite did
+    not catch it because fixtures only ever wrote the current schema.
+    This test plants raw JSON with a legacy field on a version dict
+    and proves `get()` and `list()` recover it.
+    """
+    import json
+    from pathlib import Path
+
+    from observe.paths import workspace_dir
+
+    pdir = Path(workspace_dir("default")) / "prompts"
+    pdir.mkdir(parents=True, exist_ok=True)
+    raw = {
+        "id": "p-legacy",
+        "name": "legacy",
+        "head_version_id": "v1",
+        "versions": [
+            {
+                "id": "v1",
+                "name": "legacy",
+                "body": "...",
+                "variables": [],
+                "version": 1,
+                "parent_version_id": None,
+                "created_ns": 100,
+                "tags": ["foo", "bar"],  # legacy field
+                "_future": "ignored",  # forward-compat field
+            }
+        ],
+    }
+    (pdir / "p-legacy.json").write_text(json.dumps(raw), encoding="utf-8")
+
+    store = PromptStore()
+    listed = [p["id"] for p in store.list(workspace="default")]
+    assert "p-legacy" in listed, "legacy prompt was silently dropped on list()"
+    got = store.get("p-legacy", workspace="default")
+    assert got.head.body == "..."
+    assert got.head.version == 1
 
 
 def test_observe_namespace_exports():

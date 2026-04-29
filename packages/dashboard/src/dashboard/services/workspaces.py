@@ -53,7 +53,6 @@ class WorkspaceService:
         default_provider: str | None = None,
         default_model: str | None = None,
         default_tool_set: str | None = None,
-        tags: list[str] | None = None,
     ) -> Workspace:
         if self.store.exists(id):
             raise WorkspaceAlreadyExists(id)
@@ -65,7 +64,6 @@ class WorkspaceService:
                 default_provider=default_provider,
                 default_model=default_model,
                 default_tool_set=default_tool_set,
-                tags=list(tags or []),
             )
         )
 
@@ -91,7 +89,6 @@ class WorkspaceService:
             default_tool_set=fields["default_tool_set"]
             if "default_tool_set" in fields
             else existing.default_tool_set,
-            tags=list(fields["tags"]) if fields.get("tags") is not None else list(existing.tags),
             created_ns=existing.created_ns,
         )
         return self.store.put(merged)

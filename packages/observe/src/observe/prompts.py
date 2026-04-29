@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from observe._io import atomic_write_json, new_id
+from observe._io import atomic_write_json, from_doc, new_id
 from observe.locks import workspace_write_lock
 from observe.paths import workspace_dir
 
@@ -34,7 +34,6 @@ class PromptVersion:
     version: int = 1
     parent_version_id: str | None = None
     created_ns: int = 0
-    tags: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -57,7 +56,7 @@ def _path(workspace: str, prompt_id: str) -> Path:
 
 
 def _doc_to_prompt(doc: dict[str, Any]) -> Prompt:
-    versions = [PromptVersion(**v) for v in doc.get("versions", [])]
+    versions = [from_doc(PromptVersion, v) for v in doc.get("versions", [])]
     return Prompt(
         id=doc["id"],
         name=doc.get("name") or (versions[-1].name if versions else ""),
@@ -104,7 +103,6 @@ class PromptStore:
                     "name": prompt.name,
                     "head_version_id": prompt.head_version_id,
                     "version": head.version,
-                    "tags": head.tags,
                     "n_versions": len(prompt.versions),
                     "created_ns": head.created_ns,
                 }
@@ -128,7 +126,6 @@ class PromptStore:
         name = asset.name or desired.name
         body = desired.body
         variables = list(desired.variables)
-        tags = list(desired.tags)
         now = time.time_ns()
 
         # Workspace-wide lock serializes against concurrent puts on this and
@@ -148,7 +145,6 @@ class PromptStore:
                     version=1,
                     parent_version_id=None,
                     created_ns=now,
-                    tags=tags,
                 )
                 doc = {
                     "id": pid,
@@ -179,7 +175,6 @@ class PromptStore:
                 version=int(head_dict.get("version", 0)) + 1,
                 parent_version_id=head_id,
                 created_ns=now,
-                tags=tags,
             )
             versions.append(asdict(new_head))
             doc["versions"] = versions
@@ -206,7 +201,6 @@ def make_prompt_input(
     name: str,
     body: str,
     variables: list[str] | None = None,
-    tags: list[str] | None = None,
 ) -> Prompt:
     """Helper: build a Prompt input shape for PromptStore.put().
 
@@ -220,7 +214,6 @@ def make_prompt_input(
         name=name,
         body=body,
         variables=list(variables or []),
-        tags=list(tags or []),
     )
     return Prompt(
         id=id or "",

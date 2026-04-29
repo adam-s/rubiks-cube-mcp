@@ -8,7 +8,6 @@ function fakeFetch(impl: (url: string, init?: RequestInit) => Response | Promise
 const NOTES = {
 	run_id: "r1",
 	label: "",
-	tags: [],
 	score: null,
 	comments: [],
 	updated_ns: 0,
@@ -67,10 +66,10 @@ describe("RunStore", () => {
 		);
 	});
 
-	it("updateScalars() PUTs the full scalars triple", async () => {
+	it("updateScalars() PUTs the full scalars pair", async () => {
 		// Contract change: the backend's NotesScalarsUpdate schema has
 		// defaults for every field, so a partial body silently clobbers
-		// the absent ones. The TS type now requires the full triple from
+		// the absent ones. The TS type now requires the full pair from
 		// callers; this test pins that the body sent matches what the
 		// caller passed in (no field sneaks in or drops out).
 		let captured: { url: string; init: RequestInit } | null = null;
@@ -79,10 +78,10 @@ describe("RunStore", () => {
 			return { ok: true, json: async () => ({ ...NOTES, label: "hi", updated_ns: 1 }) } as unknown as Response;
 		});
 		const s = new RunStore(f);
-		const out = await s.updateScalars("ws", "sess", "r1", { label: "hi", tags: ["t1"], score: 0.5 });
+		const out = await s.updateScalars("ws", "sess", "r1", { label: "hi", score: 0.5 });
 		expect(captured!.url).toBe("/api/workspaces/ws/sessions/sess/runs/r1/notes");
 		expect(captured!.init.method).toBe("PUT");
-		expect(JSON.parse(captured!.init.body as string)).toEqual({ label: "hi", tags: ["t1"], score: 0.5 });
+		expect(JSON.parse(captured!.init.body as string)).toEqual({ label: "hi", score: 0.5 });
 		expect(out.label).toBe("hi");
 	});
 
@@ -98,8 +97,8 @@ describe("RunStore", () => {
 			} as unknown as Response;
 		});
 		const s = new RunStore(f);
-		await s.updateScalars("ws", "sess", "r1", { label: "v1", tags: [], score: null });
-		await s.updateScalars("ws", "sess", "r1", { label: "v2", tags: [], score: null });
+		await s.updateScalars("ws", "sess", "r1", { label: "v1", score: null });
+		await s.updateScalars("ws", "sess", "r1", { label: "v2", score: null });
 		// First PUT: no ETag (first write). Second PUT: If-Match = first response's updated_ns.
 		const headers1 = (calls[0].init.headers ?? {}) as Record<string, string>;
 		const headers2 = (calls[1].init.headers ?? {}) as Record<string, string>;
@@ -125,7 +124,6 @@ describe("RunStore", () => {
 							// user's pending edit so the retry assertion below
 							// can tell which one was sent.
 							label: "server-side-stale-body",
-							tags: ["server-tag"],
 							score: 0.42,
 							updated_ns: 99,
 						},
@@ -141,7 +139,6 @@ describe("RunStore", () => {
 		const s = new RunStore(f);
 		const out = await s.updateScalars("ws", "sess", "r1", {
 			label: "user-edit",
-			tags: ["user-tag"],
 			score: null,
 		});
 		expect(out.label).toBe("user-edit");
@@ -152,21 +149,20 @@ describe("RunStore", () => {
 		expect(headers2["If-Match"]).toBe("99");
 
 		// Body assertion is the load-bearing one: the retry MUST carry the
-		// user's full triple (label/tags/score from their pending edit),
-		// not the server's stale `notes` object from the 412 detail.
-		// Without this check, a client mutation that posted the server
-		// body back would still pass the round-trip test.
+		// user's full pair (label/score from their pending edit), not the
+		// server's stale `notes` object from the 412 detail. Without this
+		// check, a client mutation that posted the server body back would
+		// still pass the round-trip test.
 		const retryBody = JSON.parse(calls[1].init.body as string);
-		expect(retryBody).toEqual({ label: "user-edit", tags: ["user-tag"], score: null });
+		expect(retryBody).toEqual({ label: "user-edit", score: null });
 		expect(retryBody.label).not.toBe("server-side-stale-body");
-		expect(retryBody.tags).not.toContain("server-tag");
 	});
 
 	it("updateScalars() dedupes identical consecutive payloads within 300ms", async () => {
 		const f = fakeFetch(() => ({ ok: true, json: async () => NOTES }) as unknown as Response);
 		const s = new RunStore(f);
-		const p1 = s.updateScalars("ws", "sess", "r1", { label: "same", tags: [], score: null });
-		const p2 = s.updateScalars("ws", "sess", "r1", { label: "same", tags: [], score: null });
+		const p1 = s.updateScalars("ws", "sess", "r1", { label: "same", score: null });
+		const p2 = s.updateScalars("ws", "sess", "r1", { label: "same", score: null });
 		await Promise.all([p1, p2]);
 		expect((f as unknown as { mock: { calls: unknown[][] } }).mock.calls.length).toBe(1);
 	});
