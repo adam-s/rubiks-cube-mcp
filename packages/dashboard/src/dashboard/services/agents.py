@@ -63,9 +63,7 @@ class AgentService:
         except TypeError as e:
             raise AgentValidationError(str(e)) from e
 
-    def patch(
-        self, workspace: str, agent_id: str, partial: dict[str, Any]
-    ) -> Agent:
+    def patch(self, workspace: str, agent_id: str, partial: dict[str, Any]) -> Agent:
         try:
             return self.store.patch(agent_id, partial, workspace=workspace)
         except FileNotFoundError as e:

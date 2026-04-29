@@ -140,13 +140,8 @@ def write_notes_scalars(
     """
     with workspace_write_lock(workspace):
         current = read_notes(path, run_id=run_id)
-        if (
-            expected_updated_ns is not None
-            and expected_updated_ns != current.updated_ns
-        ):
-            raise StaleNotes(
-                current_updated_ns=current.updated_ns, expected=expected_updated_ns
-            )
+        if expected_updated_ns is not None and expected_updated_ns != current.updated_ns:
+            raise StaleNotes(current_updated_ns=current.updated_ns, expected=expected_updated_ns)
         merged = RunNotes(
             run_id=run_id,
             label=label,

@@ -11,10 +11,17 @@ import {
 	type RunSummaryDetail,
 } from "$lib/api";
 
+// Backend's NotesScalarsUpdate has defaults for every field, so a PUT
+// with a partial body clobbers the absent ones. The fix at the API
+// layer would be to make the schema PATCH-style (Optional, "absent =
+// don't change"); the lighter fix is to require callers to provide
+// the full triple here. Callers who want to "just change tags" must
+// thread the current `label` and `score` through too — which is fine
+// because every call site already has them in component state.
 interface NotesScalars {
-	label?: string;
-	tags?: string[];
-	score?: number | null;
+	label: string;
+	tags: string[];
+	score: number | null;
 }
 
 interface CommentInput {

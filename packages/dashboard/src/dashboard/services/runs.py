@@ -27,17 +27,13 @@ class RunService:
     def list(self, workspace: str, session_id: str) -> list[dict[str, Any]]:
         return observe.list_runs(workspace, session_id)
 
-    def get(
-        self, workspace: str, session_id: str, run_id: str
-    ) -> list[dict[str, Any]]:
+    def get(self, workspace: str, session_id: str, run_id: str) -> list[dict[str, Any]]:
         try:
             return observe.read_events(workspace, session_id, run_id)
         except FileNotFoundError as e:
             raise RunNotFound(str(e)) from e
 
-    def summary(
-        self, workspace: str, session_id: str, run_id: str
-    ) -> dict[str, Any]:
+    def summary(self, workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
         try:
             return observe.summarize_run(workspace, session_id, run_id)
         except FileNotFoundError as e:
@@ -64,9 +60,7 @@ class RunService:
         if not p.exists():
             raise RunNotFound(f"run not found: {run_id}")
         if is_active:
-            raise RunActiveError(
-                f"run is active; cancel before deleting: {run_id}"
-            )
+            raise RunActiveError(f"run is active; cancel before deleting: {run_id}")
         p.unlink()
         from observe.notes import notes_path
 

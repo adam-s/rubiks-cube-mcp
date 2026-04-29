@@ -26,13 +26,22 @@ def _ms_since(t0_ns: int) -> int:
     return (time.perf_counter_ns() - t0_ns) // 1_000_000
 
 
-def _maybe_log(tool: str, args: dict[str, Any], result_state: str, latency_ms: int, ok: bool, **extra: Any) -> None:
+def _maybe_log(
+    tool: str, args: dict[str, Any], result_state: str, latency_ms: int, ok: bool, **extra: Any
+) -> None:
     run = Run.from_env()
     if run is None:
         return
     try:
-        run.log("tool_call", tool=tool, args=args, result_state=result_state,
-                latency_ms=latency_ms, ok=ok, **extra)
+        run.log(
+            "tool_call",
+            tool=tool,
+            args=args,
+            result_state=result_state,
+            latency_ms=latency_ms,
+            ok=ok,
+            **extra,
+        )
     except Exception:
         pass
 
@@ -47,7 +56,9 @@ def apply_moves(facelet: str, moves: str) -> dict[str, Any]:
     except Exception as e:
         new_facelet, ok, err = facelet, False, f"{type(e).__name__}: {e}"
     extra = {"error": err} if err else {}
-    _maybe_log("apply_moves", {"facelet": facelet, "moves": moves}, new_facelet, _ms_since(t0), ok, **extra)
+    _maybe_log(
+        "apply_moves", {"facelet": facelet, "moves": moves}, new_facelet, _ms_since(t0), ok, **extra
+    )
     out: dict[str, Any] = {
         "facelet": new_facelet,
         "is_solved": is_solved(CubeState(facelet=new_facelet)),
@@ -65,8 +76,12 @@ def scramble(length: int = 25, seed: int | None = None) -> dict[str, Any]:
     t0 = time.perf_counter_ns()
     state, seq = _scramble(seed=seed, length=length)
     _maybe_log(
-        "scramble", {"length": length, "seed": seed}, state.facelet,
-        _ms_since(t0), True, result={"scramble_moves": seq},
+        "scramble",
+        {"length": length, "seed": seed},
+        state.facelet,
+        _ms_since(t0),
+        True,
+        result={"scramble_moves": seq},
     )
     return {"facelet": state.facelet, "scramble_moves": seq}
 
@@ -77,7 +92,11 @@ def solve_hint(facelet: str) -> dict[str, Any]:
     t0 = time.perf_counter_ns()
     seq = _solve(CubeState(facelet=facelet))
     _maybe_log(
-        "solve_hint", {"facelet": facelet}, facelet, _ms_since(t0), True,
+        "solve_hint",
+        {"facelet": facelet},
+        facelet,
+        _ms_since(t0),
+        True,
         result={"hint": seq},
     )
     return {"hint": seq, "facelet": facelet}

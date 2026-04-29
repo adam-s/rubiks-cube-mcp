@@ -46,14 +46,24 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-tokens", type=int, default=512)
     p.add_argument("--prompt", type=Path, default=None, help="Path to a prompt file.")
     p.add_argument("--workspace", default="default")
-    p.add_argument("--wall-seconds", type=float, default=120.0,
-                   help="Wallclock cap for the claude subprocess. Hard kill if exceeded.")
+    p.add_argument(
+        "--wall-seconds",
+        type=float,
+        default=120.0,
+        help="Wallclock cap for the claude subprocess. Hard kill if exceeded.",
+    )
     return p
 
 
 def _preflight(
-    *, provider: str, model: str, prompt: str, runs: int, turns: int,
-    max_tokens: int, budget_usd: float,
+    *,
+    provider: str,
+    model: str,
+    prompt: str,
+    runs: int,
+    turns: int,
+    max_tokens: int,
+    budget_usd: float,
 ) -> bool:
     """Print a worst-case estimate; require interactive y/yes to continue.
 
@@ -64,7 +74,9 @@ def _preflight(
         print(f"Provider: {provider}\nModel:    {model} (NOT in PRICING — no estimate available)")
         print(f"Runs: {runs}  Max turns/run: {turns}  Budget cap: ${budget_usd:.4f}")
         if provider == "claude":
-            print("Note: Claude Code drives its own loop; budget cap is NOT enforced — wallclock timeout only.")
+            print(
+                "Note: Claude Code drives its own loop; budget cap is NOT enforced — wallclock timeout only."
+            )
         print("Continue without estimate? [y/N]: ", end="", flush=True)
         try:
             line = sys.stdin.readline()
@@ -175,8 +187,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.provider in ("openai", "claude"):
         if not _preflight(
-            provider=args.provider, model=model, prompt=prompt, runs=args.runs,
-            turns=args.turns, max_tokens=args.max_tokens, budget_usd=args.budget_usd,
+            provider=args.provider,
+            model=model,
+            prompt=prompt,
+            runs=args.runs,
+            turns=args.turns,
+            max_tokens=args.max_tokens,
+            budget_usd=args.budget_usd,
         ):
             print("Aborted.", file=sys.stderr)
             return 1

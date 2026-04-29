@@ -1,8 +1,6 @@
 import json
-import os
 
 import pytest
-
 from observe import debug as dbg
 
 
@@ -15,7 +13,7 @@ def fresh(tmp_path, monkeypatch):
 
 
 def _read_lines(p):
-    with open(p, "r", encoding="utf-8") as f:
+    with open(p, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
 
 
@@ -78,6 +76,7 @@ def test_oversize_data_truncates_keeps_envelope(fresh):
 
 def test_serialize_failure_falls_back(fresh):
     """Non-JSON-serializable data must not crash the caller."""
+
     class Weird:
         def __repr__(self):
             return "<Weird>"
@@ -91,6 +90,7 @@ def test_serialize_failure_falls_back(fresh):
 def test_concurrent_appends_atomic(fresh):
     """O_APPEND + single write() must not interleave lines."""
     import threading
+
     barrier = threading.Barrier(4)
 
     def worker(name):
@@ -99,8 +99,10 @@ def test_concurrent_appends_atomic(fresh):
             dbg.log(f"thread.{name}", f"line {i}", {"i": i})
 
     ts = [threading.Thread(target=worker, args=(n,)) for n in ("a", "b", "c", "d")]
-    for t in ts: t.start()
-    for t in ts: t.join()
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
 
     lines = _read_lines(dbg.debug_path())
     assert len(lines) == 200

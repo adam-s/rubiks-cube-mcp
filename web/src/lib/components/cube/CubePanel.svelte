@@ -8,6 +8,7 @@
 	import { log } from "$lib/debug";
 	import { Tween } from "svelte/motion";
 	import { cubicInOut } from "svelte/easing";
+	import { onDestroy } from "svelte";
 
 	interface Props {
 		events: RunEvent[];
@@ -267,6 +268,13 @@
 		displayMove = null;
 		void progress.set(0, { duration: 0 });
 		log("CubePanel.replay", "toggle cancelled in-flight queue", () => ({ replayMode: rm }));
+	});
+
+	onDestroy(() => {
+		animToken++;
+		ui.cubeAnimating = false;
+		displayMove = null;
+		void progress.set(0, { duration: 0 });
 	});
 
 	$effect(() => {

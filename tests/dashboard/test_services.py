@@ -9,15 +9,18 @@ the wire shape.
 from __future__ import annotations
 
 import pytest
-
 from dashboard.services.agents import (
     AgentNotFound,
     AgentService,
     AgentValidationError,
 )
 from dashboard.services.notes import NotesService, StaleNotes
-from dashboard.services.prompts import PromptNotFound, PromptService, PromptValidationError
-from dashboard.services.workspaces import WorkspaceNotFound, WorkspaceService
+from dashboard.services.prompts import PromptService, PromptValidationError
+from dashboard.services.workspaces import (
+    WorkspaceAlreadyExists,
+    WorkspaceNotFound,
+    WorkspaceService,
+)
 
 
 def test_workspace_service_create_get_round_trip(isolated_data_dir):
@@ -31,6 +34,19 @@ def test_workspace_service_create_get_round_trip(isolated_data_dir):
 def test_workspace_service_get_missing_raises(isolated_data_dir):
     with pytest.raises(WorkspaceNotFound):
         WorkspaceService().get("ghost")
+
+
+def test_workspace_service_create_duplicate_raises(isolated_data_dir):
+    s = WorkspaceService()
+    s.create(id="dupe", name="Dupe")
+    # Pre-fix, the second create silently merged via store.put() and the
+    # New-workspace dialog closed "successfully" — the user thought they
+    # had a fresh workspace when they actually had the existing one
+    # re-selected. Use update() to mutate fields on an existing id.
+    with pytest.raises(WorkspaceAlreadyExists):
+        s.create(id="dupe", name="Different name")
+    # And the original record's fields stayed intact.
+    assert s.get("dupe").name == "Dupe"
 
 
 def test_workspace_service_update_merges_partial(isolated_data_dir):
@@ -254,6 +270,7 @@ def test_run_service_recent_self_heals_drift(isolated_data_dir):
     follow-up.
     """
     import json
+
     import observe
     from dashboard.services.runs import RunService
     from observe import run_index
@@ -263,8 +280,10 @@ def test_run_service_recent_self_heals_drift(isolated_data_dir):
     p = observe.run_path("ws", sid, "orphan")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": "orphan", "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": "orphan", "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     # Index does not know about `orphan` yet.
     assert "orphan" not in run_index.read_index("ws")
@@ -292,9 +311,7 @@ def test_workspace_delete_cancels_active_runs_then_removes_files(isolated_data_d
         # Plant a prompt + a run JSONL so the rmtree has something to do.
         from observe.prompts import PromptStore, make_prompt_input
 
-        PromptStore().put(
-            make_prompt_input(name="p", body="x"), workspace="dropme"
-        )
+        PromptStore().put(make_prompt_input(name="p", body="x"), workspace="dropme")
         import observe
 
         sid = observe.start_session(workspace="dropme")

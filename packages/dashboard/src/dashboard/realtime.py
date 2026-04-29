@@ -244,9 +244,7 @@ class Hub:
             "seq": seq,
             "ts_ns": msg.get("ts_ns", time.time_ns()),
         }
-        ring = self._workspace_ring.setdefault(
-            workspace, deque(maxlen=WORKSPACE_RING_SIZE)
-        )
+        ring = self._workspace_ring.setdefault(workspace, deque(maxlen=WORKSPACE_RING_SIZE))
         ring.append((seq, stamped))
         return stamped
 
@@ -282,17 +280,15 @@ class Hub:
 
         cur_seq = self._workspace_seq.get(workspace, 0)
         ring = self._workspace_ring.get(workspace, deque())
-        if (
-            since_epoch is None
-            or since_epoch != self.epoch
-            or since_seq is None
-        ):
+        if since_epoch is None or since_epoch != self.epoch or since_seq is None:
             await _send(
                 {
                     "type": "resync",
                     "epoch": self.epoch,
                     "seq": cur_seq,
-                    "reason": "epoch_mismatch" if since_epoch and since_epoch != self.epoch else "fresh",
+                    "reason": "epoch_mismatch"
+                    if since_epoch and since_epoch != self.epoch
+                    else "fresh",
                 }
             )
             return
@@ -310,9 +306,7 @@ class Hub:
                 }
             )
             return
-        await _send(
-            {"type": "resume_start", "epoch": self.epoch, "from_seq": since_seq + 1}
-        )
+        await _send({"type": "resume_start", "epoch": self.epoch, "from_seq": since_seq + 1})
         for s, m in ring:
             if s > since_seq:
                 await _send(m)

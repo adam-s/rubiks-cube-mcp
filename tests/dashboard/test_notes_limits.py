@@ -26,8 +26,10 @@ def _plant_run(workspace: str, sid: str, rid: str) -> None:
     p = observe.run_path(workspace, sid, rid)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": rid, "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "abandoned"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": rid, "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "abandoned"})
+        + "\n"
     )
 
 
@@ -45,8 +47,7 @@ def test_notes_put_rejects_oversize_body_413(gate_on, isolated_data_dir):
     c = TestClient(app)
     # 257 KiB > 256 KiB cap.
     huge = "x" * (256 * 1024 + 1)
-    r = c.put(_url("default", sid, rid), content=huge,
-              headers={"content-type": "application/json"})
+    r = c.put(_url("default", sid, rid), content=huge, headers={"content-type": "application/json"})
     assert r.status_code == 413, r.text
 
 
@@ -139,9 +140,7 @@ def test_notes_put_silently_drops_comments_in_body(gate_on, isolated_data_dir):
     c = TestClient(app)
     body = {
         "label": "kept",
-        "comments": [
-            {"ts_ns": 1, "author": "a", "body": "this gets dropped"}
-        ],
+        "comments": [{"ts_ns": 1, "author": "a", "body": "this gets dropped"}],
     }
     r = c.put(_url("default", sid, rid), json=body)
     assert r.status_code == 200, r.text

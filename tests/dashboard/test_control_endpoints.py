@@ -142,6 +142,118 @@ async def test_launch_single_fake_run(gate_on, isolated_data_dir):
 
 
 @pytest.mark.anyio
+async def test_summary_returns_starting_stub_during_launch_warmup(gate_on, isolated_data_dir):
+    """Pre-fix: a freshly-launched run was in the registry but its
+    JSONL hadn't been flushed yet — `/summary` returned 404 for the
+    first ~30–500ms, the browser logged 3+ `console.error` lines per
+    successful launch, and the timeline looked broken in DevTools
+    even though the run was running fine.
+
+    The warmup grace returns 200 with `status: "starting"` when the
+    run is in the in-memory registry but the JSONL doesn't exist on
+    disk yet. The genuine stale-URL case (no JSONL, no registry
+    entry) still 404s so RunInspector's stale-URL self-heal still
+    fires.
+    """
+    from dashboard.api import registry as _registry
+    from dashboard.control import RunHandle
+
+    # Plant a registered-but-not-flushed run by hand. The control
+    # path normally does this between `asyncio.create_task(_wrapped)`
+    # and the run's first `observe.start_run` call — exactly the
+    # window we're papering over.
+    workspace = "default"
+    session_id = "1700000000-warmup-sess"
+    run_id = "1700000000-warmup-run"
+    handle = RunHandle(
+        run_id=run_id,
+        workspace=workspace,
+        session_id=session_id,
+        kind="openai",
+        task=None,  # type: ignore[arg-type]
+        parent_run_id=None,
+        sweep_id=None,
+        started_ns=1700000000_000000000,
+        meta={"provider": "openai", "model": "gpt-4o-mini", "agent_id": "ag-1"},
+    )
+    await _registry.register(handle)
+    try:
+        async with _async_client() as c:
+            r = await c.get(
+                f"/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/summary"
+            )
+            assert r.status_code == 200, r.text
+            body = r.json()
+            assert body["status"] == "starting"
+            assert body["run_id"] == run_id
+            assert body["provider"] == "openai"
+            assert body["model"] == "gpt-4o-mini"
+            assert body["turns"] == 0
+            assert body["ended_ns"] is None
+
+            # Notes endpoint should also gracefully return the empty
+            # shape during warmup — pre-fix it 404'd on the missing
+            # JSONL the same way.
+            n = await c.get(
+                f"/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/notes"
+            )
+            assert n.status_code == 200, n.text
+            assert n.json() == {
+                "run_id": run_id,
+                "label": "",
+                "tags": [],
+                "score": None,
+                "comments": [],
+                "updated_ns": 0,
+            }
+    finally:
+        await _registry.unregister(run_id)
+
+
+@pytest.mark.anyio
+async def test_summary_404s_when_run_neither_on_disk_nor_in_registry(gate_on, isolated_data_dir):
+    """The warmup grace must NOT mask genuinely stale URLs (a run that
+    was deleted, a tuple from a different workspace's bookmark, etc.).
+    No JSONL on disk and no registry entry → 404, so RunInspector's
+    stale-URL self-heal still clears focus.
+    """
+    async with _async_client() as c:
+        r = await c.get(
+            "/api/workspaces/default/sessions/no-such-sess/runs/no-such-run/summary"
+        )
+        assert r.status_code == 404, r.text
+
+
+@pytest.mark.anyio
+async def test_launch_openai_without_api_key_returns_400(gate_on, isolated_data_dir, monkeypatch):
+    """Pre-fix: POST /runs with provider=openai and no OPENAI_API_KEY in
+    env returned 200 with a run_id, then the async _drive crashed inside
+    `OpenAIProvider()` and the exception was swallowed by stdlib logging
+    only. The frontend wizard navigated to timeline, ran nothing, and
+    showed an empty inspector — indistinguishable from "still starting"
+    for a user staring at the screen.
+
+    The synchronous validation block in `control.py` now mirrors the
+    pre-existing model check: the launch endpoint refuses with a
+    400 + human-readable message before spawning any task, so the
+    wizard's `humanizeApiError` surfaces it inline.
+    """
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    async with _async_client() as c:
+        r = await c.post(
+            "/api/workspaces/default/runs",
+            json={"provider": "openai", "model": "gpt-4o-mini"},
+        )
+        assert r.status_code == 400, r.text
+        detail = r.json()["detail"]
+        assert "OPENAI_API_KEY" in detail
+        # Must NOT have created a run id — the dead-run-with-no-events
+        # shape is what we're killing.
+        recent = (await c.get("/api/workspaces/default/runs/recent")).json()
+        assert recent == [], f"unexpected runs: {recent}"
+
+
+@pytest.mark.anyio
 async def test_launch_sweep_cartesian_count(gate_on, isolated_data_dir):
     async with _async_client() as c:
         body = {
@@ -178,14 +290,18 @@ async def test_launch_sweep_two_axes_cartesian(gate_on, isolated_data_dir):
 @pytest.mark.anyio
 async def test_launch_with_agent_resolves_prompt(gate_on, isolated_data_dir):
     async with _async_client() as c:
-        p = (await c.post(
-            "/api/workspaces/default/prompts",
-            json={"name": "agent prompt", "body": "scramble then solve"},
-        )).json()
-        a = (await c.post(
-            "/api/workspaces/default/agents",
-            json={"name": "fake-solver", "provider": "fake", "prompt_id": p["id"]},
-        )).json()
+        p = (
+            await c.post(
+                "/api/workspaces/default/prompts",
+                json={"name": "agent prompt", "body": "scramble then solve"},
+            )
+        ).json()
+        a = (
+            await c.post(
+                "/api/workspaces/default/agents",
+                json={"name": "fake-solver", "provider": "fake", "prompt_id": p["id"]},
+            )
+        ).json()
         r = await c.post("/api/workspaces/default/runs", json={"agent_id": a["id"]})
         assert r.status_code == 200, r.text
 
@@ -208,6 +324,7 @@ async def test_cancel_run(gate_on, isolated_data_dir):
     from dashboard.control import RunHandle
 
     async with _async_client() as c:
+
         async def _stalled():
             await asyncio.sleep(60)
 
@@ -259,9 +376,7 @@ async def test_launch_accepts_cli_scenario_names(gate_on, isolated_data_dir):
         await _wait_for_empty_active(c)
         # Each scenario must have produced a queryable run on disk.
         for scenario, sid, rid in launched:
-            s = await c.get(
-                f"/api/workspaces/default/sessions/{sid}/runs/{rid}/summary"
-            )
+            s = await c.get(f"/api/workspaces/default/sessions/{sid}/runs/{rid}/summary")
             assert s.status_code == 200, f"{scenario}: {s.status_code} {s.text}"
 
 
@@ -296,9 +411,7 @@ async def test_launch_returned_run_id_matches_disk(gate_on, isolated_data_dir):
 
         await _wait_for_empty_active(c)
 
-        s = await c.get(
-            f"/api/workspaces/default/sessions/{session_id}/runs/{run_id}/summary"
-        )
+        s = await c.get(f"/api/workspaces/default/sessions/{session_id}/runs/{run_id}/summary")
         assert s.status_code == 200, s.text
         assert s.json().get("run_id") == run_id
 
@@ -315,8 +428,10 @@ def test_recent_runs_flat_time_sorted(gate_on, isolated_data_dir):
             json.dumps({"started_ns": ns, "meta": {}}), encoding="utf-8"
         )
         p.write_text(
-            json.dumps({"ts_ns": ns, "kind": "run_start", "run_id": rid, "meta": {}}) + "\n"
-            + json.dumps({"ts_ns": ns + 1, "kind": "run_end", "status": "abandoned"}) + "\n"
+            json.dumps({"ts_ns": ns, "kind": "run_start", "run_id": rid, "meta": {}})
+            + "\n"
+            + json.dumps({"ts_ns": ns + 1, "kind": "run_end", "status": "abandoned"})
+            + "\n"
         )
     c = TestClient(app)
     rows = c.get("/api/workspaces/default/runs/recent?limit=2").json()
@@ -341,8 +456,10 @@ def test_recent_runs_recovers_unindexed_run_on_read(gate_on, isolated_data_dir):
     pa = observe.run_path(workspace, sid_a, rid_a)
     pa.parent.mkdir(parents=True, exist_ok=True)
     pa.write_text(
-        json.dumps({"ts_ns": 1_000, "kind": "run_start", "run_id": rid_a, "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 1_001, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 1_000, "kind": "run_start", "run_id": rid_a, "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 1_001, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     rows_first = c.get(f"/api/workspaces/{workspace}/runs/recent?limit=10").json()
     assert {r["run_id"] for r in rows_first} == {rid_a}
@@ -355,8 +472,10 @@ def test_recent_runs_recovers_unindexed_run_on_read(gate_on, isolated_data_dir):
     pb = observe.run_path(workspace, sid_b, rid_b)
     pb.parent.mkdir(parents=True, exist_ok=True)
     pb.write_text(
-        json.dumps({"ts_ns": 2_000, "kind": "run_start", "run_id": rid_b, "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2_001, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 2_000, "kind": "run_start", "run_id": rid_b, "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2_001, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     # Sanity: the index does NOT contain run-b yet.
     from observe import run_index
@@ -388,14 +507,16 @@ async def test_launch_rejects_oversize_sweep(gate_on, isolated_data_dir):
 @pytest.mark.anyio
 async def test_agent_default_config_applied(gate_on, isolated_data_dir):
     async with _async_client() as c:
-        a = (await c.post(
-            "/api/workspaces/default/agents",
-            json={
-                "name": "fake-cfg",
-                "provider": "fake",
-                "default_config": {"max_turns": 3},
-            },
-        )).json()
+        a = (
+            await c.post(
+                "/api/workspaces/default/agents",
+                json={
+                    "name": "fake-cfg",
+                    "provider": "fake",
+                    "default_config": {"max_turns": 3},
+                },
+            )
+        ).json()
         r = await c.post(
             "/api/workspaces/default/runs",
             json={"agent_id": a["id"], "fake_scenario": "flail"},
@@ -413,10 +534,12 @@ async def test_agent_default_config_applied(gate_on, isolated_data_dir):
 @pytest.mark.anyio
 async def test_launch_spec_override_beats_default_config(gate_on, isolated_data_dir):
     async with _async_client() as c:
-        a = (await c.post(
-            "/api/workspaces/default/agents",
-            json={"name": "fake-x", "provider": "fake", "default_config": {"max_turns": 3}},
-        )).json()
+        a = (
+            await c.post(
+                "/api/workspaces/default/agents",
+                json={"name": "fake-x", "provider": "fake", "default_config": {"max_turns": 3}},
+            )
+        ).json()
         r = await c.post(
             "/api/workspaces/default/runs",
             json={
@@ -482,21 +605,39 @@ def test_unknown_tool_set_rejects_400(gate_on, isolated_data_dir):
 
 
 @pytest.mark.anyio
-async def test_launch_openai_provider_dispatches_to_runner(
-    gate_on, isolated_data_dir, monkeypatch
-):
+async def test_launch_openai_provider_dispatches_to_runner(gate_on, isolated_data_dir, monkeypatch):
     """Mock OpenAIProvider; ensure Runner.run is awaited and run JSONL has provider=openai."""
     from harness.providers.openai import OpenAIProvider
 
+    # The synchronous launch validator now refuses an openai launch if
+    # OPENAI_API_KEY is missing from the dashboard env (so the wizard
+    # 400s instead of returning a dead run id). The mocked
+    # OpenAIProvider.__init__ below doesn't actually need a key, but the
+    # validator runs before any mocking has a chance to matter — set a
+    # dummy here so this happy-path test still exercises the openai
+    # branch end-to-end.
+    monkeypatch.setenv("OPENAI_API_KEY", "test-dummy-key-not-used")
+
     async def _fake_query(self, system, messages, tools):
         from harness.providers import ProviderResponse
+
         return ProviderResponse(
-            text="done", tool_calls=[], stop_reason="end_turn",
-            in_tokens=1, out_tokens=1, thinking="",
+            text="done",
+            tool_calls=[],
+            stop_reason="end_turn",
+            in_tokens=1,
+            out_tokens=1,
+            thinking="",
         )
 
     monkeypatch.setattr(OpenAIProvider, "query", _fake_query)
-    monkeypatch.setattr(OpenAIProvider, "__init__", lambda self, model, client=None, max_tokens=512: setattr(self, "model", model) or setattr(self, "_max_tokens", max_tokens))
+    monkeypatch.setattr(
+        OpenAIProvider,
+        "__init__",
+        lambda self, model, client=None, max_tokens=512: (
+            setattr(self, "model", model) or setattr(self, "_max_tokens", max_tokens)
+        ),
+    )
 
     async with _async_client() as c:
         r = await c.post(
@@ -549,16 +690,24 @@ async def test_cancel_endpoint_terminates_descendants(gate_on, isolated_data_dir
 
     parent_task = asyncio.create_task(_stalled())
     parent = RunHandle(
-        run_id="parent-1", workspace="default", session_id="s-p",
-        kind="fake", task=parent_task, started_ns=time.time_ns(),
+        run_id="parent-1",
+        workspace="default",
+        session_id="s-p",
+        kind="fake",
+        task=parent_task,
+        started_ns=time.time_ns(),
     )
     await api_mod.registry.register(parent)
     child_handles = []
     for i in range(3):
         t = asyncio.create_task(_stalled())
         h = RunHandle(
-            run_id=f"child-{i}", workspace="default", session_id=f"s-c{i}",
-            kind="fake", task=t, parent_run_id="parent-1",
+            run_id=f"child-{i}",
+            workspace="default",
+            session_id=f"s-c{i}",
+            kind="fake",
+            task=t,
+            parent_run_id="parent-1",
             started_ns=time.time_ns(),
         )
         await api_mod.registry.register(h)
@@ -588,8 +737,12 @@ async def test_cancel_terminal_parent_with_active_children_still_cancels_childre
     for i in range(2):
         t = asyncio.create_task(_stalled())
         h = RunHandle(
-            run_id=f"orphan-{i}", workspace="default", session_id=f"so-{i}",
-            kind="fake", task=t, parent_run_id="terminal-parent",
+            run_id=f"orphan-{i}",
+            workspace="default",
+            session_id=f"so-{i}",
+            kind="fake",
+            task=t,
+            parent_run_id="terminal-parent",
             started_ns=time.time_ns(),
         )
         await api_mod.registry.register(h)
@@ -646,8 +799,10 @@ def test_run_notes_round_trip(gate_on, isolated_data_dir):
     p = observe.run_path(workspace, sid, rid)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": rid, "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "abandoned"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": rid, "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "abandoned"})
+        + "\n"
     )
 
     c = TestClient(app)
@@ -749,6 +904,7 @@ async def test_delete_active_run_returns_409_not_unlink(gate_on, isolated_data_d
         # The JSONL must still be on disk — if it isn't, the guard didn't
         # actually short-circuit and we silently deleted the live run.
         from observe import run_path
+
         assert run_path(run.workspace, run.session_id, run.run_id).exists()
 
         # Once unregistered, DELETE succeeds.

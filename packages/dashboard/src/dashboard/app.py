@@ -7,15 +7,15 @@ import logging
 import time
 from pathlib import Path
 
+import observe
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-
-import observe
-from dashboard.api import _workspace_store, router
 from observe.workspaces import workspaces_root
+
+from dashboard.api import _workspace_store, router
 
 log = logging.getLogger("dashboard")
 
@@ -95,15 +95,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 @app.exception_handler(ValueError)
 async def _value_error_to_400(_req: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
 @app.exception_handler(RequestValidationError)
-async def _pydantic_validation_to_400(
-    _req: Request, exc: RequestValidationError
-) -> JSONResponse:
+async def _pydantic_validation_to_400(_req: Request, exc: RequestValidationError) -> JSONResponse:
     """Convert Pydantic body-validation 422s into 400s with the same
     `{detail}` shape clients already expect from the rest of the API.
     Phase 2 swapped manual `if not isinstance(...)` checks for Pydantic

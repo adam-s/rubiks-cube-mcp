@@ -63,7 +63,7 @@ describe("launcher estimate helpers", () => {
 	});
 
 	it("cartesian of model:[a,b] seed:[1,2,3] is 6 combos", () => {
-		const combos = cartesian({ model: ["a", "b"], seed: [1, 2, 3] });
+		const combos = cartesian({ model: ["a", "b"], seed: ["1", "2", "3"] });
 		expect(combos.length).toBe(6);
 	});
 

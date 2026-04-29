@@ -1,7 +1,4 @@
-from pathlib import Path
-
 import pytest
-
 from observe.notes import (
     Comment,
     RunNotes,
@@ -111,12 +108,8 @@ def test_scalar_put_round_trip(notes_in_workspace):
 def test_scalar_put_preserves_existing_comments(notes_in_workspace):
     p = notes_in_workspace
     # Seed a comment via the legacy unconditional writer.
-    write_notes(
-        p, RunNotes(run_id="run-1", comments=[Comment(ts_ns=1, author="a", body="hi")])
-    )
-    n = write_notes_scalars(
-        p, workspace="ws", run_id="run-1", label="L", tags=[], score=None
-    )
+    write_notes(p, RunNotes(run_id="run-1", comments=[Comment(ts_ns=1, author="a", body="hi")]))
+    n = write_notes_scalars(p, workspace="ws", run_id="run-1", label="L", tags=[], score=None)
     # Scalar PUT only touches label/tags/score. Comments survive.
     assert n.label == "L"
     assert len(n.comments) == 1
@@ -125,9 +118,7 @@ def test_scalar_put_preserves_existing_comments(notes_in_workspace):
 
 def test_scalar_put_stale_etag_raises(notes_in_workspace):
     p = notes_in_workspace
-    first = write_notes_scalars(
-        p, workspace="ws", run_id="run-1", label="v1", tags=[], score=None
-    )
+    first = write_notes_scalars(p, workspace="ws", run_id="run-1", label="v1", tags=[], score=None)
     # Second PUT with stale ETag → StaleNotes.
     with pytest.raises(StaleNotes) as exc:
         write_notes_scalars(
@@ -147,9 +138,7 @@ def test_scalar_put_stale_etag_raises(notes_in_workspace):
 
 def test_scalar_put_current_etag_succeeds(notes_in_workspace):
     p = notes_in_workspace
-    first = write_notes_scalars(
-        p, workspace="ws", run_id="run-1", label="v1", tags=[], score=None
-    )
+    first = write_notes_scalars(p, workspace="ws", run_id="run-1", label="v1", tags=[], score=None)
     second = write_notes_scalars(
         p,
         workspace="ws",

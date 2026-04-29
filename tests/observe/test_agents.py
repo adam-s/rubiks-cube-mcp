@@ -95,7 +95,9 @@ def test_patch_disjoint_fields_preserves_both():
     must happen under the lock — otherwise concurrent patches lose one
     side."""
     s = AgentStore()
-    a = s.put(_new(name="agent", provider="openai", model="m1", tool_set="cube"), workspace="default")
+    a = s.put(
+        _new(name="agent", provider="openai", model="m1", tool_set="cube"), workspace="default"
+    )
     s.patch(a.id, {"model": "m2"}, workspace="default")
     fetched = s.get(a.id, workspace="default")
     assert fetched.model == "m2"

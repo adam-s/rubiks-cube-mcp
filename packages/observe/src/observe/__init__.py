@@ -1,5 +1,12 @@
 """JSONL run logger with workspace/session/run hierarchy."""
 
+from observe import run_index
+from observe.agents import (
+    Agent,
+    AgentStore,
+    agents_dir,
+)
+from observe.debug import DEBUG, debug_path, log, log_err
 from observe.models import (
     Capabilities,
     ModelInfo,
@@ -9,11 +16,6 @@ from observe.models import (
     load_models,
     pricing_for,
     resolve_alias,
-)
-from observe.agents import (
-    Agent,
-    AgentStore,
-    agents_dir,
 )
 from observe.paths import (
     data_dir,
@@ -32,15 +34,13 @@ from observe.prompts import (
     prompts_dir,
 )
 from observe.reader import (
-    list_workspaces,
     list_runs,
     list_sessions,
+    list_workspaces,
     read_events,
     summarize_run,
     summary_sidecar_path,
 )
-from observe import run_index
-from observe.debug import DEBUG, debug_path, log, log_err
 from observe.workspaces import Workspace, WorkspaceStore
 from observe.writer import Run, start_run, start_session
 

@@ -17,6 +17,20 @@ class WorkspaceNotFound(Exception):
     pass
 
 
+class WorkspaceAlreadyExists(Exception):
+    """Raised when `create()` is called with an id that already exists.
+
+    The store's `put()` is intentionally idempotent (merge on existing).
+    `create()` is the user-facing "make a NEW workspace" intent, so it
+    must refuse a duplicate id rather than silently merging — otherwise
+    the New-workspace dialog closes "successfully" and the user thinks
+    they created a fresh workspace when they actually got the existing
+    one re-selected. Use `WorkspaceService.update()` to mutate fields.
+    """
+
+    pass
+
+
 class WorkspaceService:
     def __init__(self, store: WorkspaceStore | None = None) -> None:
         self.store = store or WorkspaceStore()
@@ -41,6 +55,8 @@ class WorkspaceService:
         default_tool_set: str | None = None,
         tags: list[str] | None = None,
     ) -> Workspace:
+        if self.store.exists(id):
+            raise WorkspaceAlreadyExists(id)
         return self.store.put(
             Workspace(
                 id=id,
@@ -60,11 +76,21 @@ class WorkspaceService:
         existing = self.get(workspace)
         merged = Workspace(
             id=existing.id,
-            name=fields.get("name", existing.name) if fields.get("name") is not None else existing.name,
-            description=fields.get("description", existing.description) if fields.get("description") is not None else existing.description,
-            default_provider=fields["default_provider"] if "default_provider" in fields else existing.default_provider,
-            default_model=fields["default_model"] if "default_model" in fields else existing.default_model,
-            default_tool_set=fields["default_tool_set"] if "default_tool_set" in fields else existing.default_tool_set,
+            name=fields.get("name", existing.name)
+            if fields.get("name") is not None
+            else existing.name,
+            description=fields.get("description", existing.description)
+            if fields.get("description") is not None
+            else existing.description,
+            default_provider=fields["default_provider"]
+            if "default_provider" in fields
+            else existing.default_provider,
+            default_model=fields["default_model"]
+            if "default_model" in fields
+            else existing.default_model,
+            default_tool_set=fields["default_tool_set"]
+            if "default_tool_set" in fields
+            else existing.default_tool_set,
             tags=list(fields["tags"]) if fields.get("tags") is not None else list(existing.tags),
             created_ns=existing.created_ns,
         )

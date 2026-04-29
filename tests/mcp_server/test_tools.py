@@ -49,7 +49,9 @@ async def test_apply_moves_threaded_facelet_persists_state():
         await session.initialize()
         facelet = SOLVED
         for _ in range(6):
-            r = _text(await session.call_tool("apply_moves", {"facelet": facelet, "moves": "R U R' U'"}))
+            r = _text(
+                await session.call_tool("apply_moves", {"facelet": facelet, "moves": "R U R' U'"})
+            )
             facelet = r["facelet"]
         # Six sexies = identity.
         assert facelet == SOLVED
@@ -143,9 +145,7 @@ async def test_side_channel_logs_when_run_env_set(tmp_path: Path, monkeypatch: p
         await session.call_tool("apply_moves", {"facelet": SOLVED, "moves": "R"})
         await session.call_tool("scramble", {"length": 5, "seed": 1})
 
-    events = [
-        json.loads(line) for line in run.path.read_text().splitlines() if line.strip()
-    ]
+    events = [json.loads(line) for line in run.path.read_text().splitlines() if line.strip()]
     tool_calls = [e for e in events if e["kind"] == "tool_call"]
     assert [e["tool"] for e in tool_calls] == ["apply_moves", "scramble"]
     assert all("latency_ms" in e and "ok" in e for e in tool_calls)

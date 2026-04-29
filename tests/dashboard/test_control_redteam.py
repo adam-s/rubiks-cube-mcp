@@ -44,9 +44,7 @@ class _FakeProc:
         pass
 
 
-async def test_sweep_cancel_combo0_does_not_terminate_combo1(
-    monkeypatch, isolated_data_dir
-):
+async def test_sweep_cancel_combo0_does_not_terminate_combo1(monkeypatch, isolated_data_dir):
     """Finding #3: late-binding closure. Cancelling combo[0] must terminate
     only combo[0]'s subprocess, not combo[1]'s."""
     procs: list[_FakeProc] = []
@@ -167,7 +165,7 @@ async def test_cancel_descendants_no_race(isolated_data_dir):
     # the snapshot. A no-op implementation that returns [] without cancelling
     # the long-sleeping children would leave them undone and fail this.
     assert set(cancelled).issubset(set(child_ids))
-    for ct, rid in zip(child_tasks, child_ids):
+    for ct, rid in zip(child_tasks, child_ids, strict=True):
         assert ct.done(), f"child {rid} survived cancel_descendants"
     parent_task.cancel()
     for t in child_tasks:

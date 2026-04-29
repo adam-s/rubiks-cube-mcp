@@ -9,6 +9,12 @@ from typing import Any
 import observe
 from cube import SOLVED
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from observe.agents import AgentStore
+from observe.paths import _safe_slug
+from observe.prompts import PromptStore
+from observe.workspaces import (
+    WorkspaceStore,  # noqa: F401  — re-exported via dashboard.api for app.py / tests
+)
 
 from dashboard.control import FAKE_SCENARIOS, LaunchSpec, RunRegistry, assert_launch_allowed, launch
 from dashboard.realtime import Hub
@@ -34,11 +40,7 @@ from dashboard.services.agents import AgentNotFound, AgentValidationError
 from dashboard.services.notes import StaleNotes
 from dashboard.services.prompts import PromptNotFound, PromptValidationError
 from dashboard.services.runs import RunActiveError, RunNotFound
-from dashboard.services.workspaces import WorkspaceNotFound
-from observe.agents import AgentStore
-from observe.paths import _safe_slug
-from observe.prompts import PromptStore
-from observe.workspaces import WorkspaceStore  # noqa: F401  — re-exported via dashboard.api for app.py / tests
+from dashboard.services.workspaces import WorkspaceAlreadyExists, WorkspaceNotFound
 
 router = APIRouter()
 
@@ -130,15 +132,21 @@ def list_workspaces() -> list[dict[str, Any]]:
 @router.post("/api/workspaces", dependencies=[Depends(assert_launch_allowed)])
 def create_workspace(body: WorkspaceCreate) -> dict[str, Any]:
     _validate_slug(body.id, "workspace id")
-    ws = _workspace_service.create(
-        id=body.id,
-        name=body.name,
-        description=body.description,
-        default_provider=body.default_provider,
-        default_model=body.default_model,
-        default_tool_set=body.default_tool_set,
-        tags=body.tags,
-    )
+    try:
+        ws = _workspace_service.create(
+            id=body.id,
+            name=body.name,
+            description=body.description,
+            default_provider=body.default_provider,
+            default_model=body.default_model,
+            default_tool_set=body.default_tool_set,
+            tags=body.tags,
+        )
+    except WorkspaceAlreadyExists as e:
+        raise HTTPException(
+            status_code=409,
+            detail=f"workspace already exists: {e}",
+        ) from e
     return WorkspaceService.to_dict(ws)
 
 
@@ -225,6 +233,49 @@ def get_run_summary(workspace: str, session_id: str, run_id: str) -> dict[str, A
     try:
         return _run_service.summary(workspace, session_id, run_id)
     except RunNotFound as e:
+        # Launch→focus race: POST /runs returns the run_id before
+        # _drive has written the run_start event to JSONL, so the
+        # wizard's "set focus on launch" flow polls /summary while the
+        # file legitimately doesn't exist yet (~30–500ms). Pre-fix the
+        # endpoint returned 404 on every poll, which the browser
+        # logged as `console.error` regardless of how the JS handled
+        # it. The frontend already has a 4-retry self-heal that
+        # eventually succeeds, but the 3 red lines that lit up
+        # DevTools made every successful launch look broken.
+        #
+        # When the run is in the in-memory registry, it's a real run
+        # that just hasn't flushed yet — return a stub summary with
+        # `status: "starting"` so the inspector renders a clean
+        # warming-up state and the next poll lands on the real
+        # summary. The genuine stale-URL case (no run JSONL, no
+        # registry entry) still 404s, so RunInspector's stale-URL
+        # self-heal still fires.
+        handle = registry.get(run_id)
+        if handle is not None and handle.workspace == workspace and handle.session_id == session_id:
+            return {
+                "run_id": run_id,
+                "workspace": workspace,
+                "session_id": session_id,
+                "status": "starting",
+                "is_solved": False,
+                "final_facelet": None,
+                "turns": 0,
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "cost_usd": 0.0,
+                "tool_call_count": 0,
+                "tool_call_errors": 0,
+                "started_ns": handle.started_ns,
+                "ended_ns": None,
+                "duration_ms": None,
+                "model": handle.meta.get("model") if handle.meta else None,
+                "provider": handle.meta.get("provider") if handle.meta else None,
+                "prompt_id": handle.meta.get("prompt_id") if handle.meta else None,
+                "prompt_version_id": handle.meta.get("prompt_version_id") if handle.meta else None,
+                "agent_id": handle.meta.get("agent_id") if handle.meta else None,
+                "parent_run_id": handle.parent_run_id,
+                "sweep_id": handle.sweep_id,
+            }
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
@@ -389,9 +440,7 @@ async def api_save_agent(workspace: str, body: AgentCreate) -> dict[str, Any]:
     "/api/workspaces/{workspace}/agents/{agent_id}",
     dependencies=[Depends(assert_launch_allowed)],
 )
-async def api_update_agent(
-    workspace: str, agent_id: str, body: AgentPatch
-) -> dict[str, Any]:
+async def api_update_agent(workspace: str, agent_id: str, body: AgentPatch) -> dict[str, Any]:
     """PATCH semantics: read-merge-write under the workspace lock. Routed
     through `AgentService.patch` (→ `AgentStore.patch`) so the read and
     the write are inside the same critical section — without that, two
@@ -441,9 +490,7 @@ async def api_delete_agent(workspace: str, agent_id: str) -> dict[str, Any]:
     "/api/workspaces/{workspace}/runs",
     dependencies=[Depends(assert_launch_allowed)],
 )
-async def api_launch_runs(
-    workspace: str, body: LaunchRequest
-) -> list[dict[str, Any]]:
+async def api_launch_runs(workspace: str, body: LaunchRequest) -> list[dict[str, Any]]:
     _validate_slug(workspace, "workspace id")
     # The workspace from the URL always wins over any value the client
     # might have set in the body — preserves today's "URL is authoritative"
@@ -496,9 +543,7 @@ async def api_cancel_run(run_id: str) -> dict[str, Any]:
                 },
             )
     descendant_handles = [h for h in registry.snapshot() if h.parent_run_id == run_id]
-    descendant_meta = [
-        (h.run_id, h.workspace, h.session_id) for h in descendant_handles
-    ]
+    descendant_meta = [(h.run_id, h.workspace, h.session_id) for h in descendant_handles]
     descendant_ids = await registry.cancel_descendants(run_id)
     for rid, ws, sid in descendant_meta:
         if rid in descendant_ids:
@@ -587,6 +632,7 @@ async def _read_notes_body(request: Request) -> dict[str, Any]:
     if not raw:
         return {}
     import json as _json
+
     try:
         doc = _json.loads(raw)
     except _json.JSONDecodeError as e:
@@ -599,15 +645,29 @@ async def _read_notes_body(request: Request) -> dict[str, Any]:
 @router.get(
     "/api/workspaces/{workspace}/sessions/{session_id}/runs/{run_id}/notes",
 )
-def api_get_run_notes_scoped(
-    workspace: str, session_id: str, run_id: str
-) -> dict[str, Any]:
+def api_get_run_notes_scoped(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
     _validate_slug(workspace, "workspace id")
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
     # 404 if the run jsonl doesn't exist; otherwise return the notes
-    # (empty notes shape for an absent sidecar).
-    _scoped_run_jsonl(workspace, session_id, run_id)
+    # (empty notes shape for an absent sidecar). Mirror the /summary
+    # warmup grace: a freshly-launched run is in the registry but
+    # hasn't flushed its JSONL yet — return the empty-notes shape so
+    # the inspector renders cleanly without the browser logging
+    # `console.error` on a transient 404.
+    p = observe.run_path(workspace, session_id, run_id)
+    if not p.exists():
+        handle = registry.get(run_id)
+        if handle is not None and handle.workspace == workspace and handle.session_id == session_id:
+            return {
+                "run_id": run_id,
+                "label": "",
+                "tags": [],
+                "score": None,
+                "comments": [],
+                "updated_ns": 0,
+            }
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
     return NotesService.to_dict(_notes_service.get(workspace, session_id, run_id))
 
 
@@ -702,9 +762,7 @@ async def api_delete_run_notes_comment(
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
     _scoped_run_jsonl(workspace, session_id, run_id)
-    written = _notes_service.delete_comment(
-        workspace, session_id, run_id, ts_ns=ts_ns
-    )
+    written = _notes_service.delete_comment(workspace, session_id, run_id, ts_ns=ts_ns)
     return NotesService.to_dict(written)
 
 

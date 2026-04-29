@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from observe import run_index
 from observe.workspaces import Workspace, WorkspaceStore
 
@@ -86,10 +85,14 @@ def test_rebuild_matches_replay(ws, tmp_path, monkeypatch):
     p = observe.run_path(ws, sid, "rich")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": "rich", "meta": rich_meta}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "model_response", "turn": 3, "cost_delta_usd": 0.0007}) + "\n"
-        + json.dumps({"ts_ns": 3, "kind": "model_response", "turn": 5, "cost_delta_usd": 0.0013}) + "\n"
-        + json.dumps({"ts_ns": 4, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": "rich", "meta": rich_meta})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "model_response", "turn": 3, "cost_delta_usd": 0.0007})
+        + "\n"
+        + json.dumps({"ts_ns": 3, "kind": "model_response", "turn": 5, "cost_delta_usd": 0.0013})
+        + "\n"
+        + json.dumps({"ts_ns": 4, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
 
     rebuilt = run_index.rebuild(ws)
@@ -142,8 +145,10 @@ def test_reconcile_on_startup_rebuilds_when_missing(ws, monkeypatch):
     p = observe.run_path(ws, "s", "r1")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     # Index doesn't exist yet → rebuild.
     rebuilt = run_index.reconcile_on_startup(ws)
@@ -160,8 +165,10 @@ def test_reconcile_on_startup_rebuilds_when_dirty(ws):
     p = observe.run_path(ws, "s", "r1")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     run_index.upsert(ws, _entry("r1", started_ns=100))
     # Hand-write the dirty marker as if a previous mutation crashed
@@ -188,8 +195,10 @@ def test_reconcile_detects_drift_from_disk(ws):
     p1 = observe.run_path(ws, "s", "r1")
     p1.parent.mkdir(parents=True, exist_ok=True)
     p1.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     run_index.upsert(ws, _entry("r1", started_ns=100))
 
@@ -198,8 +207,10 @@ def test_reconcile_detects_drift_from_disk(ws):
     # know about it. No dirty marker — the upsert never started.
     p2 = observe.run_path(ws, "s", "r2")
     p2.write_text(
-        json.dumps({"ts_ns": 3, "kind": "run_start", "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 4, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 3, "kind": "run_start", "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 4, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     assert "r2" not in run_index.read_index(ws)
     assert not run_index.is_dirty(ws)
@@ -223,8 +234,10 @@ def test_reconcile_no_op_when_index_matches_disk(ws):
     p = observe.run_path(ws, "s", "r1")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}}) + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"}) + "\n"
+        json.dumps({"ts_ns": 1, "kind": "run_start", "meta": {}})
+        + "\n"
+        + json.dumps({"ts_ns": 2, "kind": "run_end", "status": "completed"})
+        + "\n"
     )
     # Force a full reconcile so the index has r1.
     run_index.reconcile_on_startup(ws)

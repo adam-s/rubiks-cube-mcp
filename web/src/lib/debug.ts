@@ -94,7 +94,7 @@ async function flush(): Promise<void> {
 // Flush in-flight queue on tab unload so end-of-session clicks/errors
 // aren't lost. `keepalive` above keeps the in-flight request running.
 if (typeof globalThis !== "undefined" && "addEventListener" in globalThis) {
-	(globalThis as Window).addEventListener?.("beforeunload", () => void flush());
+	(globalThis as unknown as Window).addEventListener?.("beforeunload", () => void flush());
 }
 
 function nowNs(): number {

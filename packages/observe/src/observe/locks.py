@@ -19,9 +19,8 @@ import contextlib
 import fcntl
 import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
-
 
 # Lock acquisition timeout. A first-create + atomic rename is microseconds;
 # anything longer is a stuck process.
@@ -44,9 +43,9 @@ def file_lock(lock_path: Path, timeout_s: float = _LOCK_TIMEOUT_S) -> Iterator[N
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except BlockingIOError:
+            except BlockingIOError as err:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"file lock timeout: {lock_path}")
+                    raise TimeoutError(f"file lock timeout: {lock_path}") from err
                 time.sleep(0.01)
         try:
             yield
@@ -58,9 +57,7 @@ def file_lock(lock_path: Path, timeout_s: float = _LOCK_TIMEOUT_S) -> Iterator[N
 
 
 @contextlib.contextmanager
-def workspace_write_lock(
-    workspace_id: str, timeout_s: float = _LOCK_TIMEOUT_S
-) -> Iterator[None]:
+def workspace_write_lock(workspace_id: str, timeout_s: float = _LOCK_TIMEOUT_S) -> Iterator[None]:
     """Per-workspace exclusive lock around all read-modify-write paths.
 
     Acquired by: workspace meta put/delete, prompt put/delete, agent

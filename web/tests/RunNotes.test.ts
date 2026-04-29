@@ -93,7 +93,9 @@ describe("RunNotes", () => {
 	});
 
 	it("typing a label and blurring PUTs notes payload", async () => {
-		const { findByTestId } = render(RunNotes, { props: { run_id: "run-1" } });
+		const { findByTestId } = render(RunNotes, {
+			props: { run_id: "run-1", workspace: "default", session_id: "s1" },
+		});
 		const input = (await findByTestId("notes-label")) as HTMLInputElement;
 		// Wait for the initial GET to settle so the component knows notes is non-null.
 		await waitFor(() => expect((globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.length).toBeGreaterThan(0));

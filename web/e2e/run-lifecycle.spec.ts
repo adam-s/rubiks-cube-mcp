@@ -5,10 +5,9 @@
  * render path.
  *
  * Scenarios:
- *  1) Launcher-dialog submit — clicks "+ New run", picks defaults, hits
- *     Launch run, asserts a new run-row appears in the sidebar. Catches
- *     dialog-mount regressions (the lifecycle_outside_component class
- *     of bugs that bit the project before) and broken submit wiring.
+ *  1) Create-wizard submit — clicks "+ New run", creates a prompt,
+ *     creates a fake agent, launches, and asserts a new run-row appears.
+ *     Catches wizard mount regressions and broken submit wiring.
  *  2) Wheel-zoom is preserved on scrub — guards the regression where
  *     the TimeStrip $effect tracked ui.currentT through its log() data
  *     factory and reset the domain on every scrub tick. Reactivity
@@ -47,8 +46,8 @@ async function waitForRunDrained(api: APIRequestContext, runId: string, timeoutM
 	throw new Error(`run ${runId} did not drain within ${timeoutMs}ms`);
 }
 
-async function openRun(page: Page, runId: string): Promise<void> {
-	await page.goto("/");
+async function openRun(page: Page, sessionId: string, runId: string): Promise<void> {
+	await page.goto(`/?workspace=${WS}&session=${sessionId}&run=${runId}`);
 	const row = page.locator(`[data-testid="run-row"][data-run-id="${runId}"]`);
 	await row.waitFor({ state: "visible", timeout: 10_000 });
 	await row.click();
@@ -61,9 +60,9 @@ async function openRun(page: Page, runId: string): Promise<void> {
 }
 
 test("wheel-zoom is preserved when scrubbing the playhead", async ({ page, request }) => {
-	const { run_id } = await launchFakeRun(request);
+	const { session_id, run_id } = await launchFakeRun(request);
 	await waitForRunDrained(request, run_id);
-	await openRun(page, run_id);
+	await openRun(page, session_id, run_id);
 
 	const thumbs = page.locator('[data-testid="state-thumb"]');
 	const count = await thumbs.count();
@@ -111,7 +110,11 @@ test("wheel-zoom is preserved when scrubbing the playhead", async ({ page, reque
 	).toBe(afterZoom);
 });
 
-test("launcher dialog submit creates a run", async ({ page, request }) => {
+function freshId(prefix: string): string {
+	return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+test("create wizard submit creates a run", async ({ page, request }) => {
 	// How many runs exist BEFORE the click — the assertion is "exactly one
 	// MORE row appears", which is robust to other tests' leftover runs in
 	// the shared per-process data dir without depending on order.
@@ -120,14 +123,19 @@ test("launcher dialog submit creates a run", async ({ page, request }) => {
 
 	await page.goto("/");
 	await page.locator('[data-testid="launch-button"]').click();
-	const dialog = page.locator('[data-testid="launcher-dialog"]');
-	await expect(dialog).toBeVisible();
+	const wizard = page.locator('[data-testid="create-wizard"]');
+	await expect(wizard).toBeVisible();
 
-	// Defaults: provider=fake, fake_scenario=perfect, mode=single. We just
-	// hit submit. Catches dialog-mount regressions (Dialog.Root context)
-	// and broken submit wiring (the click hooked to a stale onSubmit).
-	await page.locator('[data-testid="launch-submit"]').click();
-	await expect(dialog).toBeHidden({ timeout: 10_000 });
+	await page.locator('[data-testid="wizard-prompt-body"]').fill("You are a concise cube solver. Use the tools.");
+	await page.locator('[data-testid="wizard-prompt-name"]').fill(freshId("e2e-run-prompt"));
+	await page.locator('[data-testid="wizard-prompt-continue"]').click();
+	await page.locator('[data-testid="wizard-agent-mode-new"]').click();
+	await page.locator('[data-testid="wizard-agent-name"]').fill(freshId("e2e-fake-agent"));
+	await page.locator('[data-testid="wizard-agent-provider"]').selectOption("fake");
+	await page.locator('[data-testid="wizard-agent-continue"]').click();
+	await expect(page.locator('[data-testid="wizard-step-run"]')).toBeVisible();
+	await page.locator('[data-testid="wizard-run-launch"]').click();
+	await expect(wizard).toHaveCount(0);
 
 	// A new run-row must appear in the sidebar within a generous window
 	// (fake-perfect finishes in <1s; we allow for ws round-trip + render).
@@ -145,9 +153,9 @@ test("launcher dialog submit creates a run", async ({ page, request }) => {
 });
 
 test("delete-run from inspector removes the row from the sidebar", async ({ page, request }) => {
-	const { run_id } = await launchFakeRun(request);
+	const { session_id, run_id } = await launchFakeRun(request);
 	await waitForRunDrained(request, run_id);
-	await openRun(page, run_id);
+	await openRun(page, session_id, run_id);
 
 	const row = page.locator(`[data-testid="run-row"][data-run-id="${run_id}"]`);
 	await expect(row).toBeVisible();

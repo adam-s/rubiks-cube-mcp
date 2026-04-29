@@ -12,7 +12,6 @@ import threading
 import time
 
 import pytest
-
 from observe.locks import file_lock, workspace_write_lock
 
 
@@ -126,7 +125,7 @@ def test_workspace_delete_serializes_against_asset_write(tmp_path, monkeypatch):
     # the delete was issued. The workspace dir must NOT exist with
     # half-deleted contents (e.g. prompts/ resurrected by a write that
     # ran during rmtree).
-    from observe.workspaces import workspace_dir, workspaces_root
+    from observe.workspaces import workspaces_root
 
     if workspaces_root().exists():
         raced_dir = workspaces_root() / "raced-del"
@@ -136,9 +135,7 @@ def test_workspace_delete_serializes_against_asset_write(tmp_path, monkeypatch):
             # That's the lock-mismatch failure mode this test is built to
             # surface.
             children = sorted(p.name for p in raced_dir.iterdir())
-            raise AssertionError(
-                f"workspace dir survived delete with children: {children}"
-            )
+            raise AssertionError(f"workspace dir survived delete with children: {children}")
 
 
 def test_workspace_write_lock_serializes_per_workspace(tmp_path, monkeypatch):

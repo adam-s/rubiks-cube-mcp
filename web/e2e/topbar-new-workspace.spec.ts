@@ -164,7 +164,7 @@ test("creating a new workspace clears focus and does NOT 404 the inspector", asy
 	// "Pick a workspace" mode and no run-row ever appears — earlier this
 	// test depended on previous tests leaking the selection through
 	// localStorage / URL state, which the per-test browser context erased.
-	await page.goto("/?workspace=default");
+	await page.goto("/?workspace=default&view=timeline");
 	const runRow = page.locator(`[data-testid="run-row"][data-run-id="${runId}"]`);
 	await expect(runRow).toBeVisible({ timeout: 10_000 });
 	await runRow.click();
@@ -199,6 +199,29 @@ test("creating a new workspace clears focus and does NOT 404 the inspector", asy
 		fourOhFours,
 		`saw ${fourOhFours.length} 404(s) on stale-workspace run paths after switch:\n${fourOhFours.join("\n")}`,
 	).toHaveLength(0);
+});
+
+test("duplicate id surfaces 409 and keeps the dialog open", async ({ page, request }) => {
+	// Pre-fix, POST /api/workspaces with an existing id silently merged
+	// via the store's idempotent put and returned 200 → the dialog
+	// closed "successfully" and the user thought they created a fresh
+	// workspace. Now create-vs-update is split: create() refuses an
+	// existing id with 409 so the dialog can show "already exists".
+	const id = freshId("e2e-dup");
+	const seed = await request.post("/api/workspaces", { data: { id, name: id } });
+	expect(seed.status(), await seed.text()).toBe(200);
+
+	await openDialog(page);
+	await page.locator('[data-testid="new-workspace-id"]').fill(id);
+	await page.locator('[data-testid="new-workspace-submit"]').click();
+
+	// Dialog stays open; the error is visible; the wire-format JSON
+	// wrapper does NOT leak through humanizeApiError.
+	await expect(page.locator('[data-testid="new-workspace-dialog"]')).toBeVisible();
+	const err = page.locator('[data-testid="new-workspace-error"]');
+	await expect(err).toBeVisible();
+	await expect(err).toContainText("already exists");
+	await expect(err).not.toContainText('"detail"');
 });
 
 test("invalid slug surfaces the backend error and keeps the dialog open", async ({ page, request }) => {

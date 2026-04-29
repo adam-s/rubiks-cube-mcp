@@ -19,9 +19,13 @@
 		if (p) params.set("workspace", p); else params.delete("workspace");
 		if (s) params.set("session", s); else params.delete("session");
 		if (r) params.set("run", r); else params.delete("run");
-		// Prompts is the canonical default route. Keep timeline explicit so
-		// a bare workspace URL and `view=prompts` land on the same surface.
+		// Always serialize the current viewMode to the URL when a run is
+		// in focus, so a `goto` round-trip doesn't lose the user's choice.
+		// Pre-fix: only `view=timeline` was written; switching to prompts
+		// while a run was focused dropped `view=`, and the load handler
+		// re-asserted timeline because `run` was present.
 		if (v === "timeline") params.set("view", "timeline");
+		else if (r) params.set("view", "prompts");
 		else params.delete("view");
 		const qs = params.toString();
 		const target = qs ? `/?${qs}` : "/";

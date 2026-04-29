@@ -14,8 +14,9 @@ import inspect
 import json
 from typing import Any
 
-from harness.providers import ProviderResponse
 from observe.writer import _MAX_THINKING_BYTES
+
+from harness.providers import ProviderResponse
 
 _FINISH_REASON_MAP = {
     "stop": "end_turn",

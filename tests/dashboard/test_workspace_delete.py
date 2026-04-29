@@ -12,7 +12,6 @@ stale data on the next create.
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from pathlib import Path
 
@@ -51,7 +50,7 @@ def _seed_workspace_with_data(wid: str) -> tuple[Path, str, str]:
     delete has something non-trivial to remove. Returns the workspace dir
     plus session/run ids for direct disk assertions.
     """
-    from observe.workspaces import workspaces_root, WorkspaceStore, Workspace
+    from observe.workspaces import Workspace, WorkspaceStore, workspaces_root
 
     WorkspaceStore().put(Workspace(id=wid, name=wid))
     sid = observe.start_session(workspace=wid, meta={"provider": "fake"})
@@ -73,9 +72,7 @@ def test_delete_workspace_404_when_missing(gate_on, isolated_data_dir):
     assert r.status_code == 404
 
 
-def test_delete_workspace_removes_all_descendants_on_disk(
-    gate_on, isolated_data_dir
-):
+def test_delete_workspace_removes_all_descendants_on_disk(gate_on, isolated_data_dir):
     wid = "doomed"
     ws_dir, sid, rid = _seed_workspace_with_data(wid)
     # Sanity: data was written.
@@ -100,9 +97,7 @@ def test_delete_workspace_removes_all_descendants_on_disk(
 
 
 @pytest.mark.anyio
-async def test_delete_workspace_cancels_active_runs_first(
-    gate_on, isolated_data_dir
-):
+async def test_delete_workspace_cancels_active_runs_first(gate_on, isolated_data_dir):
     """If a run is still live, the recursive rmtree would race the run's
     Run.log writer (which opens with O_CREAT on every event) and either
     leave a half-deleted directory or recreate the path with a single
@@ -110,7 +105,7 @@ async def test_delete_workspace_cancels_active_runs_first(
     workspace before deleting.
     """
     from dashboard.control import RunHandle
-    from observe.workspaces import WorkspaceStore, Workspace
+    from observe.workspaces import Workspace, WorkspaceStore
 
     wid = "active-doomed"
     WorkspaceStore().put(Workspace(id=wid, name=wid))
@@ -155,7 +150,7 @@ def test_delete_workspace_then_recreate_starts_clean(gate_on, isolated_data_dir)
     sessions/ subtree wasn't unlinked — the list endpoint filtered by
     missing workspace.json, so creating a new one re-exposed the orphans.
     """
-    from observe.workspaces import WorkspaceStore, Workspace
+    from observe.workspaces import Workspace, WorkspaceStore
 
     wid = "phoenix"
     _seed_workspace_with_data(wid)

@@ -46,6 +46,7 @@ def test_models_yaml_sha_invalidates_on_edit(tmp_path, monkeypatch):
     sha1 = env._models_yaml_sha()
     # Bump mtime so the cache key changes even if write happens in same nanosecond.
     import os
+
     fake.write_text("a: 2\n", encoding="utf-8")
     new_mt = fake.stat().st_mtime + 1
     os.utime(fake, (new_mt, new_mt))

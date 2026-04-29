@@ -17,6 +17,18 @@
 	let summary = $state<RunSummaryDetail | null>(null);
 	let error = $state<string | null>(null);
 
+	async function shouldRetryMissingRun(id: string, ws: string, s: string): Promise<boolean> {
+		if (ui.activeRuns.has(id)) return true;
+		try {
+			const active = await runStore.active();
+			return active.some((r) => r.run_id === id && r.workspace === ws && r.session_id === s);
+		} catch {
+			// If /active is unavailable, preserve the old conservative retry
+			// behavior instead of clearing a just-launched run too eagerly.
+			return true;
+		}
+	}
+
 	$effect(() => {
 		summary = null;
 		error = null;
@@ -43,6 +55,11 @@
 				} catch (e) {
 					if (cancelled) return;
 					if (e instanceof ApiError && e.status === 404) {
+						if (!(await shouldRetryMissingRun(id, ws, s))) {
+							log("RunInspector.summary", "404 -- clearing inactive stale focus", () => ({ id, ws, s }));
+							ui.focused = null;
+							return;
+						}
 						if (attempt < RETRY_DELAYS_MS.length) {
 							log("RunInspector.summary", `404 -- retry in ${RETRY_DELAYS_MS[attempt]}ms`, () => ({ id, attempt }));
 							await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));

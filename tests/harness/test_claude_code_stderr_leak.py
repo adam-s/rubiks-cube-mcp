@@ -58,9 +58,6 @@ async def test_wallclock_timeout_does_not_leak_stderr_task(monkeypatch, isolated
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = await claude_code.run_claude_code(cfg, wall_seconds=0.05)
-    leaked = [
-        w for w in caught
-        if "Task was destroyed but it is pending" in str(w.message)
-    ]
+    leaked = [w for w in caught if "Task was destroyed but it is pending" in str(w.message)]
     assert not leaked, f"leaked tasks: {[str(w.message) for w in leaked]}"
     assert result.status in {"timeout", "error"}

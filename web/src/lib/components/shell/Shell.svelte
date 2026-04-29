@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { ui } from "$lib/stores/ui.svelte";
-	import { createSessionSocket, type SessionSocket } from "$lib/realtime/socket.svelte";
+	import {
+		createSessionSocket,
+		createWorkspaceSocket,
+		type SessionSocket,
+		type WorkspaceSocket,
+	} from "$lib/realtime/socket.svelte";
 	import Sidebar from "$lib/components/sidebar/Sidebar.svelte";
 	import TopBar from "$lib/components/topbar/TopBar.svelte";
 	import CubePanel from "$lib/components/cube/CubePanel.svelte";
@@ -38,6 +43,25 @@
 		return () => {
 			sock.disconnect();
 		};
+	});
+
+	// The workspace socket is hoisted from Sidebar so its lifetime tracks
+	// `selectedWorkspaceId` directly, not the timeline-view conditional that
+	// mounts Sidebar. Pre-fix: in prompts view (no Sidebar) the socket was
+	// never created, so workspace events from another tab/CLI/MCP never
+	// propagated — `prompt_changed` / `agent_changed` / `run_changed`
+	// silently dropped, and `ui.bumpReload()` only fired on local actions.
+	let workspaceSocket = $state<WorkspaceSocket | null>(null);
+
+	$effect(() => {
+		const ws = ui.selectedWorkspaceId;
+		if (!ws) {
+			workspaceSocket = null;
+			return;
+		}
+		const sock = createWorkspaceSocket(ws);
+		workspaceSocket = sock;
+		return () => sock.disconnect();
 	});
 
 	const events = $derived(socket ? socket.events : []);
@@ -136,7 +160,7 @@
 		</main>
 	{:else}
 		<div class="flex min-h-0 flex-1 overflow-hidden">
-			<Sidebar />
+			<Sidebar {workspaceSocket} />
 			<main class="flex min-w-0 flex-1 flex-col overflow-hidden" data-testid="shell-timeline">
 				<div class="flex flex-1 min-h-0 overflow-hidden">
 					<div class="center-col flex flex-1 min-w-0 flex-col overflow-hidden">

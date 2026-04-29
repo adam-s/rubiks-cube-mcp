@@ -23,11 +23,11 @@ import os
 import sys
 import time
 import traceback
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from observe.paths import data_dir
-
 
 # Public API ----------------------------------------------------------------
 

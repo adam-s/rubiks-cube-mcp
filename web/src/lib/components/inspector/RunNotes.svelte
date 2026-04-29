@@ -41,9 +41,20 @@
 		return () => { cancelled = true; };
 	});
 
-	async function persistScalars(partial: { label?: string; tags?: string[]; score?: number | null }) {
+	// The backend's scalar PUT replaces all three fields atomically — a
+	// partial body silently clobbers the absent ones with the schema
+	// defaults (label="", tags=[], score=null). Always send the full
+	// triple from local state, regardless of which field the user
+	// actually touched. Pre-fix: typing a tag wiped the label, blurring
+	// a label wiped the tags, etc.
+	async function persistScalars() {
+		if (!notes) return;
 		try {
-			const out = await runStore.updateScalars(workspace, session_id, run_id, partial);
+			const out = await runStore.updateScalars(workspace, session_id, run_id, {
+				label,
+				tags,
+				score: notes.score ?? null,
+			});
 			notes = out;
 		} catch (e) {
 			error = (e as Error).message;
@@ -53,7 +64,7 @@
 	function onLabelBlur() {
 		if (!notes) return;
 		if (label === notes.label) return;
-		void persistScalars({ label });
+		void persistScalars();
 	}
 
 	function addTagFromInput() {
@@ -74,7 +85,7 @@
 		const changed = next.length !== tags.length || next.some((t, i) => t !== tags[i]);
 		tags = next;
 		tagInput = "";
-		if (changed) void persistScalars({ tags: next });
+		if (changed) void persistScalars();
 	}
 
 	function onTagKey(e: KeyboardEvent) {
@@ -86,7 +97,7 @@
 
 	function removeTag(t: string) {
 		tags = tags.filter((x) => x !== t);
-		void persistScalars({ tags });
+		void persistScalars();
 	}
 
 	// Single-developer pad: bare Enter submits a comment (no modifier needed).

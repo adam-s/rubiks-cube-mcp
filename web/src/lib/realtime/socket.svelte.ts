@@ -141,6 +141,13 @@ export function createSessionSocket(workspace: string, session: string): Session
 			case "run_started":
 			case "run_cancelled":
 			case "run_ended":
+			case "prompt_changed":
+			case "prompt_deleted":
+			case "agent_changed":
+			case "agent_deleted":
+			case "resume_start":
+			case "resume_end":
+			case "resync":
 			case "ping":
 				return;
 			default: {

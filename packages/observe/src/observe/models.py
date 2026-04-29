@@ -6,7 +6,7 @@ CLI alias resolution, dashboard /api/models) goes through this module.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -17,14 +17,27 @@ _MODELS_YAML = Path(__file__).parent.parent.parent / "data" / "models.yaml"
 
 _ALLOWED_TOP_KEYS = {"$schema", "models"}
 _ALLOWED_MODEL_KEYS = {
-    "id", "family", "display_name", "aliases", "pricing",
-    "capabilities", "series_color", "notes",
+    "id",
+    "family",
+    "display_name",
+    "aliases",
+    "pricing",
+    "capabilities",
+    "series_color",
+    "notes",
 }
 _ALLOWED_PRICING_KEYS = {
-    "input_per_million_usd", "output_per_million_usd", "cached_input_per_million_usd",
+    "input_per_million_usd",
+    "output_per_million_usd",
+    "cached_input_per_million_usd",
 }
 _ALLOWED_CAP_KEYS = {
-    "text", "thinking", "streaming", "parallel_tools", "structured_output", "cache_input",
+    "text",
+    "thinking",
+    "streaming",
+    "parallel_tools",
+    "structured_output",
+    "cache_input",
 }
 
 
@@ -73,7 +86,8 @@ def _parse_model(raw: dict[str, Any]) -> ModelInfo:
         input_per_million_usd=float(pr["input_per_million_usd"]),
         output_per_million_usd=float(pr["output_per_million_usd"]),
         cached_input_per_million_usd=(
-            None if pr.get("cached_input_per_million_usd") is None
+            None
+            if pr.get("cached_input_per_million_usd") is None
             else float(pr["cached_input_per_million_usd"])
         ),
     )
@@ -81,9 +95,7 @@ def _parse_model(raw: dict[str, Any]) -> ModelInfo:
     for k in _ALLOWED_CAP_KEYS:
         v = cap[k]
         if not isinstance(v, bool):
-            raise ValueError(
-                f"models[{raw['id']}].capabilities.{k} must be a YAML bool, got {v!r}"
-            )
+            raise ValueError(f"models[{raw['id']}].capabilities.{k} must be a YAML bool, got {v!r}")
         cap_kwargs[k] = v
     capabilities = Capabilities(**cap_kwargs)
     return ModelInfo(
@@ -127,9 +139,7 @@ def _alias_index() -> dict[str, str]:
         idx[info.id] = info.id
         for a in info.aliases:
             if a in idx and idx[a] != info.id:
-                raise ValueError(
-                    f"alias collision: {a!r} maps to both {idx[a]!r} and {info.id!r}"
-                )
+                raise ValueError(f"alias collision: {a!r} maps to both {idx[a]!r} and {info.id!r}")
             idx[a] = info.id
     return idx
 

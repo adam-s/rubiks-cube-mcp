@@ -1,5 +1,4 @@
 import pytest
-
 from observe.workspaces import Workspace, WorkspaceStore, workspace_dir
 
 
@@ -89,8 +88,10 @@ def test_concurrent_put_preserves_created_ns(store):
 
     t1 = threading.Thread(target=worker, args=("A",))
     t2 = threading.Thread(target=worker, args=("B",))
-    t1.start(); t2.start()
-    t1.join(); t2.join()
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
     assert not errors, errors
 
     final = store.get("raced")

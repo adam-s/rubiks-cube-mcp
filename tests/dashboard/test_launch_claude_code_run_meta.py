@@ -47,6 +47,7 @@ def anyio_backend() -> str:
 
 def _async_client() -> AsyncClient:
     from dashboard.app import app
+
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 

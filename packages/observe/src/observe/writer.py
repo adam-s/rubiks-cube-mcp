@@ -62,12 +62,8 @@ class Run:
         thinking = data.get("thinking")
         if isinstance(thinking, str) and len(thinking) > _MAX_THINKING_BYTES:
             extra = len(thinking) - _MAX_THINKING_BYTES
-            data["thinking"] = (
-                thinking[:_MAX_THINKING_BYTES] + f"…<truncated {extra} bytes>"
-            )
-        line = json.dumps(
-            {"ts_ns": time.time_ns(), "kind": kind, **data}, separators=(",", ":")
-        )
+            data["thinking"] = thinking[:_MAX_THINKING_BYTES] + f"…<truncated {extra} bytes>"
+        line = json.dumps({"ts_ns": time.time_ns(), "kind": kind, **data}, separators=(",", ":"))
         payload = line.encode("utf-8") + b"\n"
         # Single os.write of an O_APPEND fd: atomic up to PIPE_BUF, and the
         # OS guarantees writes land at end-of-file even with concurrent writers.

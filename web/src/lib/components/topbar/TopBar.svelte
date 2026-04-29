@@ -54,6 +54,9 @@
 		log("TopBar.loadList", "fetch start");
 		try {
 			workspaces = await workspaceStore.list();
+			if (!ui.selectedWorkspaceId && workspaces.length > 0) {
+				ui.selectedWorkspaceId = workspaces.find((w) => w.id === "default")?.id ?? workspaces[0].id;
+			}
 			listStatus = "loaded";
 			log("TopBar.loadList", "ok", () => ({ n: workspaces.length }));
 		} catch (e) {

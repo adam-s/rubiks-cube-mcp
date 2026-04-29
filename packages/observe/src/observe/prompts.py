@@ -166,9 +166,7 @@ class PromptStore:
             doc = json.loads(path.read_text("utf-8"))
             versions = doc.get("versions", [])
             head_id = doc.get("head_version_id")
-            head_dict = next(
-                (v for v in versions if v.get("id") == head_id), versions[-1]
-            )
+            head_dict = next((v for v in versions if v.get("id") == head_id), versions[-1])
             if body == head_dict.get("body") and name == head_dict.get("name"):
                 return _doc_to_prompt(doc)
 

@@ -131,38 +131,52 @@ async def test_happy_path_reads_solved_run(monkeypatch, isolated_data_dir: Path)
     # and a terminal result line. The harness reads these line-by-line.
     stdout_lines = [
         json.dumps({"type": "system", "subtype": "init", "model": "claude-haiku-4-5"}).encode(),
-        json.dumps({
-            "type": "assistant",
-            "message": {
-                "content": [
-                    {"type": "text", "text": "Let me scramble the cube first."},
-                    {"type": "tool_use", "id": "u1", "name": "mcp__cube__scramble",
-                     "input": {"length": 6, "seed": 11}},
-                ],
-                "stop_reason": "tool_use",
-                "usage": {"input_tokens": 800, "output_tokens": 200},
-            },
-        }).encode(),
-        json.dumps({
-            "type": "assistant",
-            "message": {
-                "content": [
-                    {"type": "thinking", "thinking": "reasoning text"},
-                    {"type": "text", "text": "Now applying the inverse to solve."},
-                    {"type": "tool_use", "id": "u2", "name": "mcp__cube__apply_moves",
-                     "input": {"moves": "(inverse)"}},
-                ],
-                "stop_reason": "tool_use",
-                "usage": {"input_tokens": 700, "output_tokens": 200},
-            },
-        }).encode(),
-        json.dumps({
-            "type": "result",
-            "subtype": "success",
-            "total_cost_usd": 0.0123,
-            "num_turns": 2,
-            "usage": {"input_tokens": 1500, "output_tokens": 400},
-        }).encode(),
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": "Let me scramble the cube first."},
+                        {
+                            "type": "tool_use",
+                            "id": "u1",
+                            "name": "mcp__cube__scramble",
+                            "input": {"length": 6, "seed": 11},
+                        },
+                    ],
+                    "stop_reason": "tool_use",
+                    "usage": {"input_tokens": 800, "output_tokens": 200},
+                },
+            }
+        ).encode(),
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "thinking", "thinking": "reasoning text"},
+                        {"type": "text", "text": "Now applying the inverse to solve."},
+                        {
+                            "type": "tool_use",
+                            "id": "u2",
+                            "name": "mcp__cube__apply_moves",
+                            "input": {"moves": "(inverse)"},
+                        },
+                    ],
+                    "stop_reason": "tool_use",
+                    "usage": {"input_tokens": 700, "output_tokens": 200},
+                },
+            }
+        ).encode(),
+        json.dumps(
+            {
+                "type": "result",
+                "subtype": "success",
+                "total_cost_usd": 0.0123,
+                "num_turns": 2,
+                "usage": {"input_tokens": 1500, "output_tokens": 400},
+            }
+        ).encode(),
     ]
     _patch_subprocess(
         monkeypatch,
@@ -185,17 +199,20 @@ async def test_happy_path_reads_solved_run(monkeypatch, isolated_data_dir: Path)
 
     # The streamed assistant text and the terminal summary should both be
     # captured in the run JSONL — that's what the dashboard tails.
-    from observe.paths import run_path
-    proj = "default"
-    sid = next(p.parent.name for p in run_path(proj, "x", "y").parents if p.name)  # not used
     # Easier: just walk the events by reading the run file via the run_id we got back.
     # The run is under default/<sid>/<rid>.jsonl; sid was minted by run_claude_code.
     # We can find it by globbing.
     import glob
+
     from observe.paths import workspaces_root
-    matches = glob.glob(str(workspaces_root() / "default" / "sessions" / "*" / "runs" / f"{result.run_id}.jsonl"))
+
+    matches = glob.glob(
+        str(workspaces_root() / "default" / "sessions" / "*" / "runs" / f"{result.run_id}.jsonl")
+    )
     assert matches, "run jsonl not found"
-    events = [json.loads(line) for line in Path(matches[0]).read_text().splitlines() if line.strip()]
+    events = [
+        json.loads(line) for line in Path(matches[0]).read_text().splitlines() if line.strip()
+    ]
     kinds = [e["kind"] for e in events]
     assert "model_response" in kinds
     assert "provider_summary" in kinds
@@ -236,11 +253,9 @@ async def test_run_claude_code_propagates_cfg_run_meta_into_run_start(
     import glob
     import json
 
-    from observe.paths import run_path, workspaces_root
+    from observe.paths import workspaces_root
 
-    _patch_subprocess(
-        monkeypatch, proc=_FakeProc(returncode=1, stderr=b"unused")
-    )
+    _patch_subprocess(monkeypatch, proc=_FakeProc(returncode=1, stderr=b"unused"))
 
     cfg = RunConfig(
         prompt="rotate U twice",
@@ -256,9 +271,7 @@ async def test_run_claude_code_propagates_cfg_run_meta_into_run_start(
     )
     assert matches, "run jsonl not found"
     events = [
-        json.loads(line)
-        for line in Path(matches[0]).read_text().splitlines()
-        if line.strip()
+        json.loads(line) for line in Path(matches[0]).read_text().splitlines() if line.strip()
     ]
     rs = next(e for e in events if e["kind"] == "run_start")
     meta = rs["meta"]
@@ -276,8 +289,6 @@ async def test_external_cancel_terminates_subprocess(monkeypatch, isolated_data_
     """Cancelling the wrapping task during the stream-json read terminates
     the subprocess and records status='cancelled' on the run JSONL."""
     import glob
-
-    from observe.paths import run_path
 
     terminated = {"called": False}
 
@@ -321,6 +332,7 @@ async def test_external_cancel_terminates_subprocess(monkeypatch, isolated_data_
 
     assert terminated["called"] is True
     from observe.paths import workspaces_root
+
     matches = glob.glob(str(workspaces_root() / "default" / "sessions" / "*" / "runs" / "*.jsonl"))
     assert matches, "expected a run jsonl on disk"
     found_cancelled = False
@@ -384,5 +396,3 @@ async def test_binary_not_found_returns_error(monkeypatch, isolated_data_dir: Pa
     result = await claude_code.run_claude_code(cfg, binary="claude-not-real")
     assert result.status == "error"
     assert result.error and "claude-not-real" in result.error
-
-

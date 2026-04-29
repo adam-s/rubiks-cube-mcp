@@ -215,9 +215,7 @@ async def test_full_run_with_mock_solves():
 
     scripted = [
         _mk_response(
-            tool_calls=[
-                {"id": "c1", "name": "scramble", "args": {"length": length, "seed": seed}}
-            ],
+            tool_calls=[{"id": "c1", "name": "scramble", "args": {"length": length, "seed": seed}}],
             finish_reason="tool_calls",
         ),
         _mk_response(

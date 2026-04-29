@@ -24,9 +24,7 @@ async def test_tool_listing_anthropic_shape():
 
 async def test_apply_moves_round_trip():
     async with in_process_mcp_session() as session:
-        out = await session.call(
-            "apply_moves", {"facelet": SOLVED.facelet, "moves": "R U R' U'"}
-        )
+        out = await session.call("apply_moves", {"facelet": SOLVED.facelet, "moves": "R U R' U'"})
         assert out["facelet"] != SOLVED.facelet
         assert out["is_solved"] is False
 
@@ -47,7 +45,5 @@ async def test_solve_hint_returns_string():
 
 async def test_apply_moves_invalid_returns_error():
     async with in_process_mcp_session() as session:
-        out = await session.call(
-            "apply_moves", {"facelet": SOLVED.facelet, "moves": "Z9"}
-        )
+        out = await session.call("apply_moves", {"facelet": SOLVED.facelet, "moves": "Z9"})
     assert "error" in out

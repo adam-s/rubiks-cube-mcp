@@ -15,7 +15,6 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-
 # Limits — moved here from `api.py` so they're discoverable next to the
 # fields they apply to. Anything not yet expressible as a Pydantic
 # constraint (e.g. body-size cap) stays at the route layer.

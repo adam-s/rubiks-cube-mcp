@@ -137,7 +137,7 @@ class _InProcessMCPSession:
         self.session: Any = None
         self.tools: list[dict[str, Any]] = []
 
-    async def __aenter__(self) -> "_InProcessMCPSession":
+    async def __aenter__(self) -> _InProcessMCPSession:
         from mcp.shared.memory import create_connected_server_and_client_session
         from mcp_server.tools import mcp as cube_mcp
 
@@ -162,7 +162,7 @@ class _InProcessMCPSession:
         return parse_tool_result(result)
 
 
-def in_process_session() -> "_InProcessMCPSession":
+def in_process_session() -> _InProcessMCPSession:
     return _InProcessMCPSession()
 
 

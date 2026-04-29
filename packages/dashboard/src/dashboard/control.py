@@ -21,8 +21,9 @@ import itertools
 import os
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 import observe
 from fastapi import HTTPException
@@ -66,7 +67,7 @@ class LaunchSpec:
     fake_seed: int = 42
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "LaunchSpec":
+    def from_dict(cls, d: dict[str, Any]) -> LaunchSpec:
         allowed = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
         return cls(**{k: v for k, v in d.items() if k in allowed})
 
@@ -141,6 +142,7 @@ class RunRegistry:
 
     async def cancel(self, run_id: str) -> bool:
         import observe
+
         h = self._by_id.get(run_id)
         if h is None:
             observe.log("dashboard.registry.cancel", "miss", {"run_id": run_id})
@@ -163,9 +165,7 @@ class RunRegistry:
         """
         cancelled_ids: list[str] = []
         async with self._lock:
-            victims = [
-                (rid, h) for rid, h in self._by_id.items() if h.workspace == workspace
-            ]
+            victims = [(rid, h) for rid, h in self._by_id.items() if h.workspace == workspace]
         for rid, h in victims:
             await h.cancel()
             await self.unregister(rid)
@@ -212,9 +212,7 @@ def _resolve_prompt(spec: LaunchSpec) -> tuple[str, str | None, str | None]:
         if spec.prompt_version_id is None:
             version = prompt.head
         else:
-            version = next(
-                (v for v in prompt.versions if v.id == spec.prompt_version_id), None
-            )
+            version = next((v for v in prompt.versions if v.id == spec.prompt_version_id), None)
             if version is None:
                 raise ValueError(
                     f"prompt version not found: {spec.prompt_id}/{spec.prompt_version_id}"
@@ -243,10 +241,10 @@ def _expand_axes(axes: dict[str, list[Any]] | None) -> list[dict[str, Any]]:
         return [{}]
     keys = list(axes.keys())
     grids = [axes[k] for k in keys]
-    for k, g in zip(keys, grids):
+    for k, g in zip(keys, grids, strict=True):
         if not isinstance(g, list) or len(g) == 0:
             raise HTTPException(status_code=400, detail=f"axes['{k}'] must be a non-empty list")
-    return [dict(zip(keys, combo)) for combo in itertools.product(*grids)]
+    return [dict(zip(keys, combo, strict=True)) for combo in itertools.product(*grids)]
 
 
 # Hard cap on cartesian sweep size. A typo like `seed: list(range(10000))`
@@ -350,6 +348,7 @@ async def launch(
     cartesian combo, or one if no axes).
     """
     import observe
+
     observe.log(
         "dashboard.control.launch",
         "start",
@@ -365,6 +364,7 @@ async def launch(
     # through to them when caller didn't supply provider/model/tool_set.
     try:
         from observe.workspaces import WorkspaceStore
+
         _ws_store = WorkspaceStore()
         if _ws_store.exists(spec.workspace):
             ws = _ws_store.get(spec.workspace)
@@ -414,7 +414,11 @@ async def launch(
         run_id = _new_id()
         # Layered config: agent default → spec.config_override → combo (sweep).
         # Later wins. Used to derive max_turns / wall_seconds / budget_usd / seed.
-        merged_cfg: dict[str, Any] = {**agent_default_config, **(spec.config_override or {}), **combo}
+        merged_cfg: dict[str, Any] = {
+            **agent_default_config,
+            **(spec.config_override or {}),
+            **combo,
+        }
         eff_max_turns = int(merged_cfg.get("max_turns", spec.max_turns or 6))
         eff_wall_seconds = float(merged_cfg.get("wall_seconds", spec.wall_seconds or 120.0))
         eff_budget_usd = float(merged_cfg.get("budget_usd", merged_cfg.get("budget", 1.0)))
@@ -433,6 +437,22 @@ async def launch(
             raise HTTPException(
                 status_code=400,
                 detail="openai provider requires a model",
+            )
+        # Same shape as the model check above — fail synchronously if the
+        # SDK won't be able to construct a client. Pre-fix `OpenAIProvider()`
+        # raised inside the async task, which logged via stdlib only and
+        # left POST /runs returning 200 with a run_id that never produced
+        # a single event. The wizard then sat on an empty timeline with
+        # no clue why.
+        if provider_name == "openai" and not os.environ.get("OPENAI_API_KEY"):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "OPENAI_API_KEY is not set in the dashboard's environment. "
+                    "Export it before `make serve` (e.g. "
+                    "`set -a && source ~/.env && set +a && make serve`) "
+                    "or switch the agent to provider=claude_code / fake."
+                ),
             )
 
         if provider_name == "claude_code":
@@ -573,20 +593,45 @@ async def launch(
         ) -> None:
             try:
                 if kind == "claude_code":
+
                     def _on_proc(p, *, _rid=run_id) -> None:
                         h = registry.get(_rid)
                         if h is not None:
                             h.proc = p
+
                     await driver(_on_proc=_on_proc)
                 else:
                     await driver()
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                # Twin sinks. Stdlib logger keeps the traceback in the
+                # uvicorn terminal where ops people look. observe.log_err
+                # routes the same failure into debug.jsonl so the unified
+                # timeline (and `fix-ui-bug` consumers) sees it next to
+                # the frontend's "404 → clear focus" reaction. Pre-fix the
+                # task swallowed every exception into stderr-only, which
+                # left the timeline showing a launch with no events and
+                # no error — indistinguishable from "still starting up"
+                # for a user staring at an empty timeline.
                 import logging
+
+                from observe import log_err
+
                 logging.getLogger("dashboard.control").exception(
                     "control launch task failed for run %s", run_id
                 )
+                try:
+                    log_err(
+                        "dashboard.control._wrapped",
+                        f"launch task failed: {type(e).__name__}: {e} "
+                        f"(run={run_id} session={session_id} "
+                        f"workspace={workspace} kind={kind})",
+                        e,
+                    )
+                except Exception:  # noqa: BLE001
+                    # Logging must never mask the original failure.
+                    pass
             finally:
                 await registry.unregister(run_id)
                 # Phase 3: refresh the run-index entry for this run. The

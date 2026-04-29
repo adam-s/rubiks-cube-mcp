@@ -117,7 +117,10 @@ class WorkspaceStore:
             return merged
 
     def delete(
-        self, asset_id: str, *, workspace: str | None = None  # noqa: ARG002
+        self,
+        asset_id: str,
+        *,
+        workspace: str | None = None,  # noqa: ARG002
     ) -> dict[str, int]:
         """Recursively delete a workspace and everything under it: sessions,
         runs, prompts, agents, the workspace.json. Returns counts of what
@@ -164,9 +167,7 @@ class WorkspaceStore:
         """Get or create. Used to auto-create the `default` workspace."""
         if self.exists(workspace_id):
             return self.get(workspace_id)
-        return self.put(
-            Workspace(id=workspace_id, name=name or workspace_id)
-        )
+        return self.put(Workspace(id=workspace_id, name=name or workspace_id))
 
 
 __all__ = [

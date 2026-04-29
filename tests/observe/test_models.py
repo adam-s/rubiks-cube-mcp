@@ -17,7 +17,11 @@ def test_load_models_round_trip():
 
 def test_all_models_preserves_yaml_order():
     assert [m.id for m in all_models()] == [
-        "gpt-4o-mini", "gpt-5", "claude-haiku-4-5", "claude-opus-4-7", "fake",
+        "gpt-4o-mini",
+        "gpt-5",
+        "claude-haiku-4-5",
+        "claude-opus-4-7",
+        "fake",
     ]
 
 

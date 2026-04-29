@@ -15,7 +15,6 @@ from disk. Triggered on startup if the index is missing or a
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 

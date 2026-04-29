@@ -21,6 +21,24 @@ def test_workspaces_default_auto_created(isolated_data_dir):
         assert "default" in ids
 
 
+def test_create_workspace_duplicate_returns_409(isolated_data_dir, monkeypatch):
+    """POST /api/workspaces with an already-existing id must 409, not
+    silently merge via the store's idempotent put. Pre-fix the dialog
+    closed "successfully" on duplicate, leaving the user thinking they
+    created a fresh workspace when they actually got the existing one
+    re-selected."""
+    monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
+    with TestClient(app) as c:
+        r1 = c.post("/api/workspaces", json={"id": "ws-dup", "name": "first"})
+        assert r1.status_code == 200, r1.text
+        r2 = c.post("/api/workspaces", json={"id": "ws-dup", "name": "second"})
+        assert r2.status_code == 409, r2.text
+        # Original record stays intact (no silent overwrite on the
+        # rejected create).
+        got = c.get("/api/workspaces/ws-dup").json()
+        assert got["name"] == "first"
+
+
 def test_default_workspace_seeded_before_first_post(isolated_data_dir):
     """First hit is a POST to a new workspace; `default` must still exist
     afterward (regression for finding 6: lifespan seeds, not request handler)."""

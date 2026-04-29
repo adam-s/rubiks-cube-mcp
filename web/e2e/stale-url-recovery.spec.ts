@@ -18,6 +18,25 @@
 
 import { test, expect } from "@playwright/test";
 
+test("a non-existent workspace in the URL falls through to the default workspace", async ({ page }) => {
+	// `+page.ts` validates the URL workspace exists before assigning it.
+	// If it doesn't, it returns without setting `ui.selectedWorkspaceId`,
+	// and the TopBar's load-list auto-selects "default" (or whatever the
+	// first listed workspace is). The URL then converges back to a
+	// usable form. Pre-fix shape: a typo'd or shared-from-deleted-env
+	// workspace param caused a cascade of 404s under the missing id
+	// because every consumer downstream still saw it in `ui`.
+	await page.goto("/?workspace=does-not-exist-ws");
+	await page.waitForFunction(
+		() => new URLSearchParams(location.search).get("workspace") !== "does-not-exist-ws",
+		undefined,
+		{ timeout: 5_000 },
+	);
+	const ws = new URLSearchParams(new URL(page.url()).search).get("workspace");
+	expect(ws).not.toBe("does-not-exist-ws");
+	expect(ws).toBeTruthy();
+});
+
 test("stale workspace/session/run URL self-heals after the 404", async ({ page }) => {
 	const ws = `default`;
 	// Force a (session, run) tuple that's guaranteed not to exist in the

@@ -21,7 +21,6 @@ from dashboard.services.realtime import RealtimeService
 from dashboard.services.runs import RunService
 from dashboard.services.workspaces import WorkspaceService
 
-
 __all__ = [
     "AgentService",
     "Hub",

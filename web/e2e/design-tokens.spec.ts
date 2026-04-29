@@ -71,7 +71,7 @@ test.describe("design tokens — surfaces & radii resolve to the charter values"
 	});
 
 	test("filter chip is square-cornered, on-grid, not a pill", async ({ page }) => {
-		await page.goto("/");
+		await page.goto("/?view=timeline");
 		await waitForTokens(page);
 		const chip = page.locator('.dash-filter-word').first();
 		await expect(chip).toBeVisible();
@@ -80,12 +80,12 @@ test.describe("design tokens — surfaces & radii resolve to the charter values"
 			return { borderRadius: s.borderRadius, height: s.height, padding: s.padding };
 		});
 		expect(cs.borderRadius).toBe("2px"); // not 11px (pill)
-		expect(cs.height).toBe("22px");      // row-compact
-		expect(cs.padding).toBe("0px 8px");  // on grid
+		expect(cs.height).toBe("18px");      // badge-compact
+		expect(cs.padding).toBe("0px 6px");  // on grid
 	});
 
 	test("active sidebar tab uses cyan accent underline, not white", async ({ page }) => {
-		await page.goto("/");
+		await page.goto("/?view=timeline");
 		await waitForTokens(page);
 		const tab = page.locator('.dash-tab.active').first();
 		await expect(tab).toBeVisible();

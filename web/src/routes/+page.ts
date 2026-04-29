@@ -19,10 +19,17 @@ export const load: PageLoad = async ({ url }) => {
 	const run = url.searchParams.get("run");
 	const view = url.searchParams.get("view");
 
-	// View mode is independent of workspace existence. Prompts is the
-	// canonical default, so a bare workspace URL and `?view=prompts`
-	// render the same surface; timeline stays available via `view=timeline`.
-	ui.viewMode = view === "timeline" ? "timeline" : "prompts";
+	// Explicit `view=` always wins so the user can stay in prompts view
+	// while a run is selected in the URL (toggling back to timeline
+	// re-uses the run focus). For bare URLs, `run` implies a run-study
+	// link and lands on timeline. Pre-fix: `run` clobbered an explicit
+	// `view=prompts` on every navigation, which made the prompts
+	// toggle revert immediately because +page.svelte's URL-sync goto
+	// re-fires this load handler.
+	ui.viewMode =
+		view === "prompts" ? "prompts" :
+		view === "timeline" ? "timeline" :
+		run ? "timeline" : "prompts";
 
 	if (!workspace) return {};
 

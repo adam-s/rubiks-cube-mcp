@@ -45,7 +45,9 @@ _FACELET_TOOLS = frozenset({"apply_moves", "solve_hint"})
 
 @dataclass
 class RunConfig:
-    provider: Provider | None = None  # Required for in-process runner; None for CLI-driven paths (claude_code).
+    provider: Provider | None = (
+        None  # Required for in-process runner; None for CLI-driven paths (claude_code).
+    )
     prompt: str = DEFAULT_PROMPT
     max_turns: int = 20
     workspace: str = "default"
@@ -61,7 +63,7 @@ class RunConfig:
     sweep_id: str | None = None
 
 
-def _provenance_meta(cfg: "RunConfig") -> dict[str, Any]:
+def _provenance_meta(cfg: RunConfig) -> dict[str, Any]:
     extra: dict[str, Any] = {}
     for k in ("prompt_id", "prompt_version_id", "agent_id", "parent_run_id", "sweep_id"):
         v = getattr(cfg, k, None)
@@ -219,7 +221,9 @@ class Runner:
         finally:
             if cancelled:
                 status = "cancelled"
-            is_solved = was_scrambled and facelet == SOLVED_FACELET and not used_hint and not cancelled
+            is_solved = (
+                was_scrambled and facelet == SOLVED_FACELET and not used_hint and not cancelled
+            )
             run.end(status=status, final_facelet=facelet, is_solved=is_solved)
 
         return RunResult(

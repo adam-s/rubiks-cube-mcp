@@ -29,6 +29,7 @@ def test_workspace_ws_publish_round_trip(isolated_data_dir):
     with TestClient(app) as c:
         with c.websocket_connect("/ws/workspaces/default") as ws:
             _consume_initial_resync(ws)
+
             async def _pub() -> None:
                 await api_mod.hub.publish_workspace(
                     "default",
@@ -50,6 +51,7 @@ def test_run_cancelled_message_published_on_cancel(monkeypatch, isolated_data_di
     with TestClient(app) as c:
         with c.websocket_connect("/ws/workspaces/default") as ws:
             _consume_initial_resync(ws)
+
             async def _setup() -> None:
                 import asyncio
                 import time as _t
@@ -140,9 +142,7 @@ def test_resume_with_unknown_epoch_returns_resync(isolated_data_dir):
     """Stale epoch (e.g. server restarted) → server returns `resync`
     instead of replaying. Client treats this as 'snapshot from scratch'."""
     with TestClient(app) as c:
-        with c.websocket_connect(
-            "/ws/workspaces/default?since_epoch=stale&since_seq=42"
-        ) as ws:
+        with c.websocket_connect("/ws/workspaces/default?since_epoch=stale&since_seq=42") as ws:
             msg = ws.receive_json()
             assert msg["type"] == "resync"
             assert msg.get("reason") == "epoch_mismatch"

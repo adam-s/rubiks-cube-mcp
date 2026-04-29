@@ -2,14 +2,18 @@
 	import type { RecentRun } from "$lib/api";
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
 	import { ui } from "$lib/stores/ui.svelte";
-	import { createWorkspaceSocket, type WorkspaceSocket } from "$lib/realtime/socket.svelte";
+	import type { WorkspaceSocket } from "$lib/realtime/socket.svelte";
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
 	import FilterChips from "./FilterChips.svelte";
 	import RunRow from "./RunRow.svelte";
 	import WorkspaceTree from "$lib/components/library/WorkspaceTree.svelte";
 
+	// Shell owns the WorkspaceSocket lifetime so prompts-view also benefits
+	// from `prompt_changed` / `agent_changed` / `run_changed` broadcasts.
+	// Sidebar just consumes it.
+	let { workspaceSocket }: { workspaceSocket: WorkspaceSocket | null } = $props();
+
 	let loadedWorkspaces = false;
-	let workspaceSocket = $state<WorkspaceSocket | null>(null);
 
 	async function loadWorkspaces() {
 		try {
@@ -24,17 +28,6 @@
 		if (loadedWorkspaces) return;
 		loadedWorkspaces = true;
 		void loadWorkspaces();
-	});
-
-	$effect(() => {
-		const ws = ui.selectedWorkspaceId;
-		if (!ws) {
-			workspaceSocket = null;
-			return;
-		}
-		const sock = createWorkspaceSocket(ws);
-		workspaceSocket = sock;
-		return () => sock.disconnect();
 	});
 
 	// React to bumpReload() from destructive ops the WS doesn't broadcast

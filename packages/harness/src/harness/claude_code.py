@@ -27,8 +27,9 @@ import json
 import os
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import observe
 from observe.writer import _MAX_THINKING_BYTES
@@ -41,9 +42,21 @@ _ALLOWED_TOOLS = ["mcp__cube__apply_moves", "mcp__cube__scramble", "mcp__cube__s
 # not deny built-ins; we want a hermetic cube-only sandbox so a stray CLAUDE.md,
 # user setting, or prompt injection cannot escalate to filesystem/shell access.
 _DISALLOWED_BUILTINS = [
-    "Bash", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob",
-    "Grep", "WebFetch", "WebSearch", "Task", "TodoWrite", "BashOutput",
-    "KillShell", "SlashCommand",
+    "Bash",
+    "Read",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
+    "Glob",
+    "Grep",
+    "WebFetch",
+    "WebSearch",
+    "Task",
+    "TodoWrite",
+    "BashOutput",
+    "KillShell",
+    "SlashCommand",
 ]
 
 _DEFAULT_WALL_SECONDS = 120.0
@@ -148,15 +161,14 @@ async def _stream_events(
             msg = obj.get("message") or {}
             content = msg.get("content") or []
             text_parts = [
-                b.get("text", "") for b in content
+                b.get("text", "")
+                for b in content
                 if isinstance(b, dict) and b.get("type") == "text"
             ]
-            tool_uses = [
-                b for b in content
-                if isinstance(b, dict) and b.get("type") == "tool_use"
-            ]
+            tool_uses = [b for b in content if isinstance(b, dict) and b.get("type") == "tool_use"]
             thinking_parts = [
-                b.get("thinking", "") for b in content
+                b.get("thinking", "")
+                for b in content
                 if isinstance(b, dict) and b.get("type") == "thinking"
             ]
             usage = msg.get("usage") or {}
@@ -196,7 +208,7 @@ async def _terminate(proc: asyncio.subprocess.Process) -> int | None:
         return proc.returncode
     try:
         return await asyncio.wait_for(proc.wait(), timeout=5.0)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         try:
             proc.kill()
         except ProcessLookupError:
@@ -239,11 +251,20 @@ async def run_claude_code(
     # stream-json requires --verbose. Each line of stdout is one event in the
     # CLI's protocol — we read it incrementally so the dashboard can tail the
     # run JSONL live.
-    cmd = [binary, "--print", "--output-format", "stream-json", "--verbose",
-           "--strict-mcp-config",
-           "--mcp-config", str(cfg_path),
-           "--allowedTools", ",".join(_ALLOWED_TOOLS),
-           "--disallowedTools", ",".join(_DISALLOWED_BUILTINS)]
+    cmd = [
+        binary,
+        "--print",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--strict-mcp-config",
+        "--mcp-config",
+        str(cfg_path),
+        "--allowedTools",
+        ",".join(_ALLOWED_TOOLS),
+        "--disallowedTools",
+        ",".join(_DISALLOWED_BUILTINS),
+    ]
     if model:
         cmd += ["--model", model]
     cmd.append(_augment_prompt(cfg.prompt, cfg.max_turns))
@@ -257,7 +278,9 @@ async def run_claude_code(
     try:
         try:
             proc = await asyncio.create_subprocess_exec(
-                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
             )
         except FileNotFoundError as e:
             error = f"`{binary}` not found on PATH: {e}"
@@ -271,7 +294,7 @@ async def run_claude_code(
                     _stream_events(proc, run, model), timeout=wall_seconds
                 )
                 rc = await proc.wait()
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 timed_out = True
                 rc = await _terminate(proc)
                 error = f"claude wallclock timeout after {wall_seconds:.0f}s"
@@ -285,7 +308,7 @@ async def run_claude_code(
                 raise
             try:
                 stderr_b = await asyncio.wait_for(stderr_task, timeout=2.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 stderr_task.cancel()
                 await asyncio.gather(stderr_task, return_exceptions=True)
                 stderr_b = b""
@@ -298,9 +321,7 @@ async def run_claude_code(
 
     events = []
     if run.path.exists():
-        events = [
-            json.loads(line) for line in run.path.read_text().splitlines() if line.strip()
-        ]
+        events = [json.loads(line) for line in run.path.read_text().splitlines() if line.strip()]
     facelet, mutations, used_hint = _replay(events)
     # Prefer the provider's own model-turn count from the result line, fall back
     # to the assistant turns we observed live, then to tool_call count.
@@ -326,8 +347,13 @@ async def run_claude_code(
     run.end(status=status, final_facelet=facelet, is_solved=is_solved)
 
     return RunResult(
-        run_id=run.run_id, status=status, turns=turns,
-        final_facelet=facelet, is_solved=is_solved, spent_usd=spent_usd, error=error,
+        run_id=run.run_id,
+        status=status,
+        turns=turns,
+        final_facelet=facelet,
+        is_solved=is_solved,
+        spent_usd=spent_usd,
+        error=error,
     )
 
 

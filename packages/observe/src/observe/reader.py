@@ -8,8 +8,14 @@ from pathlib import Path
 from typing import Any
 
 from observe._io import atomic_write_json
-from observe.paths import _safe_slug, run_path, runs_dir, session_dir, workspace_dir, workspaces_root
-
+from observe.paths import (
+    _safe_slug,
+    run_path,
+    runs_dir,
+    session_dir,
+    workspace_dir,
+    workspaces_root,
+)
 
 # Durability heuristic for the lazy summary sidecar (Phase 3).
 # By the time a `/summary` request lands, the writer has been done for

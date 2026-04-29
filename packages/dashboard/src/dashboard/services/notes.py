@@ -80,9 +80,7 @@ class NotesService:
         self, workspace: str, session_id: str, run_id: str, *, ts_ns: int
     ) -> RunNotes:
         jsonl = observe.run_path(workspace, session_id, run_id)
-        return delete_comment(
-            notes_path(jsonl), workspace=workspace, run_id=run_id, ts_ns=ts_ns
-        )
+        return delete_comment(notes_path(jsonl), workspace=workspace, run_id=run_id, ts_ns=ts_ns)
 
     @staticmethod
     def jsonl_path(workspace: str, session_id: str, run_id: str) -> Path:
