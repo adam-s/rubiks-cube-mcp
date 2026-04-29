@@ -10,7 +10,6 @@
 	import LauncherDialog from "$lib/components/launcher/LauncherDialog.svelte";
 	import NewWorkspaceDialog from "$lib/components/topbar/NewWorkspaceDialog.svelte";
 	import DeleteWorkspaceDialog from "$lib/components/topbar/DeleteWorkspaceDialog.svelte";
-	import ViewToggle from "$lib/components/shell/ViewToggle.svelte";
 	import PromptsView from "$lib/components/prompts/PromptsView.svelte";
 	import CreateWizard from "$lib/components/wizard/CreateWizard.svelte";
 	import { log } from "$lib/debug";
@@ -124,47 +123,52 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="flex h-screen w-screen overflow-hidden">
-	<Sidebar />
-	<main class="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-		<TopBar {events} {status} />
-		<div class="flex flex-1 min-h-0 overflow-hidden">
-			<div class="center-col flex flex-1 min-w-0 flex-col overflow-hidden">
-				<ViewToggle />
-				<!-- Both views are kept mounted; only the active one is
-				     visible. Toggling preserves scroll position, list
-				     selection, and any non-store-backed local state in the
-				     hidden view. -->
-				<div class="view view-timeline" class:hidden={ui.viewMode !== "timeline"} data-testid="view-timeline">
-					{#if hasFocusedRun && ui.selectedSessionId}
-						<div class="cube-slot">
-							<CubePanel events={focusEvents} />
+<div class="flex h-screen w-screen flex-col overflow-hidden">
+	<!-- TopBar is hoisted to the full window width so the workspace
+	     switcher + LaunchButton + ViewToggle sit at the same x in
+	     both timeline and prompts modes. The sidebar (timeline-only)
+	     lives BELOW the topbar, in the row that fills the remaining
+	     vertical space. -->
+	<TopBar {events} {status} />
+	{#if ui.viewMode === "prompts"}
+		<main class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="shell-prompts">
+			<PromptsView />
+		</main>
+	{:else}
+		<div class="flex min-h-0 flex-1 overflow-hidden">
+			<Sidebar />
+			<main class="flex min-w-0 flex-1 flex-col overflow-hidden" data-testid="shell-timeline">
+				<div class="flex flex-1 min-h-0 overflow-hidden">
+					<div class="center-col flex flex-1 min-w-0 flex-col overflow-hidden">
+						<div class="view view-timeline" data-testid="view-timeline">
+							{#if hasFocusedRun && ui.selectedSessionId}
+								<div class="cube-slot">
+									<CubePanel events={focusEvents} />
+								</div>
+								<div class="time-slot">
+									<TimeStrip events={focusEvents} />
+								</div>
+								<div class="trace-slot">
+									<TraceTree events={focusEvents} />
+								</div>
+							{:else}
+								<div class="cube-slot ghost-slot" data-testid="empty-cube-slot">
+									<CubePanel events={[]} ghost />
+								</div>
+								<div class="time-slot ghost-slot" data-testid="empty-time-slot">
+									<TimeStrip events={[]} />
+								</div>
+								<div class="trace-slot ghost-slot" data-testid="empty-trace-slot">
+									<div class="trace-empty-hint">event stream — pick a run to populate</div>
+								</div>
+							{/if}
 						</div>
-						<div class="time-slot">
-							<TimeStrip events={focusEvents} />
-						</div>
-						<div class="trace-slot">
-							<TraceTree events={focusEvents} />
-						</div>
-					{:else}
-						<div class="cube-slot ghost-slot" data-testid="empty-cube-slot">
-							<CubePanel events={[]} ghost />
-						</div>
-						<div class="time-slot ghost-slot" data-testid="empty-time-slot">
-							<TimeStrip events={[]} />
-						</div>
-						<div class="trace-slot ghost-slot" data-testid="empty-trace-slot">
-							<div class="trace-empty-hint">event stream — pick a run to populate</div>
-						</div>
-					{/if}
+					</div>
+					<Inspector events={focusEvents} />
 				</div>
-				<div class="view view-prompts" class:hidden={ui.viewMode !== "prompts"} data-testid="view-prompts">
-					<PromptsView />
-				</div>
-			</div>
-			<Inspector events={focusEvents} />
+			</main>
 		</div>
-	</main>
+	{/if}
 </div>
 
 {#if ui.launchDialogOpen}

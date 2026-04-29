@@ -1,14 +1,28 @@
 <script lang="ts">
-	import type { PromptListItem, RecentRun } from "$lib/api";
+	import type { Prompt, PromptListItem, RecentRun } from "$lib/api";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { runStore } from "$lib/assets/RunStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import PromptList from "./PromptList.svelte";
-	import PromptDetail from "./PromptDetail.svelte";
+	import PromptSearchBar from "./PromptSearchBar.svelte";
+	import VersionList from "./VersionList.svelte";
+	import VersionDetail from "./VersionDetail.svelte";
 
 	let prompts = $state<PromptListItem[]>([]);
 	let recentRuns = $state<RecentRun[]>([]);
 	let loadError = $state<string | null>(null);
+
+	// Active prompt detail. Lifted out of the now-removed PromptDetail
+	// wrapper so VersionList and VersionDetail can be direct siblings of
+	// the prompt list — three columns at the same nesting level, mirroring
+	// the timeline view's Sidebar | center-col | Inspector rhythm.
+	let prompt = $state<Prompt | null>(null);
+	let promptError = $state<string | null>(null);
+	let openEditor = $state(false);
+
+	function newPrompt() {
+		ui.openWizard({ promptId: null, agentId: null, startAt: "prompt" });
+	}
 
 	$effect(() => {
 		const ws = ui.selectedWorkspaceId;
@@ -54,36 +68,72 @@
 
 	const effectivePromptId = $derived(ui.activePromptId ?? fallbackPromptId);
 
-	function newPromptFromScratch() {
-		ui.openWizard({ promptId: null, agentId: null, startAt: "prompt" });
-	}
+	// Prompt detail fetch — was previously inside PromptDetail.svelte. Live
+	// here so VersionList + VersionDetail can be siblings of PromptList.
+	$effect(() => {
+		const id = effectivePromptId;
+		const ws = ui.selectedWorkspaceId ?? "default";
+		void ui.reloadVersion;
+		if (!id) {
+			prompt = null;
+			promptError = null;
+			return;
+		}
+		let cancelled = false;
+		promptError = null;
+		promptStore.get(id, { workspace: ws })
+			.then((p) => {
+				if (cancelled) return;
+				prompt = p;
+				// Default the version pin to head when none is set, or
+				// when the existing pin doesn't belong to this prompt.
+				const cur = ui.activePromptVersionId;
+				const validHere = cur && p.versions.some((v) => v.id === cur);
+				if (!validHere) ui.activePromptVersionId = p.head_version_id;
+			})
+			.catch((e) => { if (!cancelled) promptError = (e as Error).message; });
+		return () => { cancelled = true; };
+	});
 </script>
 
 <div class="pv" data-testid="prompts-view">
-	<!-- Match the cube panel's `.viewport-bar` styling so toggling between
-	     the timeline and prompts views doesn't shift the content y-axis.
-	     Same height, font, padding, and surface — just different content. -->
-	<div class="viewport-bar" aria-hidden="false">
-		<span>{prompts.length} prompt{prompts.length === 1 ? "" : "s"}</span>
-		<button
-			type="button"
-			class="bar-action"
-			onclick={newPromptFromScratch}
-			data-testid="prompts-view-new"
-		>+ new prompt</button>
-	</div>
 	{#if loadError}
 		<p class="err">{loadError}</p>
 	{/if}
 	<div class="pv-body">
-		<PromptList {prompts} {recentRuns} activeId={effectivePromptId} />
-		{#if effectivePromptId && ui.selectedWorkspaceId}
-			<PromptDetail prompt_id={effectivePromptId} workspace={ui.selectedWorkspaceId} {recentRuns} />
-		{:else}
-			<div class="empty">
-				<p>Pick a prompt on the left to see its versions and runs, or click "+ new prompt" to start one.</p>
-			</div>
-		{/if}
+		<div class="pv-col col-prompts">
+			<span class="spine" aria-hidden="true"></span>
+			<PromptSearchBar
+				count={prompts.length}
+				actionLabel="+ new prompt"
+				onAction={newPrompt}
+			/>
+			<PromptList
+				{prompts}
+				{recentRuns}
+				activeId={effectivePromptId}
+			/>
+		</div>
+		<div class="pv-col col-versions">
+			<span class="spine" aria-hidden="true"></span>
+			<VersionList
+				{prompt}
+				{recentRuns}
+				onNewVersion={() => (openEditor = true)}
+			/>
+		</div>
+		<div class="pv-col col-detail" data-testid="prompt-detail">
+			<span class="spine" aria-hidden="true"></span>
+			{#if promptError}
+				<p class="err">{promptError}</p>
+			{:else}
+				<VersionDetail
+					{prompt}
+					{recentRuns}
+					bind:openEditor
+				/>
+			{/if}
+		</div>
 	</div>
 </div>
 
@@ -94,36 +144,8 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		overflow: hidden;
+		background: var(--surface-1);
 	}
-	/* Mirrors `.viewport-bar` in CubePanel — same height + font + surface
-	   so the cube/timeline view and the prompts view present the same
-	   header chrome. Toggling between them must not shift the body. */
-	.viewport-bar {
-		flex: 0 0 auto;
-		height: var(--chrome-viewport-bar);
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 0 8px;
-		background: var(--surface-2);
-		border-bottom: 1px solid var(--border-soft);
-		font-family: var(--font-mono);
-		font-size: 11px;
-		color: var(--text-secondary);
-		text-transform: lowercase;
-		letter-spacing: 0;
-	}
-	.bar-action {
-		background: transparent;
-		border: 0;
-		padding: 0;
-		color: var(--text-muted);
-		font: inherit;
-		cursor: pointer;
-		text-decoration: none;
-	}
-	.bar-action:hover { color: var(--text-primary); }
-	.bar-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 	.err { color: var(--status-error); padding: 8px 12px; font-size: 11px; }
 	.pv-body {
 		flex: 1 1 auto;
@@ -131,13 +153,42 @@
 		display: flex;
 		overflow: hidden;
 	}
-	.empty {
-		flex: 1 1 auto;
+	/* Three sibling columns at the same nesting level. Each owns its 24px
+	   header strip + body, sharing the same .spine accent rail across the
+	   top so the row reads as one continuous strip — mirroring timeline's
+	   Sidebar / center-col / Inspector rhythm. */
+	.pv-col {
+		position: relative;
 		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--text-muted);
-		font-size: 12px;
-		padding: 24px;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+		overflow: hidden;
+		background: var(--surface-1);
+	}
+	.col-prompts {
+		flex: 0 0 280px;
+		border-right: 1px solid var(--border-soft);
+	}
+	.col-versions {
+		flex: 0 0 280px;
+		border-right: 1px solid var(--border-soft);
+	}
+	.col-detail {
+		flex: 1 1 auto;
+	}
+	/* 1px accent rail at top of each column. Matches the cube panel's
+	   .spine treatment so the prompts view's top edge reads as the same
+	   accent strip the timeline view shows. */
+	.spine {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		height: 1px;
+		background: var(--accent);
+		opacity: var(--opacity-strong);
+		z-index: 1;
+		pointer-events: none;
 	}
 </style>

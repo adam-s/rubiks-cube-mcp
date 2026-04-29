@@ -91,11 +91,16 @@ export interface Prompt {
 	versions: PromptVersion[];
 }
 
+// Mirrors the server-side return of GET /api/workspaces/{ws}/prompts —
+// see PromptStore.list() in packages/observe/src/observe/prompts.py.
 export interface PromptListItem {
 	id: string;
 	name: string;
 	head_version_id: string;
 	version: number;
+	tags: string[];
+	n_versions: number;
+	created_ns: number;
 }
 
 export interface Agent {

@@ -150,10 +150,10 @@ function createUiStore() {
 	// start/end; this is for events the WS doesn't broadcast.
 	let reloadVersion = $state<number>(0);
 
-	// Center-column view toggle. Persisted so the user lands back where
-	// they were on reload. Both views stay mounted in Shell so neither
-	// destroys the other's scroll / selection on switch.
-	let viewMode = $state<CenterViewMode>(loadLS<CenterViewMode>("viewMode", "timeline"));
+	// Center-column view toggle. The route loader treats prompts as the
+	// canonical default; localStorage only covers pre-load/legacy entry
+	// points. Timeline is preserved in URLs as `view=timeline`.
+	let viewMode = $state<CenterViewMode>(loadLS<CenterViewMode>("viewMode", "prompts"));
 
 	// Active prompt/agent for the prompts view + wizard. These are
 	// *explicit user selections* — the PromptsView falls back to the
@@ -161,6 +161,11 @@ function createUiStore() {
 	let activePromptId = $state<string | null>(null);
 	let activePromptVersionId = $state<string | null>(null);
 	let activeAgentId = $state<string | null>(null);
+
+	// Ephemeral: the pair of version ids picked for the diff tab. Resets
+	// when the active prompt changes (a version id is meaningless against
+	// a different prompt).
+	let promptsCompareIds = $state<[string | null, string | null]>([null, null]);
 
 	// Unified create wizard. One dialog walks prompt → agent → run with
 	// each step optionally short-circuited if active context already
@@ -401,11 +406,30 @@ function createUiStore() {
 			// Clear the version pin when the prompt itself changes — a
 			// version id is meaningless against a different prompt.
 			if (activePromptVersionId !== null) activePromptVersionId = null;
+			// Same reason: drop any pending diff selection.
+			promptsCompareIds = [null, null];
 		},
 		get activePromptVersionId() { return activePromptVersionId; },
 		set activePromptVersionId(v) { activePromptVersionId = v; },
 		get activeAgentId() { return activeAgentId; },
 		set activeAgentId(v) { activeAgentId = v; },
+
+		get promptsCompareIds() { return promptsCompareIds; },
+		set promptsCompareIds(v) { promptsCompareIds = v; },
+		// Toggle a version into the diff selection. Capped at 2: picking
+		// a third drops the oldest pick. Re-picking a selected id removes
+		// it. Returns the new pair so callers can render immediately.
+		togglePromptsCompare(versionId: string): [string | null, string | null] {
+			const [a, b] = promptsCompareIds;
+			let next: [string | null, string | null];
+			if (a === versionId) next = [b, null];
+			else if (b === versionId) next = [a, null];
+			else if (a === null) next = [versionId, b];
+			else if (b === null) next = [a, versionId];
+			else next = [b, versionId]; // drop oldest (a), shift, append
+			promptsCompareIds = next;
+			return next;
+		},
 
 		get wizardOpen() { return wizardOpen; },
 		set wizardOpen(v) {

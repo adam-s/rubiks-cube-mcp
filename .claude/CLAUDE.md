@@ -57,6 +57,12 @@ exercise. The trace IS the location list:
 
 ## Reference
 
+**State & config.** `.claude/reference/state-and-config.md` — how
+configuration (env vars, workspace.json) and state (filesystem on the
+backend; asset stores + `ui` runes store + localStorage + URL on the
+frontend) are organized, and the rules for choosing where a new field
+should live.
+
 **Debug timeline.** `$RUBIKS_DATA_DIR/debug.jsonl` (typically
 `~/.local/share/rubiks-cube-mcp/debug.jsonl`). Mirrored helpers, both
 emitting the same `{ts_ns, src, loc, msg, data}` envelope so a single

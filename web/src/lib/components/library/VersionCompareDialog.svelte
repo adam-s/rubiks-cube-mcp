@@ -2,7 +2,7 @@
 	import * as Dialog from "$lib/components/ui/dialog";
 	import { Button } from "$lib/components/ui/button";
 	import type { PromptVersion, RecentRun } from "$lib/api";
-	import { lineDiff } from "$lib/diff/lineDiff";
+	import DiffView from "$lib/components/prompts/DiffView.svelte";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
 
@@ -18,8 +18,6 @@
 	type SortCol = "started" | "version" | "status" | "turns" | "cost";
 	let sortCol = $state<SortCol>("started");
 	let sortDir = $state<"asc" | "desc">("desc");
-
-	const ops = $derived(lineDiff(left.body, right.body));
 
 	function statsFor(versionId: string) {
 		const filtered = runs.filter((r) => {
@@ -114,10 +112,7 @@
 		<div class="grid gap-3 text-xs">
 			<div>
 				<div class="text-muted-foreground mb-1 uppercase tracking-wide">Body diff</div>
-				<pre class="border-border bg-background max-h-72 overflow-auto rounded-md border p-2 font-mono text-[11px] leading-snug" data-testid="version-compare-diff">{#each ops as op, i (i)}{#if op.kind === "eq"}<span class="text-muted-foreground">{"  " + op.text}
-</span>{:else if op.kind === "del"}<span class="text-destructive">{"- " + op.text}
-</span>{:else}<span class="text-emerald-600 dark:text-emerald-400">{"+ " + op.text}
-</span>{/if}{/each}</pre>
+				<DiffView left={left.body} right={right.body} maxHeightClass="max-h-72" />
 			</div>
 
 			<div class="grid grid-cols-2 gap-3" data-testid="version-compare-aggregates">

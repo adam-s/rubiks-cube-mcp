@@ -3,7 +3,6 @@
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { createWorkspaceSocket, type WorkspaceSocket } from "$lib/realtime/socket.svelte";
-	import LaunchButton from "./LaunchButton.svelte";
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
 	import FilterChips from "./FilterChips.svelte";
 	import RunRow from "./RunRow.svelte";
@@ -105,10 +104,8 @@
 	class:-translate-x-full={!ui.mobileNavOpen}
 	data-testid="sidebar"
 >
-	<div class="flex flex-col gap-2 border-b px-2 py-2">
-		<LaunchButton />
-	</div>
-
+	<!-- LaunchButton moved to TopBar so the "+ New run" affordance lives
+	     in the same place across timeline + prompts modes. -->
 	<ActiveRunsStrip />
 
 	<div class="dash-tabs">

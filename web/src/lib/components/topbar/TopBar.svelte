@@ -5,6 +5,8 @@
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
 	import { log, logErr } from "$lib/debug";
 	import { Menu } from "lucide-svelte";
+	import ViewToggle from "$lib/components/shell/ViewToggle.svelte";
+	import LaunchButton from "$lib/components/sidebar/LaunchButton.svelte";
 
 	interface Props {
 		events: RunEvent[];
@@ -220,10 +222,18 @@
 		{/if}
 	</div>
 
-	{#if runLabel}
+	{#if runLabel && ui.viewMode === "timeline"}
 		<span class="text-muted-foreground">›</span>
 		<span class="font-mono text-xs">{runLabel}</span>
 	{/if}
+
+	<!-- One canonical home for the "+ New run" affordance: inline in the
+	     top bar next to the workspace switcher. Same placement in
+	     timeline + prompts modes so muscle memory carries across. -->
+	<div class="dash-topbar-launch" data-testid="topbar-launch-slot">
+		<LaunchButton />
+	</div>
+
 	<span class="ml-auto flex items-center gap-2">
 		{#if ui.selectedEventId}
 			<button
@@ -234,6 +244,9 @@
 				{ui.selectedRunId && ui.activeRuns.has(ui.selectedRunId) ? "follow live · esc" : "back to run · esc"}
 			</button>
 		{/if}
+		<div class="dash-topbar-toggle" data-testid="topbar-view-toggle-slot">
+			<ViewToggle />
+		</div>
 		<span
 			class="inline-block h-2 w-2 rounded-full"
 			style:background={dotColor}
@@ -242,3 +255,34 @@
 		></span>
 	</span>
 </div>
+
+<style>
+	/* The ViewToggle was originally a full-width tab strip; inside the
+	   topbar it's an inline pair of pills. Strip the bottom-rule and the
+	   horizontal padding from the outer wrapper so it lines up with the
+	   other inline controls (workspace switcher, conn dot). */
+	.dash-topbar-toggle :global(.vt) {
+		border-bottom: 0;
+		padding: 0;
+		background: transparent;
+	}
+	.dash-topbar-toggle :global(.vt-tab) {
+		padding: 2px 8px;
+	}
+	/* The LaunchButton's default style is a full-width row meant for the
+	   sidebar; in the topbar we want a compact inline button. Width auto,
+	   no bottom-rule, transparent background so it blends with the bar. */
+	.dash-topbar-launch :global(.lb) {
+		width: auto;
+		height: 22px;
+		padding: 0 10px;
+		background: transparent;
+		border: 0;
+		border-radius: 4px;
+		color: var(--text-secondary);
+	}
+	.dash-topbar-launch :global(.lb):hover {
+		background: var(--surface-3);
+		color: var(--text-primary);
+	}
+</style>

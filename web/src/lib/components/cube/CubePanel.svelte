@@ -391,7 +391,7 @@
 		.cube-stage.ghost .spine { display: none; }
 		.viewport-bar {
 			position: absolute;
-			top: 1px;
+			top: 0;
 			left: 0;
 			right: 0;
 			height: var(--chrome-viewport-bar);

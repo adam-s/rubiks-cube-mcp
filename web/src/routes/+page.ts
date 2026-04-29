@@ -17,6 +17,12 @@ export const load: PageLoad = async ({ url }) => {
 	const workspace = url.searchParams.get("workspace");
 	const session = url.searchParams.get("session");
 	const run = url.searchParams.get("run");
+	const view = url.searchParams.get("view");
+
+	// View mode is independent of workspace existence. Prompts is the
+	// canonical default, so a bare workspace URL and `?view=prompts`
+	// render the same surface; timeline stays available via `view=timeline`.
+	ui.viewMode = view === "timeline" ? "timeline" : "prompts";
 
 	if (!workspace) return {};
 

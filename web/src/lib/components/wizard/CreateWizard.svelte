@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as Dialog from "$lib/components/ui/dialog";
-	import type { Agent, PromptListItem } from "$lib/api";
+	import type { Agent, Prompt, PromptListItem } from "$lib/api";
 	import { agentStore } from "$lib/assets/AgentStore";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { ui } from "$lib/stores/ui.svelte";
@@ -11,6 +11,12 @@
 
 	let prompts = $state<PromptListItem[]>([]);
 	let agents = $state<Agent[]>([]);
+	// Full Prompt (with versions[]) for the active prompt — needed to
+	// resolve the *actual* version being launched (ui.activePromptVersionId)
+	// to its version number for display. PromptListItem.version is always
+	// the head version, so using it in the summary lies whenever a non-head
+	// version is pinned.
+	let selectedFullPrompt = $state<Prompt | null>(null);
 	let loadError = $state<string | null>(null);
 
 	$effect(() => {
@@ -63,11 +69,46 @@
 		return agents.find((a) => a.id === aid) ?? null;
 	});
 
+	// Fetch the full Prompt for the active prompt so we can resolve
+	// ui.activePromptVersionId → its actual version number. Without this
+	// the summary/breadcrumb show the head version (PromptListItem.version)
+	// even when a non-head version is what will actually launch — which
+	// silently misled the user about which version a run was using.
+	$effect(() => {
+		const pid = ui.activePromptId;
+		const ws = ui.selectedWorkspaceId;
+		void ui.reloadVersion;
+		if (!pid || !ws) {
+			selectedFullPrompt = null;
+			return;
+		}
+		let cancelled = false;
+		promptStore.get(pid, { workspace: ws })
+			.then((p) => { if (!cancelled) selectedFullPrompt = p; })
+			.catch(() => { if (!cancelled) selectedFullPrompt = null; });
+		return () => { cancelled = true; };
+	});
+
+	// The version number that will actually be launched. Resolves
+	// ui.activePromptVersionId against the full prompt's versions; falls
+	// back to head if the pin is missing or stale, and finally to the
+	// PromptListItem snapshot if the full prompt hasn't loaded yet.
+	const selectedVersionN = $derived.by<number | null>(() => {
+		if (selectedFullPrompt) {
+			const vid = ui.activePromptVersionId ?? selectedFullPrompt.head_version_id;
+			const v = selectedFullPrompt.versions.find((x) => x.id === vid);
+			if (v) return v.version;
+		}
+		return selectedPrompt?.version ?? null;
+	});
+
 	const stepDefs = $derived([
 		{
 			key: "prompt" as const,
 			label: "Prompt",
-			value: selectedPrompt ? `${selectedPrompt.name} · v${selectedPrompt.version}` : null,
+			value: selectedPrompt
+				? `${selectedPrompt.name}${selectedVersionN != null ? ` · v${selectedVersionN}` : ""}`
+				: null,
 		},
 		{ key: "agent" as const, label: "Agent", value: selectedAgent?.name ?? null },
 		{ key: "run" as const, label: "Run", value: null },
@@ -129,7 +170,7 @@
 			<Dialog.Title data-testid="wizard-title">{stepTitle}</Dialog.Title>
 			{#if selectedPrompt || selectedAgent}
 				<p class="breadcrumb" data-testid="wizard-breadcrumb">
-					{#if selectedPrompt}<span class="bc-piece">{selectedPrompt.name} <span class="bc-ver">v{selectedPrompt.version}</span></span>{/if}
+					{#if selectedPrompt}<span class="bc-piece">{selectedPrompt.name} <span class="bc-ver">v{selectedVersionN ?? selectedPrompt.version}</span></span>{/if}
 					{#if selectedPrompt && selectedAgent}<span class="bc-sep">·</span>{/if}
 					{#if selectedAgent}<span class="bc-piece">{selectedAgent.name}{selectedAgent.model ? ` / ${selectedAgent.model}` : ""}</span>{/if}
 				</p>
@@ -156,6 +197,7 @@
 				agent={selectedAgent}
 				prompt={selectedPrompt}
 				prompt_version_id={ui.activePromptVersionId}
+				prompt_version_n={selectedVersionN}
 				onBack={() => (ui.wizardStep = "agent")}
 				{onLaunched}
 			/>

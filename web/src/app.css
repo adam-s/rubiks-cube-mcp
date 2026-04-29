@@ -378,8 +378,17 @@ body {
 	}
 	.dash-runrow .verdict { white-space: nowrap; }
 
-	/* Top application bar */
+	/* Top application bar.
+	   Owns its own stacking context above the sidebar's z-50 (Tailwind
+	   `z-50` + `transform` makes Sidebar a stacking context even at
+	   lg:static), so the workspace-switcher dropdown — anchored inside
+	   the topbar — paints above the strip row that comes later in the
+	   DOM. Pinned strictly between popover/sidebar (50) and dialog
+	   (100): we must lose to dialogs so a Launcher dialog can overlay
+	   the topbar, but win over the sidebar. */
 	.dash-topbar {
+		position: relative;
+		z-index: 60;
 		height: var(--chrome-topbar);
 		display: flex;
 		align-items: center;
@@ -579,23 +588,48 @@ body {
 	.dash-filter-word[data-provider="claude_code"] { --chip-color: var(--series-7); }
 	.dash-filter-word[data-provider="fake"]        { --chip-color: var(--series-5); }
 
-/* Sidebar tabs — accent underline on active, monochrome at rest. The
-   horizontal underline is on the active tab only; the row's bottom
-   border carries the inactive line so the strip doesn't double up. */
+/* Pane-header ghost action button. Used by PaneHeader's action and
+   PromptSearchBar's "+ new prompt". Inherits font from the host strip
+   so the button reads as text, not a control. */
+.dash-pane-action {
+	flex: 0 0 auto;
+	background: transparent;
+	border: 0;
+	padding: 0;
+	color: var(--text-muted);
+	font: inherit;
+	text-transform: none;
+	letter-spacing: 0;
+	cursor: pointer;
+}
+.dash-pane-action:hover { color: var(--text-primary); }
+.dash-pane-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+/* Sidebar tabs — same 24px / mono 11px lowercase rhythm as the
+   viewport-bar (cube panel) and the inspector .th, so the strip below
+   the TopBar reads as one horizontal rule across all three columns.
+   Active state still reads as a tab via accent underline + weight; the
+   underline is drawn inside the 24px box so total height matches the
+   adjacent strips pixel-for-pixel. */
 .dash-tabs {
 	display: flex;
+	height: var(--row-default);
 	border-bottom: 1px solid var(--border-soft);
-	font-family: var(--font-sans);
-	font-size: 12px;
+	background: var(--surface-2);
+	font-family: var(--font-mono);
+	font-size: 11px;
 }
 .dash-tab {
 	flex: 1;
-	height: 26px;
+	height: 100%;
+	box-sizing: border-box;
 	padding: 0 12px;
 	background: transparent;
 	border: 0;
 	border-bottom: 2px solid transparent;
 	color: var(--text-muted);
+	text-transform: lowercase;
+	letter-spacing: 0;
 	cursor: pointer;
 	transition: color var(--motion-snap) var(--ease-out), border-color var(--motion-snap) var(--ease-out);
 }
@@ -635,7 +669,10 @@ body {
 	border: 1px solid var(--border-element);
 	border-radius: var(--radius-lg);
 	display: flex; flex-direction: column;
-	z-index: var(--z-popover);
+	/* Local to the topbar's stacking context (which is pinned at
+	   --z-toast). Bumped above --z-popover so any popover that ever
+	   gets rendered inside the topbar can't accidentally cover it. */
+	z-index: var(--z-toast);
 	padding: 2px 0;
 	overflow: hidden;
 }

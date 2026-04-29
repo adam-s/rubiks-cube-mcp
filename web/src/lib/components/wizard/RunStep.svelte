@@ -12,10 +12,15 @@
 		agent: Agent | null;
 		prompt: PromptListItem | null;
 		prompt_version_id?: string | null;
+		// The actual version number that will launch (resolved by the
+		// host wizard from `ui.activePromptVersionId` against the full
+		// Prompt). Independent of `prompt.version` (which is the head
+		// version) so the summary line shows the *real* target.
+		prompt_version_n?: number | null;
 		onBack: () => void;
 		onLaunched: () => void;
 	}
-	let { agent, prompt, prompt_version_id, onBack, onLaunched }: Props = $props();
+	let { agent, prompt, prompt_version_id, prompt_version_n, onBack, onLaunched }: Props = $props();
 
 	// Initial values come from (in order): existing wizardDraft (so a
 	// re-open at this step preserves what the user typed), the agent's
@@ -123,7 +128,7 @@
 
 <div class="step-body" data-testid="wizard-step-run">
 	<div class="summary">
-		<div class="row"><span class="lbl">Prompt</span><span class="val">{prompt?.name ?? "—"}{prompt ? ` · v${prompt.version}` : ""}</span></div>
+		<div class="row"><span class="lbl">Prompt</span><span class="val">{prompt?.name ?? "—"}{prompt ? ` · v${prompt_version_n ?? prompt.version}` : ""}</span></div>
 		<div class="row"><span class="lbl">Agent</span><span class="val">{agent?.name ?? "—"} · {agent?.provider ?? "—"}{agent?.model ? "/" + agent.model : ""}</span></div>
 	</div>
 
