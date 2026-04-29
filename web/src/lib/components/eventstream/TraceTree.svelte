@@ -97,6 +97,10 @@
 	<div class="head">
 		<span>trace</span>
 		<span class="count">{events.length} events</span>
+		<span class="head-cols" aria-hidden="true">
+			<span>kind</span>
+			<span>detail</span>
+		</span>
 	</div>
 	<div bind:this={bodyEl} class="body">
 		{#each groups as g (g.kind === "turn" ? g.parentKey : g.key)}
@@ -140,16 +144,15 @@
 					data-event-key={g.parentKey}
 				>
 					<span class="rail" style:background={parentActive ? "var(--accent)" : "transparent"}></span>
-					<span
-						role="button"
-						tabindex="-1"
+					<button
+						type="button"
 						class="caret"
 						aria-expanded={expanded}
 						onclick={(e) => { e.stopPropagation(); ui.toggleTrace(g.parentKey); }}
 						data-testid="trace-caret"
 					>
 						{#if expanded}<ChevronDown size="12" />{:else}<ChevronRight size="12" />{/if}
-					</span>
+					</button>
 					<span class="sev" style:background={severityColor(sev)}></span>
 					<span class="lbl">{eventLabel(g.parent)}</span>
 					<span class="summary">{eventSummary(g.parent)}</span>
@@ -196,7 +199,8 @@
 	}
 	.head {
 		height: var(--row-default);
-		display: flex;
+		display: grid;
+		grid-template-columns: auto auto 1fr;
 		align-items: center;
 		gap: 8px;
 		padding: 0 8px;
@@ -207,6 +211,13 @@
 		color: var(--text-secondary);
 	}
 	.head .count { color: var(--text-muted); }
+	.head-cols {
+		display: grid;
+		grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+		gap: 6px;
+		justify-self: stretch;
+		color: var(--text-muted);
+	}
 	.body { flex: 1; min-height: 0; overflow: auto; }
 	.row {
 		display: grid;
@@ -237,7 +248,11 @@
 		height: 16px;
 		color: var(--text-muted);
 		cursor: pointer;
+		background: transparent;
+		border: 0;
+		padding: 0;
 	}
+	.caret:hover { color: var(--text-secondary); }
 	.caret-spacer { display: inline-block; width: 12px; height: 12px; }
 	.sev { display: inline-block; width: 6px; height: 6px; }
 	.lbl {

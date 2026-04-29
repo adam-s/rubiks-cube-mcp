@@ -41,6 +41,19 @@
 	});
 
 	const stateChanged = $derived(beforeFacelet !== null && facelet !== null && beforeFacelet !== facelet);
+	const eventFacts = $derived.by(() => {
+		const e = event;
+		if (!e) return null;
+		const runStart = events[0]?.ts_ns;
+		const rel = typeof e.ts_ns === "number" && typeof runStart === "number"
+			? `T+${Math.max(0, (e.ts_ns - runStart) / 1e9).toFixed(3)}s`
+			: "—";
+		return {
+			kind: e.kind,
+			time: rel,
+			severity: eventSeverity(e),
+		};
+	});
 
 	function onJumpToTime() {
 		if (event && typeof event.ts_ns === "number") ui.currentT = event.ts_ns;
@@ -63,6 +76,13 @@
 			<span class="sev" data-sev={sev}>{sev}</span>
 		</div>
 		<div class="summary">{eventSummary(event, 200)}</div>
+		{#if eventFacts}
+			<dl class="event-facts" data-testid="event-facts">
+				<dt>kind</dt><dd>{eventFacts.kind}</dd>
+				<dt>time</dt><dd>{eventFacts.time}</dd>
+				<dt>severity</dt><dd data-sev={eventFacts.severity}>{eventFacts.severity}</dd>
+			</dl>
+		{/if}
 
 		{#if stateChanged && beforeFacelet && facelet}
 			<div class="cube-diff" data-testid="event-cube-diff">
@@ -135,4 +155,28 @@
 		display: flex; align-items: center; justify-content: center;
 		font-size: 12px; color: var(--text-muted);
 	}
+	.event-facts {
+		display: grid;
+		grid-template-columns: 70px 1fr;
+		row-gap: 2px;
+		column-gap: 8px;
+		padding: 6px 0;
+		margin: 0;
+		border-top: 1px solid var(--border-soft);
+		border-bottom: 1px solid var(--border-soft);
+	}
+	.event-facts dt {
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 10px;
+		color: var(--text-muted);
+		text-transform: uppercase;
+	}
+	.event-facts dd {
+		margin: 0;
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 11px;
+		color: var(--text-secondary);
+	}
+	.event-facts dd[data-sev="error"] { color: var(--status-error); }
+	.event-facts dd[data-sev="warn"] { color: var(--status-warn); }
 </style>

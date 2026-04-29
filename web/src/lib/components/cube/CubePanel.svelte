@@ -345,9 +345,13 @@
 
 	<section class="cube-stage" data-testid="cube-panel" class:ghost>
 		<span class="spine" aria-hidden="true"></span>
-		<div class="viewport-bar" aria-hidden="true">
+		<div class="viewport-bar">
 			<span>cube view</span>
-			<span>{ghost ? "solved reference" : ""}</span>
+			{#if status.word}
+				<span class="viewport-status" data-testid="cube-status" style:color={status.color}>{status.word}</span>
+			{:else}
+				<span>{ghost ? "solved reference" : ""}</span>
+			{/if}
 		</div>
 		<div class="split">
 			<div class="pane pane-3d">
@@ -362,9 +366,6 @@
 				<CubeNet facelet={displayFacelet} showLabels />
 			</div>
 		</div>
-		{#if status.word}
-			<div class="status" data-testid="cube-status" style:color={status.color}>{status.word}</div>
-		{/if}
 </section>
 
 <style>
@@ -416,6 +417,12 @@
 			letter-spacing: 0;
 		}
 		.viewport-bar > span:last-child { color: var(--text-muted); }
+		.viewport-status {
+			font-family: var(--font-mono);
+			font-size: 11px;
+			letter-spacing: 0.04em;
+			text-transform: lowercase;
+		}
 		.split {
 			display: flex;
 			flex-direction: row;
@@ -444,13 +451,4 @@
 			max-width: 100%;
 		}
 		.cube-stage.ghost .split { opacity: var(--opacity-faint); }
-		.status {
-			position: absolute;
-			right: 8px;
-			bottom: 8px;
-			font-family: var(--font-mono);
-			font-size: 11px;
-			letter-spacing: 0.04em;
-		text-transform: lowercase;
-	}
 </style>

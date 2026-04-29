@@ -152,6 +152,7 @@
 		min-height: 0;
 		display: flex;
 		overflow: hidden;
+		overflow-x: auto;
 	}
 	/* Three sibling columns at the same nesting level. Each owns its 24px
 	   header strip + body, sharing the same .spine accent rail across the
@@ -167,7 +168,7 @@
 		background: var(--surface-1);
 	}
 	.col-prompts {
-		flex: 0 0 280px;
+		flex: 0 0 300px;
 		border-right: 1px solid var(--border-soft);
 	}
 	.col-versions {
@@ -190,5 +191,15 @@
 		opacity: var(--opacity-strong);
 		z-index: 1;
 		pointer-events: none;
+	}
+	@media (max-width: 900px) and (min-width: 640px) {
+		.col-prompts { flex: 0 0 34vw; }
+		.col-versions { flex: 0 0 30vw; }
+		.col-detail { flex: 1 1 auto; }
+	}
+	@media (max-width: 639px) {
+		.col-prompts { flex-basis: min(320px, 84vw); }
+		.col-versions { flex-basis: min(300px, 80vw); }
+		.col-detail { flex: 0 0 min(520px, 92vw); }
 	}
 </style>

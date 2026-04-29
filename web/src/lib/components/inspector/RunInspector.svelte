@@ -166,21 +166,27 @@
 		</dl>
 
 		<div class="actions" data-testid="run-actions">
-			<button type="button" class="act" onclick={onRerun} data-testid="run-act-rerun">Re-run</button>
-			<button type="button" class="act" onclick={onSweep} data-testid="run-act-sweep">Sweep…</button>
-			{#if live}
-				<button type="button" class="act danger" onclick={onCancel} data-testid="run-act-cancel">Cancel</button>
-			{/if}
-			<button type="button" class="act" onclick={onCopyId} data-testid="run-act-copy">Copy run id</button>
-			<button type="button" class="act" onclick={onOpenJsonl} data-testid="run-act-jsonl">Open JSONL</button>
-			<button
-				type="button"
-				class="act danger"
-				onclick={onDelete}
-				onblur={disarmDelete}
-				data-testid="run-act-delete"
-				data-armed={deleteArmed}
-			>{deleteArmed ? "Click again to confirm" : "Delete run"}</button>
+			<div class="action-group primary" aria-label="Run launch actions">
+				<button type="button" class="act" onclick={onRerun} data-testid="run-act-rerun">Re-run</button>
+				<button type="button" class="act" onclick={onSweep} data-testid="run-act-sweep">Sweep…</button>
+				{#if live}
+					<button type="button" class="act danger" onclick={onCancel} data-testid="run-act-cancel">Cancel</button>
+				{/if}
+			</div>
+			<div class="action-group utility" aria-label="Run utility actions">
+				<button type="button" class="act" onclick={onCopyId} data-testid="run-act-copy">Copy run id</button>
+				<button type="button" class="act" onclick={onOpenJsonl} data-testid="run-act-jsonl">Open JSONL</button>
+			</div>
+			<div class="action-group destructive" aria-label="Run destructive actions">
+				<button
+					type="button"
+					class="act danger"
+					onclick={onDelete}
+					onblur={disarmDelete}
+					data-testid="run-act-delete"
+					data-armed={deleteArmed}
+				>{deleteArmed ? "Click again to confirm" : "Delete run"}</button>
+			</div>
 			{#if deleteError}<span class="err" data-testid="run-delete-error">{deleteError}</span>{/if}
 		</div>
 

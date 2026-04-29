@@ -41,6 +41,12 @@
 		versions.find((v) => v.id === ui.activePromptVersionId) ?? versions[0] ?? null,
 	);
 	const isHead = $derived(!!prompt && selected !== null && selected.id === prompt.head_version_id);
+	const bodyStats = $derived.by(() => {
+		if (!selected) return null;
+		const text = selected.body ?? "";
+		const lines = text.length === 0 ? 0 : text.split(/\r\n|\r|\n/).length;
+		return { chars: text.length, lines };
+	});
 
 	// Diff selection — both ends resolved against the current prompt's
 	// versions so a stale id from another prompt is a no-op.
@@ -235,6 +241,14 @@
 				</div>
 			{:else}
 				<div class="body-wrap">
+					<div class="body-meta" data-testid="vd-body-meta">
+						<span>v{selected.version}</span>
+						<span>{isHead ? "head" : "pinned"}</span>
+						{#if bodyStats}
+							<span>{bodyStats.lines} lines</span>
+							<span>{bodyStats.chars} chars</span>
+						{/if}
+					</div>
 					<pre class="body" data-testid="vd-body">{selected.body}</pre>
 					<div class="body-actions">
 						<Button size="sm" variant="outline" onclick={startEdit} data-testid="vd-edit">Edit</Button>
@@ -337,6 +351,17 @@
 		font-size: 12px;
 	}
 	.body-wrap { display: flex; flex-direction: column; gap: 8px; }
+	.body-meta {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: var(--row-compact);
+		color: var(--text-muted);
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+		border-bottom: 1px solid var(--border-soft);
+	}
+	.body-meta span:first-child { color: var(--text-secondary); }
 	.body-actions { display: flex; justify-content: flex-end; }
 	.body {
 		border: 1px solid var(--border-soft);

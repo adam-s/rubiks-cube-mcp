@@ -45,6 +45,7 @@
 					>
 						<span class="rail" aria-hidden="true"></span>
 						<span class="name truncate" data-testid="prompt-list-name-{p.id}">{p.name}</span>
+						<span class="version">v{p.version}</span>
 						<span class="meta truncate">{chip ?? "no runs yet"}</span>
 					</button>
 				</li>
@@ -77,8 +78,8 @@
 	}
 	.row {
 		display: grid;
-		grid-template-columns: 2px 1fr;
-		grid-template-areas: "rail name" "rail meta";
+		grid-template-columns: 2px minmax(0, 1fr) auto;
+		grid-template-areas: "rail name version" "rail meta meta";
 		align-items: center;
 		column-gap: 8px;
 		row-gap: 0;
@@ -106,6 +107,13 @@
 	.row.active .rail { background: var(--accent); }
 	.row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 	.name { grid-area: name; font-weight: 500; }
+	.version {
+		grid-area: version;
+		font-family: var(--font-mono);
+		font-size: 10px;
+		color: var(--text-muted);
+		padding-left: 8px;
+	}
 	.meta { grid-area: meta; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; }
 	.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 </style>

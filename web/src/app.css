@@ -300,8 +300,27 @@ body {
 	font-size: 12px; min-height: var(--row-compact); display: flex; align-items: center; margin: 0;
 }
 .dash-ins .actions {
-	display: flex; flex-direction: column; gap: 1px;
+	display: flex; flex-direction: column; gap: 6px;
 	margin-top: 4px; border-top: 1px solid var(--border-soft); padding-top: 6px;
+}
+.dash-ins .action-group {
+	display: grid;
+	gap: 1px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--border-soft);
+}
+.dash-ins .action-group:last-child {
+	padding-bottom: 0;
+	border-bottom: 0;
+}
+.dash-ins .action-group.primary {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dash-ins .action-group.primary .act {
+	background: var(--surface-2);
+}
+.dash-ins .action-group.primary .act:hover {
+	background: var(--surface-3);
 }
 .dash-ins .act {
 	height: var(--row-default); display: flex; align-items: center; gap: 6px; padding: 0 8px;

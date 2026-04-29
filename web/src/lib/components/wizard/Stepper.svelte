@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { WizardStep } from "$lib/stores/ui.svelte";
+	import { Check } from "lucide-svelte";
 
 	interface StepDef {
 		key: WizardStep;
@@ -36,8 +37,8 @@
 			type="button"
 			role="tab"
 			class="step state-{state}"
-			class:locked={state === "locked"}
 			aria-selected={s.key === current}
+			aria-current={s.key === current ? "step" : undefined}
 			tabindex={s.key === current ? 0 : -1}
 			disabled={state === "pending"}
 			onclick={() => onClick?.(s.key)}
@@ -45,58 +46,106 @@
 			data-step={s.key}
 			data-state={state}
 		>
-			<span class="num">{i + 1}</span>
-			<span class="label">{s.label}</span>
+			<span class="step-main">
+				<span class="num" aria-hidden="true">
+					{#if state === "done" || state === "locked"}
+						<Check size="12" strokeWidth={2.6} />
+					{:else}
+						{i + 1}
+					{/if}
+				</span>
+				<span class="label">{s.label}</span>
+			</span>
 			{#if (state === "done" || state === "locked") && s.value}
 				<span class="val" data-testid="wizard-step-value">{s.value}</span>
 			{/if}
 		</button>
-		{#if i < steps.length - 1}
-			<span class="sep" aria-hidden="true"></span>
-		{/if}
 	{/each}
 </div>
 
 <style>
 	.stepper {
-		display: flex;
-		align-items: center;
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 6px;
-		padding: 4px 0 12px 0;
+		padding: 2px 0 12px 0;
 	}
 	.step {
-		display: flex;
-		align-items: center;
+		position: relative;
+		display: grid;
 		gap: 6px;
-		background: transparent;
-		border: 0;
-		padding: 4px 6px;
+		min-width: 0;
+		background: var(--surface-1);
+		border: 1px solid var(--border-soft);
+		border-bottom-color: var(--border);
+		padding: 7px 9px 8px;
 		border-radius: 4px;
 		cursor: pointer;
 		font-family: var(--font-mono);
 		font-size: 11px;
-		color: var(--text-muted);
+		color: var(--text-secondary);
+		text-align: left;
+		transition:
+			background var(--motion-snap) var(--ease-out),
+			border-color var(--motion-snap) var(--ease-out),
+			color var(--motion-snap) var(--ease-out);
 	}
-	.step:disabled { cursor: not-allowed; opacity: 0.6; }
+	.step::after {
+		content: "";
+		position: absolute;
+		left: 8px;
+		right: 8px;
+		bottom: -1px;
+		height: 2px;
+		background: transparent;
+	}
+	.step:not(:disabled):hover {
+		background: var(--surface-2);
+		border-color: var(--border);
+	}
+	.step:disabled { cursor: not-allowed; color: var(--text-muted); }
+	.step-main {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		min-width: 0;
+	}
 	.step .num {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 18px;
-		height: 18px;
-		border-radius: 50%;
+		flex: 0 0 auto;
+		width: 16px;
+		height: 16px;
+		border-radius: 999px;
 		background: var(--surface-3);
 		color: var(--text-secondary);
 		font-size: 10px;
 		font-weight: 600;
 	}
+	.step .label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.step.state-active {
+		background: var(--surface-2);
+		border-color: color-mix(in srgb, var(--accent) 54%, var(--border));
+		color: var(--text-primary);
+	}
+	.step.state-active::after { background: var(--accent); }
 	.step.state-active .num {
 		background: var(--accent);
 		color: white;
 	}
 	.step.state-active .label { color: var(--text-primary); font-weight: 600; }
+	.step.state-done,
+	.step.state-locked {
+		background: color-mix(in srgb, var(--surface-2) 72%, var(--surface-1));
+	}
 	.step.state-done .num {
-		background: var(--surface-3);
+		background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
 		color: var(--accent);
 		border: 1px solid var(--accent);
 	}
@@ -108,16 +157,21 @@
 	.step .val {
 		color: var(--text-secondary);
 		font-size: 10.5px;
-		max-width: 140px;
+		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		padding-left: 23px;
 	}
 	.step.state-locked .val { color: var(--text-muted); }
 	.step.state-done .val { color: var(--accent); }
-	.sep {
-		flex: 0 0 16px;
-		height: 1px;
-		background: var(--border-soft);
+
+	@media (max-width: 520px) {
+		.stepper { gap: 4px; }
+		.step { padding: 7px 7px 8px; }
+		.step-main { gap: 5px; }
+		.step .num { width: 15px; height: 15px; font-size: 9px; }
+		.step .label { font-size: 10.5px; }
+		.step .val { display: none; }
 	}
 </style>

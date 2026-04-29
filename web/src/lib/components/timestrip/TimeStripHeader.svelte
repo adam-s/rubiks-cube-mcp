@@ -56,6 +56,7 @@
 		ui.timecodeMode = ui.timecodeMode === "wall" ? "index" : "wall";
 	}
 	const speeds = [0.25, 0.5, 1, 2, 4];
+	const hasEvents = $derived(events.length > 0);
 
 	// Live = the run is still in flight (membership in the workspace
 	// socket's activeRuns map). On run_end / run_cancelled the workspace
@@ -77,13 +78,13 @@
 	<div class="left">
 		<button type="button" class="tc" onclick={toggleMode} title="toggle timecode mode" data-testid="timecode">{timecode}</button>
 		<div class="transport">
-			<button type="button" class="ic" onclick={jumpFirst} aria-label="first" data-testid="tr-first"><ChevronFirst size="12" /></button>
-			<button type="button" class="ic" onclick={() => step(-1)} aria-label="prev" data-testid="tr-prev"><ChevronLeft size="12" /></button>
-			<button type="button" class="ic" onclick={() => (ui.playing = !ui.playing)} aria-label="play/pause" data-testid="tr-play">
+			<button type="button" class="ic" onclick={jumpFirst} disabled={!hasEvents} aria-label="first" data-testid="tr-first"><ChevronFirst size="12" /></button>
+			<button type="button" class="ic" onclick={() => step(-1)} disabled={!hasEvents} aria-label="prev" data-testid="tr-prev"><ChevronLeft size="12" /></button>
+			<button type="button" class="ic" onclick={() => (ui.playing = !ui.playing)} disabled={!hasEvents} aria-label="play/pause" data-testid="tr-play">
 				{#if ui.playing}<Pause size="12" />{:else}<Play size="12" />{/if}
 			</button>
-			<button type="button" class="ic" onclick={() => step(1)} aria-label="next" data-testid="tr-next"><ChevronRight size="12" /></button>
-			<button type="button" class="ic" onclick={jumpLast} aria-label="last" data-testid="tr-last"><ChevronLast size="12" /></button>
+			<button type="button" class="ic" onclick={() => step(1)} disabled={!hasEvents} aria-label="next" data-testid="tr-next"><ChevronRight size="12" /></button>
+			<button type="button" class="ic" onclick={jumpLast} disabled={!hasEvents} aria-label="last" data-testid="tr-last"><ChevronLast size="12" /></button>
 		</div>
 		<select
 			class="speed"
@@ -163,6 +164,8 @@
 		cursor: pointer;
 	}
 	.ic:hover { background: var(--surface-3); color: var(--text-primary); }
+	.ic:disabled { cursor: not-allowed; opacity: 0.38; }
+	.ic:disabled:hover { background: transparent; color: var(--text-secondary); }
 	.ic.active { background: var(--surface-3); color: var(--accent); }
 	.ic.active:hover { color: var(--accent); }
 	.speed {
@@ -211,5 +214,9 @@
 	@keyframes pulse {
 		0%, 100% { opacity: 1; }
 		50% { opacity: 0.35; }
+	}
+	@media (max-width: 720px) {
+		.hint { display: none; }
+		.tc { min-width: 86px; font-size: 11px; }
 	}
 </style>

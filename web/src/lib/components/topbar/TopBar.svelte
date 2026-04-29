@@ -276,12 +276,10 @@
 			{/key}
 			{ui.followLlm ? "follow" : "manual"}
 		</button>
-		<span
-			class="inline-block h-2 w-2 rounded-full"
-			style:background={dotColor}
-			title={status}
-			data-testid="conn-dot"
-		></span>
+		<span class="conn-status" data-status={status} title={`connection: ${status}`} data-testid="conn-status">
+			<span class="conn-dot" style:background={dotColor} data-testid="conn-dot"></span>
+			<span class="conn-label">{status}</span>
+		</span>
 	</span>
 </div>
 
@@ -357,6 +355,33 @@
 	}
 	.follow-llm[data-driving="true"] .follow-llm-pulse {
 		animation: follow-pulse 200ms ease-out;
+	}
+	.conn-status {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		height: 20px;
+		padding: 0 7px;
+		border: 1px solid var(--border-soft);
+		border-radius: 4px;
+		color: var(--text-muted);
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 10px;
+		text-transform: lowercase;
+	}
+	.conn-dot {
+		display: inline-block;
+		width: 6px;
+		height: 6px;
+		border-radius: 999px;
+	}
+	.conn-status[data-status="live"] { color: var(--text-secondary); }
+	@media (max-width: 620px) {
+		.conn-label { display: none; }
+		.conn-status { padding: 0 6px; }
+	}
+	@media (max-width: 480px) {
+		.conn-status { display: none; }
 	}
 	@keyframes follow-pulse {
 		0%   { opacity: 1; }
