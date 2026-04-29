@@ -27,7 +27,7 @@ from dashboard.schemas import (
     WorkspaceCreate,
     WorkspaceUpdate,
 )
-from dashboard.schemas.requests import NotesScalarsUpdate
+from dashboard.schemas.requests import NotesScalarsUpdate, UICommand
 from dashboard.services import (
     AgentService,
     NotesService,
@@ -803,3 +803,59 @@ async def session_ws(websocket: WebSocket, workspace: str, session_id: str) -> N
         pass
     finally:
         await hub.unsubscribe(workspace, session_id, websocket)
+
+
+# ---- Player-piano UI command channel ----------------------------------------
+#
+# Single un-scoped WS that fans out navigation/view commands to every open
+# dashboard tab. The frontend applies them through the existing `ui` setter
+# cascade. A "follow LLM" toggle on the client decides whether to act on
+# them — the dashboard ignores commands when the user has opted out.
+
+
+@router.websocket("/ws/ui")
+async def ui_ws(websocket: WebSocket) -> None:
+    await websocket.accept()
+    try:
+        await hub.subscribe_ui(websocket)
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await hub.unsubscribe_ui(websocket)
+
+
+@router.post("/api/ui/command", dependencies=[Depends(assert_launch_allowed)])
+async def post_ui_command(cmd: UICommand) -> dict[str, Any]:
+    """Publish a player-piano UI command. The discriminated union has
+    already been validated by Pydantic — we just forward the wire shape
+    over the `/ws/ui` channel for every open dashboard tab to apply.
+    Gated behind `RUBIKS_DASHBOARD_ALLOW_LAUNCH=1` because driving the UI
+    from outside is the same trust level as launching runs.
+
+    Response carries `delivered_to`: the live subscriber count that
+    received this command. The caller (mcp_control / any HTTP driver)
+    branches on it — `delivered_to == 0` means no dashboard tab is
+    listening, so the LLM can tell the user to refresh instead of
+    silently looking like it succeeded.
+    """
+    msg: dict[str, Any] = {
+        "type": cmd.type,
+        "payload": cmd.payload.model_dump(),
+    }
+    delivered = await _realtime_service.publish_ui(msg)
+    return {"ok": True, "type": cmd.type, "delivered_to": delivered}
+
+
+@router.get("/api/ui/state")
+async def get_ui_state() -> dict[str, Any]:
+    """Closed-loop read-back: the most recent UI command published, plus
+    the current `/ws/ui` subscriber count. Lets a driver verify after a
+    sequence ('did the dashboard actually land on the run I navigated
+    to?') without re-reading every individual UI store field over HTTP.
+    """
+    return {
+        "last_command": _realtime_service.last_published_ui(),
+        "subscriber_count": _realtime_service.count_ui_subscribers(),
+    }

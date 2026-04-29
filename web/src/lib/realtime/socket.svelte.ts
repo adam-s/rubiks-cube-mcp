@@ -1,5 +1,6 @@
 import {
 	wsWorkspaceUrl,
+	wsUiUrl,
 	wsUrl,
 	type ActiveRunMeta,
 	type RealtimeMessage,
@@ -9,6 +10,7 @@ import {
 import { runStore } from "$lib/assets/RunStore";
 import { invalidate } from "$lib/stores/invalidate.svelte";
 import { ui } from "$lib/stores/ui.svelte";
+import { applyUiCommand, type UiCommand } from "$lib/realtime/uiCommands";
 
 export type SocketStatus = "idle" | "connecting" | "live" | "reconnecting" | "closed";
 
@@ -440,6 +442,97 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 			return status;
 		},
 		refresh,
+		disconnect() {
+			closed = true;
+			if (reconnectTimer) {
+				clearTimeout(reconnectTimer);
+				reconnectTimer = null;
+			}
+			if (ws) {
+				try {
+					ws.close();
+				} catch {
+					/* ignore */
+				}
+				ws = null;
+			}
+			status = "closed";
+		},
+	};
+}
+
+
+export interface UiSocket {
+	readonly status: SocketStatus;
+	disconnect(): void;
+}
+
+/**
+ * Player-piano UI command channel. One un-scoped WS per dashboard
+ * tab; commands are applied through the existing `ui` setter
+ * cascade in `uiCommands.applyUiCommand`. No resume protocol —
+ * commands are transient navigation, not durable state, so a
+ * reconnect simply picks up the next publish.
+ *
+ * The `followLlm` gate lives inside `applyUiCommand`, not here, so
+ * toggling follow-mode off doesn't tear the socket down — commands
+ * keep arriving and are simply no-op'd. Cheaper than a re-handshake
+ * every time the user flips the toggle.
+ */
+export function createUiSocket(): UiSocket {
+	let status = $state<SocketStatus>("idle");
+	let ws: WebSocket | null = null;
+	let reconnectAttempts = 0;
+	let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+	let closed = false;
+
+	function scheduleReconnect() {
+		if (closed) return;
+		status = "reconnecting";
+		reconnectAttempts += 1;
+		const delay = Math.min(30_000, 250 * 2 ** Math.min(reconnectAttempts, 7));
+		reconnectTimer = setTimeout(connect, delay);
+	}
+
+	function connect() {
+		if (closed) return;
+		status = reconnectAttempts === 0 ? "connecting" : "reconnecting";
+		try {
+			ws = new WebSocket(wsUiUrl());
+		} catch {
+			scheduleReconnect();
+			return;
+		}
+		ws.onopen = () => {
+			reconnectAttempts = 0;
+			status = "live";
+		};
+		ws.onmessage = (ev) => {
+			let cmd: UiCommand;
+			try {
+				cmd = JSON.parse(ev.data) as UiCommand;
+			} catch {
+				return;
+			}
+			applyUiCommand(cmd);
+		};
+		ws.onerror = () => {};
+		ws.onclose = () => {
+			ws = null;
+			if (closed) {
+				status = "closed";
+				return;
+			}
+			scheduleReconnect();
+		};
+	}
+
+	connect();
+
+	return {
+		get status() {
+			return status;
+		},
 		disconnect() {
 			closed = true;
 			if (reconnectTimer) {

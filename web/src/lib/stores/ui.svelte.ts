@@ -155,6 +155,25 @@ function createUiStore() {
 	// points. Timeline is preserved in URLs as `view=timeline`.
 	let viewMode = $state<CenterViewMode>(loadLS<CenterViewMode>("viewMode", "prompts"));
 
+	// Player-piano: when true, the dashboard applies UI commands
+	// arriving over /ws/ui (an external driver — typically the
+	// mcp_control MCP server — telling the UI where to navigate).
+	// When false, commands still arrive but the dispatcher no-ops, so
+	// the user retains manual control while the LLM is also driving.
+	// Persisted so the user's preference survives reloads.
+	let followLlm = $state<boolean>(loadLS<boolean>("followLlm", true));
+
+	// Sidebar tab + VersionDetail tab live in `ui` so the player-piano
+	// channel can drive them. They were originally local component
+	// state, which made the dashboard "out of sync" with LLM intent
+	// (an LLM that wanted to walk a user through "now look at the
+	// runs tab of this prompt version" had no verb that worked).
+	// Local effects (e.g. VersionDetail auto-switching to "diff" when
+	// a compare pair is filled) keep working — they just write
+	// `ui.vdTab` instead of a local rune.
+	let sidebarTab = $state<"runs" | "library">("runs");
+	let vdTab = $state<"body" | "runs" | "diff">("body");
+
 	// Active prompt/agent for the prompts view + wizard. These are
 	// *explicit user selections* — the PromptsView falls back to the
 	// selected run's prompt_id when this is null (see PromptsView.svelte).
@@ -352,6 +371,16 @@ function createUiStore() {
 		},
 		get cubeAnimating() { return cubeAnimating; },
 		set cubeAnimating(v) { cubeAnimating = v; },
+		get followLlm() { return followLlm; },
+		set followLlm(v) {
+			if (v === followLlm) return;
+			followLlm = v;
+			saveLS("followLlm", v);
+		},
+		get sidebarTab() { return sidebarTab; },
+		set sidebarTab(v) { sidebarTab = v; },
+		get vdTab() { return vdTab; },
+		set vdTab(v) { vdTab = v; },
 
 		toggleExpanded(id: string) {
 			const next = new Set(expandedEventIds);

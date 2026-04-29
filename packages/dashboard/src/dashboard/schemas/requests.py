@@ -11,7 +11,7 @@ frontend doesn't need to migrate in Phase 2 — only the backend changes.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -162,6 +162,166 @@ class NotesCommentAppend(_Strict):
     body: str = Field(max_length=_COMMENT_BODY_MAX)
 
 
+# ---- UI commands (player piano) ---------------------------------------------
+#
+# An external driver (the mcp_control MCP server, or any HTTP caller with the
+# launch gate enabled) pushes navigation/view commands through a single
+# `/ws/ui` channel. Each open dashboard tab applies them through the
+# existing `ui` setters in `web/src/lib/stores/ui.svelte.ts`. Commands are
+# transient — never written to JSONL or workspace.json — so the channel
+# has no ring buffer and no resume protocol; reconnecting clients just
+# pick up commands from that point forward.
+
+
+class UINavigatePayload(_Strict):
+    workspace: str | None = None
+    session_id: str | None = None
+    run_id: str | None = None
+
+
+class UISetViewPayload(_Strict):
+    mode: Literal["timeline", "prompts"]
+
+
+class UISetWorkspacePayload(_Strict):
+    workspace: str
+
+
+class UISetComparePayload(_Strict):
+    workspace: str
+    prompt_id: str
+    version_a: str
+    version_b: str
+
+
+class UISetActivePromptPayload(_Strict):
+    workspace: str | None = None
+    prompt_id: str
+    version_id: str | None = None
+
+
+# Narration verbs — let the LLM walk a run turn-by-turn for the user.
+
+
+class UIScrubToPayload(_Strict):
+    t: int  # absolute ns wall-clock — same scale as event.ts_ns. The
+    # frontend setter clamps to the focused run's domain.
+
+
+class UIFocusEventPayload(_Strict):
+    event_id: str
+
+
+class UISetPlayingPayload(_Strict):
+    playing: bool
+
+
+# Tab + dialog verbs — the surfaces the player-piano channel was
+# previously blind to (sidebar tab, version-detail tab, the dialog
+# flags). Promoting these gives the LLM-driver the same reach the
+# user has when clicking around manually.
+
+
+class UISetSidebarTabPayload(_Strict):
+    tab: Literal["runs", "library"]
+
+
+class UISetVdTabPayload(_Strict):
+    tab: Literal["body", "runs", "diff"]
+
+
+# Named dialogs the driver can open/close. Keep this list narrow —
+# adding a new dialog name is a one-line schema change. Includes only
+# the dialogs that map cleanly to a `ui.*Open` boolean.
+_DialogName = Literal["launcher", "wizard", "new_workspace", "mobile_nav"]
+
+
+class UIOpenDialogPayload(_Strict):
+    dialog: _DialogName
+
+
+class UICloseDialogPayload(_Strict):
+    dialog: _DialogName
+
+
+class UINavigateCommand(_Strict):
+    type: Literal["navigate"]
+    payload: UINavigatePayload
+
+
+class UISetViewCommand(_Strict):
+    type: Literal["set_view"]
+    payload: UISetViewPayload
+
+
+class UISetWorkspaceCommand(_Strict):
+    type: Literal["set_workspace"]
+    payload: UISetWorkspacePayload
+
+
+class UISetCompareCommand(_Strict):
+    type: Literal["set_compare"]
+    payload: UISetComparePayload
+
+
+class UISetActivePromptCommand(_Strict):
+    type: Literal["set_active_prompt"]
+    payload: UISetActivePromptPayload
+
+
+class UIScrubToCommand(_Strict):
+    type: Literal["scrub_to"]
+    payload: UIScrubToPayload
+
+
+class UIFocusEventCommand(_Strict):
+    type: Literal["focus_event"]
+    payload: UIFocusEventPayload
+
+
+class UISetPlayingCommand(_Strict):
+    type: Literal["set_playing"]
+    payload: UISetPlayingPayload
+
+
+class UISetSidebarTabCommand(_Strict):
+    type: Literal["set_sidebar_tab"]
+    payload: UISetSidebarTabPayload
+
+
+class UISetVdTabCommand(_Strict):
+    type: Literal["set_vd_tab"]
+    payload: UISetVdTabPayload
+
+
+class UIOpenDialogCommand(_Strict):
+    type: Literal["open_dialog"]
+    payload: UIOpenDialogPayload
+
+
+class UICloseDialogCommand(_Strict):
+    type: Literal["close_dialog"]
+    payload: UICloseDialogPayload
+
+
+# Tagged union: FastAPI parses `{"type": "navigate", "payload": {...}}` etc.
+UICommand = Annotated[
+    UINavigateCommand
+    | UISetViewCommand
+    | UISetWorkspaceCommand
+    | UISetCompareCommand
+    | UISetActivePromptCommand
+    | UIScrubToCommand
+    | UIFocusEventCommand
+    | UISetPlayingCommand
+    | UISetSidebarTabCommand
+    | UISetVdTabCommand
+    | UIOpenDialogCommand
+    | UICloseDialogCommand,
+    Field(discriminator="type"),
+]
+
+
 __all__ = [
     "AgentCreate",
     "AgentPatch",
@@ -169,6 +329,17 @@ __all__ = [
     "NotesCommentAppend",
     "NotesScalarsUpdate",
     "PromptSave",
+    "UICommand",
+    "UINavigateCommand",
+    "UINavigatePayload",
+    "UISetActivePromptCommand",
+    "UISetActivePromptPayload",
+    "UISetCompareCommand",
+    "UISetComparePayload",
+    "UISetViewCommand",
+    "UISetViewPayload",
+    "UISetWorkspaceCommand",
+    "UISetWorkspacePayload",
     "WorkspaceCreate",
     "WorkspaceUpdate",
 ]

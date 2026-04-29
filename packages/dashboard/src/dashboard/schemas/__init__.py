@@ -11,6 +11,7 @@ from dashboard.schemas.requests import (
     NotesCommentAppend,
     NotesScalarsUpdate,
     PromptSave,
+    UICommand,
     WorkspaceCreate,
     WorkspaceUpdate,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "NotesCommentAppend",
     "NotesScalarsUpdate",
     "PromptSave",
+    "UICommand",
     "WorkspaceCreate",
     "WorkspaceUpdate",
 ]

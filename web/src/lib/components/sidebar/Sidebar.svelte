@@ -78,8 +78,10 @@
 		].filter((b) => b.items.length > 0);
 	});
 
-	type Tab = "runs" | "library";
-	let tab = $state<Tab>("runs");
+	// Tab state lives in `ui.sidebarTab` so the player-piano channel
+	// can drive it. Was local component state; promoted for parity
+	// with everything else an external driver should be able to
+	// touch.
 </script>
 
 {#if ui.mobileNavOpen}
@@ -105,20 +107,20 @@
 		<button
 			type="button"
 			class="dash-tab"
-			class:active={tab === "runs"}
-			onclick={() => (tab = "runs")}
+			class:active={ui.sidebarTab === "runs"}
+			onclick={() => (ui.sidebarTab = "runs")}
 			data-testid="tab-runs"
 		>Runs</button>
 		<button
 			type="button"
 			class="dash-tab"
-			class:active={tab === "library"}
-			onclick={() => (tab = "library")}
+			class:active={ui.sidebarTab === "library"}
+			onclick={() => (ui.sidebarTab = "library")}
 			data-testid="tab-library"
 		>Library</button>
 	</div>
 
-	{#if tab === "runs"}
+	{#if ui.sidebarTab === "runs"}
 		<FilterChips />
 		<div class="flex-1 overflow-y-auto px-1 pb-2" data-testid="run-list">
 			{#if !workspaceSocket}

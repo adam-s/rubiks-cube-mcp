@@ -2,8 +2,10 @@
 	import { ui } from "$lib/stores/ui.svelte";
 	import {
 		createSessionSocket,
+		createUiSocket,
 		createWorkspaceSocket,
 		type SessionSocket,
+		type UiSocket,
 		type WorkspaceSocket,
 	} from "$lib/realtime/socket.svelte";
 	import Sidebar from "$lib/components/sidebar/Sidebar.svelte";
@@ -52,6 +54,16 @@
 	// propagated — `prompt_changed` / `agent_changed` / `run_changed`
 	// silently dropped, and `ui.bumpReload()` only fired on local actions.
 	let workspaceSocket = $state<WorkspaceSocket | null>(null);
+
+	// Player-piano: one un-scoped UI command channel per dashboard tab.
+	// Lives for the full Shell lifetime. The dispatcher inside the
+	// socket reads `ui.followLlm` per-message, so toggling follow-mode
+	// off doesn't tear down the socket — commands keep arriving and
+	// are simply no-op'd until the user toggles back on.
+	$effect(() => {
+		const sock: UiSocket = createUiSocket();
+		return () => sock.disconnect();
+	});
 
 	$effect(() => {
 		const ws = ui.selectedWorkspaceId;

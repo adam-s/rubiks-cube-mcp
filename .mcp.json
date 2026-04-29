@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "mcp-control": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "--package",
+        "mcp_control",
+        "python",
+        "-m",
+        "mcp_control"
+      ],
+      "env": {
+        "RUBIKS_DASHBOARD_URL": "http://127.0.0.1:8000"
+      }
+    }
+  }
+}

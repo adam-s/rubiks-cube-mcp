@@ -10,6 +10,7 @@ members = ["packages/*"]
 cube = { workspace = true }
 observe = { workspace = true }
 mcp_server = { workspace = true }
+mcp_control = { workspace = true }
 harness = { workspace = true }
 dashboard = { workspace = true }
 
@@ -22,6 +23,7 @@ dev = [
     "cube",
     "observe",
     "mcp_server",
+    "mcp_control",
     "harness",
     "dashboard",
     "anyio>=4.13.0",

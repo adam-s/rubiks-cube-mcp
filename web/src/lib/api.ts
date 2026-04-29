@@ -310,3 +310,17 @@ export function wsWorkspaceUrl(
 	const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
 	return `${proto}//${window.location.host}${path}${query}`;
 }
+
+/**
+ * Player-piano UI command channel. A single un-scoped WS that an
+ * external driver (mcp_control or any HTTP caller) publishes to via
+ * `POST /api/ui/command`. No resume protocol — UI commands are
+ * transient navigation, not durable state.
+ */
+export function wsUiUrl(): string {
+	if (typeof window === "undefined") {
+		return "ws://localhost:8000/ws/ui";
+	}
+	const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+	return `${proto}//${window.location.host}/ws/ui`;
+}

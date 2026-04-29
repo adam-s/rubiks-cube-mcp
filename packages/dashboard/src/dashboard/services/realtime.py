@@ -21,5 +21,17 @@ class RealtimeService:
         # Phase 5 will stamp `epoch`/`seq`/`ts_ns` here before delegating.
         await self.hub.publish_workspace(workspace, msg)
 
+    async def publish_ui(self, msg: dict[str, Any]) -> int:
+        """Fan out a player-piano UI command and return the live
+        subscriber count that received it. 0 ⇒ no dashboard tab open
+        (or every tab disconnected before the send completed)."""
+        return await self.hub.publish_ui(msg)
+
+    def count_ui_subscribers(self) -> int:
+        return self.hub.count_ui_subscribers()
+
+    def last_published_ui(self) -> dict[str, Any] | None:
+        return self.hub.last_published_ui
+
 
 __all__ = ["RealtimeService"]

@@ -227,6 +227,14 @@ class Hub:
         self.epoch: str = uuid.uuid4().hex
         self._workspace_seq: dict[str, int] = {}
         self._workspace_ring: dict[str, deque[tuple[int, dict[str, Any]]]] = {}
+        # Player-piano UI command channel: a single fan-out for transient
+        # navigation/view commands published by an external driver (the
+        # mcp_control MCP server, or any HTTP caller). No ring buffer —
+        # commands aren't durable; reconnecting subscribers pick up from
+        # the next publish. We do retain the last-published frame for the
+        # closed-loop read-back endpoint (`GET /api/ui/state`).
+        self._ui_subs: set[WebSocket] = set()
+        self.last_published_ui: dict[str, Any] | None = None
 
     def _next_workspace_seq(self, workspace: str) -> int:
         n = self._workspace_seq.get(workspace, 0) + 1
@@ -311,6 +319,47 @@ class Hub:
             if s > since_seq:
                 await _send(m)
         await _send({"type": "resume_end", "epoch": self.epoch, "seq": cur_seq})
+
+    # ---- Player-piano UI command channel -----------------------------------
+
+    async def subscribe_ui(self, ws: WebSocket) -> None:
+        async with self._lock:
+            self._ui_subs.add(ws)
+        observe.log("dashboard.ws.subscribe_ui", "ok", {"n": len(self._ui_subs)})
+
+    async def unsubscribe_ui(self, ws: WebSocket) -> None:
+        async with self._lock:
+            self._ui_subs.discard(ws)
+
+    def count_ui_subscribers(self) -> int:
+        """Live subscriber count on `/ws/ui`. Used by the read-back
+        endpoint and as the closed-loop signal in publish_ui's return.
+        """
+        return len(self._ui_subs)
+
+    async def publish_ui(self, msg: dict[str, Any]) -> int:
+        """Fan out a UI command to every open dashboard tab and return
+        the number of subscribers that received it (live ones only —
+        dead sockets are pruned without counting). The frontend applies
+        the command through the existing `ui` setter cascade. Caller
+        gets the count as the closed-loop signal: 0 ⇒ nobody home.
+        """
+        stamped = {**msg, "ts_ns": msg.get("ts_ns", time.time_ns())}
+        self.last_published_ui = stamped
+        clients = list(self._ui_subs)
+        dead: list[WebSocket] = []
+        delivered = 0
+        for ws in clients:
+            try:
+                await ws.send_json(stamped)
+                delivered += 1
+            except Exception:  # noqa: BLE001
+                dead.append(ws)
+        if dead:
+            async with self._lock:
+                for ws in dead:
+                    self._ui_subs.discard(ws)
+        return delivered
 
     async def unsubscribe_workspace(self, workspace: str, ws: WebSocket) -> None:
         async with self._lock:

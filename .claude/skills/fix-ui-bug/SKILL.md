@@ -21,6 +21,12 @@ choosing screenshot crops, restart policy). Re-read CLAUDE.md before
 the loop if it's been a while — the rules there are load-bearing,
 not aspirational.
 
+CLAUDE.md leaves room for fixing a bug directly when "you can see the
+broken wire from static reading"; this skill enforces the stricter
+form (instrument before patch) because by the time it's been invoked,
+static reading has already failed — that's the only reason to spawn
+an agent for a UI bug. Inside this skill, the static-shortcut is off.
+
 ## When to invoke
 
 - User describes a UI bug ("clicking X does nothing", "Y flickers",

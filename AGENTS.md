@@ -11,7 +11,12 @@ SvelteKit dashboard:
 
 - **`cube`** — the cube engine (state + moves + solver wrapper).
 - **`mcp_server`** — FastMCP server exposing `apply_moves`, `scramble`,
-  `solve_hint` over stdio.
+  `solve_hint` over stdio. *Cube tools the agent uses during a run.*
+- **`mcp_control`** — FastMCP server wrapping the dashboard HTTP API
+  + a "player-piano" UI command channel as native MCP tools. *How a
+  chat LLM (Claude Code, Claude Desktop, Cursor, ...) drives the
+  whole system from a chat session.* See "Driving from a chat LLM"
+  below.
 - **`harness`** — owns runs, threads cube state through tool calls,
   writes JSONL events to `observe`.
 - **`observe`** — append-only JSONL store under `$RUBIKS_DATA_DIR`
@@ -154,6 +159,147 @@ WS /ws/workspaces/{ws}/sessions/{sid}       # full event stream for a session (r
 Subscribe to the workspace socket if you want CRUD broadcasts (any
 client mutation lands here within ~5 ms). Subscribe to the session
 socket only when you need per-event fidelity.
+
+## Driving from a chat LLM (`mcp_control` + player piano)
+
+The dashboard HTTP API documented above is everything an external LLM
+needs to run end-to-end loops (create prompt → launch run → wait →
+inspect → iterate). The `mcp_control` package wraps that surface as
+native MCP tools so an MCP-aware chat client (Claude Code, Claude
+Desktop, Cursor, Continue, ...) sees them directly instead of having
+to construct curl commands every step.
+
+It also exposes a "player-piano" UI command channel: tools that
+publish to `POST /api/ui/command` and fan out over `/ws/ui` to every
+open dashboard tab, which applies the command through the existing
+`ui` setter cascade. Effect: the LLM creates a prompt, launches a
+run, then says "navigate to it" — and the dashboard *automatically*
+focuses the run, switches view, etc. The UI is a player piano whose
+keys the LLM presses.
+
+### Installing the control MCP in a client
+
+Start the dashboard first (`make serve`), then point your client at
+the workspace-level `mcp_control` module.
+
+**Claude Code** — project-scoped, checked into git. The repo ships
+a `.mcp.json` at the root; cloning the repo + running `make serve`
+is all that's needed. To re-register it from scratch:
+
+```sh
+claude mcp add --scope project mcp-control \
+  -e RUBIKS_DASHBOARD_URL=http://127.0.0.1:8000 \
+  -- uv run --package mcp_control python -m mcp_control
+claude mcp list                                # ✓ Connected
+```
+
+For a per-user override (not in version control), use
+`--scope local` instead — the entry lands in `~/.claude.json`
+keyed by project path.
+
+**Claude Desktop**
+(`~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "mcp-control": {
+      "command": "uv",
+      "args": ["run", "--package", "mcp_control", "python", "-m", "mcp_control"],
+      "cwd": "/Users/<you>/Projects/rubiks-cube-mcp",
+      "env": { "RUBIKS_DASHBOARD_URL": "http://127.0.0.1:8000" }
+    }
+  }
+}
+```
+
+**Cursor** (`~/.cursor/mcp.json`), **Continue**, and other MCP
+clients accept the same `mcpServers` shape. `RUBIKS_DASHBOARD_URL`
+defaults to `http://127.0.0.1:8000` so the env var is only
+required if you run the dashboard on a different port.
+
+The dashboard must be running with
+`RUBIKS_DASHBOARD_ALLOW_LAUNCH=1` (the same gate as every other
+mutating endpoint). Without it, every mcp_control tool returns the
+launch-gate 403 message via `humanizeApiError`.
+
+### Tool surface (read these before driving)
+
+**Resource tools** (HTTP wrappers):
+
+```text
+dashboard_health()
+list_workspaces()  /  get_workspace(ws)  /  create_workspace(id, name?)  /  delete_workspace(ws)
+list_prompts(ws)  /  get_prompt(ws, id)
+create_prompt(ws, name, body, tags?)        # mints v1
+add_prompt_version(ws, prompt_id, body)     # appends v2, v3, ...
+delete_prompt(ws, prompt_id)
+list_agents(ws)  /  get_agent(ws, id)
+create_agent(ws, name, provider, model?, prompt_id?, kind?, tool_set?)
+delete_agent(ws, id)
+launch_run(ws, provider, prompt_id, agent_id?, model?, prompt_version_id?,
+           max_turns?, budget_usd?, fake_seed?, fake_scenario?)
+wait_run(ws, session_id, run_id, timeout_s?, poll_s?)   # block until drained
+cancel_run(run_id)
+get_active_runs()  /  get_recent_runs(ws, limit?)
+get_summary(ws, session_id, run_id)
+get_state(ws, session_id, run_id)
+get_run_events(ws, session_id, run_id)
+```
+
+**Player-piano tools** (drive the open dashboard tab):
+
+```text
+ui_navigate_to_run(ws, session_id, run_id)
+ui_navigate_to_prompt(ws, prompt_id, version_id?)
+ui_set_view_mode("timeline" | "prompts")
+ui_set_workspace(ws)
+ui_set_compare(ws, prompt_id, version_a, version_b)
+```
+
+Each player-piano call publishes one command to `/ws/ui`. Every open
+dashboard tab applies it through the `ui` setter cascade, so all
+existing invariants (selection clears on workspace switch, playback
+resets on run change, view-mode URL sync) are preserved automatically.
+
+### `wait_run` — the missing ergonomic
+
+`POST /runs` returns immediately with the new run id; an LLM
+inspecting the result then has to poll `/api/runs/active` or
+subscribe to a WebSocket. `wait_run` collapses that into a single
+tool call:
+
+```text
+launch_run(...) → [{run_id, session_id}]
+wait_run(workspace, session_id, run_id)         # blocks (default 120s)
+get_summary(workspace, session_id, run_id)      # full result
+```
+
+`wait_run` polls `/api/runs/active` at `poll_s` cadence (default
+0.5s). On timeout it returns the in-progress summary with
+`wait_timed_out: true` so the caller can branch on it.
+
+### Follow-LLM toggle
+
+The dashboard's topbar has a small `follow` / `manual` chip. When
+"follow" (default), every player-piano command takes effect. When
+toggled off, commands keep arriving over `/ws/ui` but the dispatcher
+no-ops — the user retains full manual control of the dashboard
+while an LLM is also running. Setting persists in localStorage.
+
+### End-to-end smoke test
+
+From a chat session with `mcp_control` wired up:
+
+> Create a prompt called `chat-test` with body
+> `"You are a Rubik solver. Use the tools."` in the `default`
+> workspace. Launch a fake run on it (provider=fake, scenario=perfect),
+> wait for completion, then navigate the dashboard to it.
+
+The LLM calls (in order) `create_prompt → create_agent (or reuse) →
+launch_run → wait_run → ui_navigate_to_run`. The dashboard, if open,
+auto-focuses the new run while the chat surfaces the run's status.
+Two-tab smoke: open the dashboard in two tabs; both follow.
 
 ## Common operations
 

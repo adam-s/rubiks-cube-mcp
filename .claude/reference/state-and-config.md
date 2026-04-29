@@ -96,10 +96,12 @@ setter, not in a downstream `$effect`.
 
 Anything we want to survive a reload goes through `loadLS / saveLS` (or
 `loadSet / saveSet` for `Set<string>`) with the `rubiks-dash:` prefix.
-Persisted today: `sidebarWidth`, `theme`, `replayMode`, `viewMode`,
-`filters.{providers,statuses,workspaces}`. Transient state
-(`selectedRunId`, `currentT`, `wizardOpen`, etc.) is **not** persisted —
-URL hydration covers reload of the things that should survive.
+The canonical list of persisted fields is wherever `loadLS` /
+`saveLS` are called — grep for those to find current state. Examples
+of what's typically persisted: sidebar width, theme, view mode,
+filter sets. Transient state (`selectedRunId`, `currentT`,
+`wizardOpen`, etc.) is **not** persisted — URL hydration covers
+reload of the things that should survive.
 
 ### URL is its own state surface
 

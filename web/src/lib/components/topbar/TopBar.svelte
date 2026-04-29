@@ -2,6 +2,7 @@
 	import type { RunEvent, Workspace } from "$lib/api";
 	import type { SocketStatus } from "$lib/realtime/socket.svelte";
 	import { ui } from "$lib/stores/ui.svelte";
+	import { piano } from "$lib/realtime/pianoController.svelte";
 	import { workspaceStore } from "$lib/assets/WorkspaceStore";
 	import { log, logErr } from "$lib/debug";
 	import { Menu } from "lucide-svelte";
@@ -250,6 +251,31 @@
 		<div class="dash-topbar-toggle" data-testid="topbar-view-toggle-slot">
 			<ViewToggle />
 		</div>
+		<button
+			type="button"
+			class="follow-llm"
+			class:on={ui.followLlm}
+			aria-pressed={ui.followLlm}
+			data-driving={piano.isDriving}
+			onclick={() => (ui.followLlm = !ui.followLlm)}
+			title={ui.followLlm
+				? piano.isDriving
+					? "An LLM is driving the dashboard — click to stop following"
+					: "Following LLM — dashboard auto-navigates with /ws/ui commands"
+				: "Not following — LLM-issued navigation is ignored"}
+			data-testid="follow-llm-toggle"
+		>
+			<!--
+				The pulse layer flashes once per landed command. Re-mounting
+				it via {#key piano.lastAppliedAt} retriggers the CSS animation
+				on every change of the timestamp; the button stays mounted so
+				the user's click target never disappears mid-drive.
+			-->
+			{#key piano.lastAppliedAt}
+				<span class="follow-llm-pulse" aria-hidden="true"></span>
+			{/key}
+			{ui.followLlm ? "follow" : "manual"}
+		</button>
 		<span
 			class="inline-block h-2 w-2 rounded-full"
 			style:background={dotColor}
@@ -287,5 +313,53 @@
 	.dash-topbar-launch :global(.lb):hover {
 		background: var(--surface-3);
 		color: var(--text-primary);
+	}
+	/* Follow-LLM toggle: same density vocabulary as the view-toggle pills.
+	   Visual cue is small — when "on" the chip lights up in accent so the
+	   user can see at a glance whether the dashboard is being driven. */
+	.follow-llm {
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 10px;
+		padding: 2px 8px;
+		border: 1px solid var(--border-soft);
+		border-radius: 4px;
+		background: transparent;
+		color: var(--text-muted);
+		cursor: pointer;
+		text-transform: lowercase;
+		letter-spacing: 0.02em;
+		position: relative;
+		transition: color 80ms ease-out, border-color 80ms ease-out;
+	}
+	.follow-llm:hover { color: var(--text-secondary); border-color: var(--border); }
+	.follow-llm.on { color: var(--accent); border-color: var(--accent); }
+	/* Driver presence: while an LLM is actively pushing commands (within
+	   the 2s window managed by pianoController), the chip rides up to
+	   the brighter accent. Color-only — respects the motion vocabulary
+	   ("transitions only touch background, opacity, border-color, fill").
+	   When the window expires, it eases back. */
+	.follow-llm.on[data-driving="true"] {
+		color: var(--accent-strong);
+		border-color: var(--accent-strong);
+	}
+	/* Per-command flash: a soft accent halo behind the chip that fades
+	   out over 200ms. The {#key} block in TopBar.svelte re-mounts this
+	   element on every command, retriggering the keyframe. Fires only
+	   while the chip is in the driving state — no flash when followLlm
+	   is off (noteApplied isn't called) or after the 2s window. */
+	.follow-llm-pulse {
+		position: absolute;
+		inset: -1px;
+		border-radius: 5px;
+		background: var(--accent-soft);
+		opacity: 0;
+		pointer-events: none;
+	}
+	.follow-llm[data-driving="true"] .follow-llm-pulse {
+		animation: follow-pulse 200ms ease-out;
+	}
+	@keyframes follow-pulse {
+		0%   { opacity: 1; }
+		100% { opacity: 0; }
 	}
 </style>

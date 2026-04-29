@@ -4,8 +4,9 @@
 	//   Runs — every run in `recentRuns` whose meta.prompt_version_id matches.
 	//   Diff — only enabled when two versions are picked in VersionList.
 	//
-	// All tab state lives locally; the diff selection lives in `ui` so
-	// VersionList and this pane stay in sync without a parent prop.
+	// Tab state lives in `ui.vdTab` so the player-piano channel can drive
+	// it. Local effects (compare-pair → "diff", openEditor → "body")
+	// keep working — they just write `ui.vdTab` instead of a local rune.
 
 	import type { Prompt, RecentRun } from "$lib/api";
 	import { Button } from "$lib/components/ui/button";
@@ -18,8 +19,6 @@
 	import { runsForPrompt } from "$lib/derive/promptStats";
 	import { cn } from "$lib/utils";
 
-	type Tab = "body" | "runs" | "diff";
-
 	interface Props {
 		prompt: Prompt | null;
 		recentRuns: RecentRun[];
@@ -31,7 +30,6 @@
 	}
 	let { prompt, recentRuns, openEditor = $bindable() }: Props = $props();
 
-	let tab = $state<Tab>("body");
 	let editing = $state(false);
 	let draftBody = $state("");
 	let saving = $state(false);
@@ -58,7 +56,7 @@
 	// mode + seed the textarea with the selected version's body.
 	$effect(() => {
 		if (!openEditor) return;
-		tab = "body";
+		ui.vdTab = "body";
 		if (selected) draftBody = selected.body;
 		editing = true;
 		openEditor = false;
@@ -78,15 +76,21 @@
 		error = null;
 	});
 
-	// Diff tab is selection-driven: pair filled → tab=diff; pair drops
-	// below 2 while showing diff → revert to body. Runs is preserved if
-	// the user navigated there manually.
+	// Diff tab is selection-driven, but only on the *transition*: when
+	// the pair becomes ready, open diff; when it drops below two while
+	// diff is showing, revert to body. We deliberately do NOT re-force
+	// diff every render — otherwise a manual switch to Body or Runs
+	// (whether user-clicked or driven via set_vd_tab) bounces back to
+	// diff because the effect would re-fire on the vdTab write.
+	let lastCompareReady = $state(false);
 	$effect(() => {
-		if (compare.ready) {
-			if (tab !== "diff") tab = "diff";
-		} else if (tab === "diff") {
-			tab = "body";
+		const ready = compare.ready;
+		if (ready && !lastCompareReady) {
+			ui.vdTab = "diff";
+		} else if (!ready && ui.vdTab === "diff") {
+			ui.vdTab = "body";
 		}
+		lastCompareReady = ready;
 	});
 
 	function startEdit() {
@@ -182,33 +186,33 @@
 		<button
 			type="button"
 			role="tab"
-			class={cn("vd-tab", tab === "body" && "on")}
-			aria-selected={tab === "body"}
+			class={cn("vd-tab", ui.vdTab === "body" && "on")}
+			aria-selected={ui.vdTab === "body"}
 			data-testid="vd-tab-body"
-			onclick={() => (tab = "body")}
+			onclick={() => (ui.vdTab = "body")}
 		>Body</button>
 		<button
 			type="button"
 			role="tab"
-			class={cn("vd-tab", tab === "runs" && "on")}
-			aria-selected={tab === "runs"}
+			class={cn("vd-tab", ui.vdTab === "runs" && "on")}
+			aria-selected={ui.vdTab === "runs"}
 			data-testid="vd-tab-runs"
-			onclick={() => (tab = "runs")}
+			onclick={() => (ui.vdTab = "runs")}
 		>Runs <span class="vd-tab-count">({versionRuns.length})</span></button>
 		<!-- Diff tab is read-only: it lights up automatically when two
 		     versions are selected in the list (compare.ready) and reverts
 		     to Body otherwise. No onclick — selection drives the tab. -->
 		<span
 			role="tab"
-			class={cn("vd-tab", "vd-tab-static", tab === "diff" && "on", !compare.ready && "off")}
-			aria-selected={tab === "diff"}
+			class={cn("vd-tab", "vd-tab-static", ui.vdTab === "diff" && "on", !compare.ready && "off")}
+			aria-selected={ui.vdTab === "diff"}
 			aria-disabled={!compare.ready}
 			data-testid="vd-tab-diff"
 		>Diff</span>
 	</div>
 
 	<div class="vd-body">
-		{#if tab === "body"}
+		{#if ui.vdTab === "body"}
 			{#if !prompt}
 				<p class="empty">Pick a prompt to see its body.</p>
 			{:else if !selected}
@@ -243,7 +247,7 @@
 					</div>
 				</div>
 			{/if}
-		{:else if tab === "runs"}
+		{:else if ui.vdTab === "runs"}
 			{#if !prompt}
 				<p class="empty">Pick a prompt to see runs.</p>
 			{:else if !selected}
@@ -273,7 +277,7 @@
 					{/each}
 				</ul>
 			{/if}
-		{:else if tab === "diff"}
+		{:else if ui.vdTab === "diff"}
 			{#if compare.ready && compare.a && compare.b}
 				<div class="diff-head">
 					<span class="diff-side">v{compare.a.version}</span>

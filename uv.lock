@@ -7,6 +7,7 @@ members = [
     "cube",
     "dashboard",
     "harness",
+    "mcp-control",
     "mcp-server",
     "observe",
     "rubiks-cube-mcp-workspace",
@@ -530,6 +531,21 @@ wheels = [
 ]
 
 [[package]]
+name = "mcp-control"
+version = "0.1.0"
+source = { editable = "packages/mcp_control" }
+dependencies = [
+    { name = "httpx" },
+    { name = "mcp" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "mcp", specifier = ">=1.2" },
+]
+
+[[package]]
 name = "mcp-server"
 version = "0.1.0"
 source = { editable = "packages/mcp_server" }
@@ -943,6 +959,7 @@ dev = [
     { name = "harness" },
     { name = "httpx" },
     { name = "hypothesis" },
+    { name = "mcp-control" },
     { name = "mcp-server" },
     { name = "observe" },
     { name = "pycuber" },
@@ -961,6 +978,7 @@ dev = [
     { name = "harness", editable = "packages/harness" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "hypothesis", specifier = ">=6.152.2" },
+    { name = "mcp-control", editable = "packages/mcp_control" },
     { name = "mcp-server", editable = "packages/mcp_server" },
     { name = "observe", editable = "packages/observe" },
     { name = "pycuber", specifier = "==0.2.2" },
