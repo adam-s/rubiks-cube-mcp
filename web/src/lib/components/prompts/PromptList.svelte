@@ -1,8 +1,15 @@
 <script lang="ts">
 	import type { PromptListItem, RecentRun } from "$lib/api";
-	import { rollupStats, versionStats, runsForPrompt, formatStatsChip } from "$lib/derive/promptStats";
+	import {
+		rollupStats,
+		versionStats,
+		runsForPrompt,
+		formatStatsParts,
+	} from "$lib/derive/promptStats";
 	import { ui } from "$lib/stores/ui.svelte";
-	import { cn } from "$lib/utils";
+	import { timeago } from "$lib/format";
+	import { Pill } from "$lib/components/ui/pill";
+	import { StatsLine } from "$lib/components/ui/stats-line";
 
 	interface Props {
 		prompts: PromptListItem[];
@@ -16,8 +23,8 @@
 	}
 	let { prompts, recentRuns, activeId }: Props = $props();
 
-	function chipFor(promptId: string): string | null {
-		return formatStatsChip(rollupStats(versionStats(runsForPrompt(recentRuns, promptId))));
+	function statsFor(promptId: string) {
+		return formatStatsParts(rollupStats(versionStats(runsForPrompt(recentRuns, promptId))));
 	}
 
 	function pick(id: string) {
@@ -28,25 +35,41 @@
 	}
 </script>
 
+<!-- The list itself owns the column tracks. Every row participates via
+     subgrid so cells of the same kind (runs, %, $cost, time) line up at
+     the same x across every row. Auto-sized columns expand to fit the
+     widest cell across the whole list — a one-off huge value (e.g.
+     "$1234.5678") just makes its column wider; identity falls back to
+     `minmax(0, max-content)` so it shrinks and ellipses first when the
+     panel is too narrow, never disrupting the data columns. -->
 <div class="pl" data-testid="prompt-list">
 	{#if prompts.length === 0}
 		<p class="empty">No prompts yet. Click "+ New" to create one.</p>
 	{:else}
-		<ul>
+		<ul class="grid">
 			{#each prompts as p (p.id)}
-				{@const chip = chipFor(p.id)}
-				<li>
+				{@const stats = statsFor(p.id)}
+				{@const active = activeId === p.id}
+				<li
+					class="row"
+					class:active
+					data-testid="prompt-list-row"
+					data-prompt-id={p.id}
+					data-active={active ? "true" : "false"}
+				>
 					<button
 						type="button"
-						class={cn("row", activeId === p.id && "active")}
+						class="row-body"
 						onclick={() => pick(p.id)}
-						data-testid="prompt-list-row"
-						data-prompt-id={p.id}
+						aria-pressed={active}
 					>
 						<span class="rail" aria-hidden="true"></span>
-						<span class="name truncate" data-testid="prompt-list-name-{p.id}">{p.name}</span>
-						<span class="version">v{p.version}</span>
-						<span class="meta truncate">{chip ?? "no runs yet"}</span>
+						<span class="line-1">
+							<span class="identity" data-testid="prompt-list-name-{p.id}">{p.name}</span>
+							<Pill label={`v${p.version}`} />
+						</span>
+						<StatsLine {stats} />
+						<span class="time">{timeago(p.created_ns)}</span>
 					</button>
 				</li>
 			{/each}
@@ -67,24 +90,56 @@
 		color: var(--text-muted);
 		font-size: 11px;
 	}
-	ul {
+	/* Column tracks owned by the list. Order:
+	     [rail]   2px       — accent rail at the left edge
+	     [body]   1fr       — span used by line 1 (identity + chip)
+	                          AND by the runs cell (line 2 col 1)
+	     [pct]    auto      — the % cell (line 2 col 2), right-aligned
+	     [cost]   auto      — the $cost cell (line 2 col 3), right-aligned
+	     [stretch] 1fr      — fills remaining space so time pins right
+	     [time]   auto      — relative-time, right-aligned
+
+	   line-1 spans `body` → `time`, using its own internal flex layout
+	   so identity and chip stay glued together. Line 2 cells live in
+	   their own columns; column widths are set by the widest cell ACROSS
+	   THE WHOLE LIST, which is exactly what makes them line up. */
+	.grid {
+		flex: 1 1 auto;
+		overflow-y: auto;
 		list-style: none;
 		margin: 0;
 		padding: 4px 0;
-		flex: 1 1 auto;
-		overflow-y: auto;
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns:
+			[rail] 2px
+			[body] minmax(0, 1fr)
+			[pct] auto
+			[cost] auto
+			[stretch] minmax(0, 1fr)
+			[time] auto;
+		grid-auto-rows: max-content;
+		align-content: start;
+		row-gap: 1px;
 	}
 	.row {
 		display: grid;
-		grid-template-columns: 2px minmax(0, 1fr) auto;
-		grid-template-areas: "rail name version" "rail meta meta";
+		grid-template-columns: subgrid;
+		grid-column: 1 / -1;
+		align-items: stretch;
+		transition: background 80ms ease-out;
+	}
+	.row:hover { background: var(--surface-2); }
+	.row.active { background: var(--accent-soft); }
+
+	.row-body {
+		display: grid;
+		grid-template-columns: subgrid;
+		grid-column: 1 / -1;
+		grid-template-rows: auto auto;
+		row-gap: 3px;
+		column-gap: 12px;
 		align-items: center;
-		column-gap: 8px;
-		row-gap: 0;
-		width: 100%;
-		padding: 6px 10px;
+		padding: 6px 10px 6px 0;
 		background: transparent;
 		border: 0;
 		text-align: left;
@@ -92,28 +147,66 @@
 		color: var(--text-primary);
 		font-family: var(--font-sans);
 		font-size: 11.5px;
-		transition: background 80ms ease-out;
+		font-variant-numeric: tabular-nums slashed-zero;
 	}
-	.row:hover { background: var(--surface-3); }
-	.row.active { background: var(--surface-3); }
-	.row .rail {
-		grid-area: rail;
+	.row-body:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+	.rail {
+		grid-column: rail;
+		grid-row: 1 / span 2;
 		width: 2px;
-		height: 100%;
-		min-height: 24px;
+		align-self: stretch;
 		background: transparent;
-		border-radius: 1px;
+		border-radius: 0 1px 1px 0;
 	}
 	.row.active .rail { background: var(--accent); }
-	.row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-	.name { grid-area: name; font-weight: 500; }
-	.version {
-		grid-area: version;
+
+	/* Line 1 spans the body→time band and uses its own flex so identity
+	   and chip stay glued together at the left, then the rest is just
+	   trailing whitespace. */
+	.line-1 {
+		grid-column: body / -1;
+		grid-row: 1;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.identity {
+		font-weight: 500;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		letter-spacing: 0.005em;
+	}
+
+	/* StatsLine emits three cells via display:contents — they land in
+	   `body`, `pct`, `cost` columns respectively, all on grid row 2. */
+	.row-body :global(.stats .cell.runs) {
+		grid-column: body;
+		grid-row: 2;
+		text-align: left;
+	}
+	.row-body :global(.stats .cell.pct) {
+		grid-column: pct;
+		grid-row: 2;
+		justify-self: end;
+	}
+	.row-body :global(.stats .cell.cost) {
+		grid-column: cost;
+		grid-row: 2;
+		justify-self: end;
+	}
+
+	.time {
+		grid-column: time;
+		grid-row: 2;
+		justify-self: end;
+		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: 10px;
-		color: var(--text-muted);
-		padding-left: 8px;
+		letter-spacing: 0.02em;
+		white-space: nowrap;
 	}
-	.meta { grid-area: meta; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; }
-	.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 </style>

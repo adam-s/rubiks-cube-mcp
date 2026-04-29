@@ -3,8 +3,6 @@
 	import { agentStore } from "$lib/assets/AgentStore";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { runStore } from "$lib/assets/RunStore";
-	import { Badge } from "$lib/components/ui/badge";
-	import { Button } from "$lib/components/ui/button";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,6 +55,7 @@
 			})
 			.slice(0, 5);
 	});
+	const configEntries = $derived(Object.entries(agent?.default_config ?? {}));
 
 	function newRun() {
 		if (!agent) return;
@@ -107,9 +106,6 @@
 		const id = agent.id;
 		try {
 			await agentStore.delete(id, { workspace });
-			// Mirror PromptInspector.onDelete: clear active id alongside
-			// focused so any consumer keyed on `ui.activeAgentId` doesn't
-			// re-fetch a deleted entity.
 			if (ui.activeAgentId === id) ui.activeAgentId = null;
 			ui.focused = null;
 			ui.bumpReload();
@@ -119,88 +115,83 @@
 	}
 </script>
 
-<div class="grid gap-3 p-3 text-xs" data-testid="agent-inspector">
+<div class="dash-ins" data-testid="agent-inspector">
 	{#if error}
-		<p class="text-destructive">{error}</p>
+		<p class="err">{error}</p>
 	{:else if !agent}
-		<p class="text-muted-foreground">Loading agent…</p>
+		<p class="muted">Loading agent…</p>
 	{:else}
-		<div class="grid gap-1 min-w-0">
-			<div class="text-muted-foreground uppercase tracking-wide">Agent</div>
-			<div class="flex items-center gap-1.5 min-w-0">
-				<span class="font-medium truncate min-w-0">{agent.name}</span>
-				<Badge variant="secondary" class="shrink-0">{agent.kind}</Badge>
+		<div class="head">
+			<span class="lbl">AGENT</span>
+			<span class="evname">{agent.name}</span>
+			<span class="sev">{agent.kind}</span>
+		</div>
+		<div class="id">{agent.provider}{agent.model ? "/" + agent.model : ""}</div>
+
+		<dl class="grid">
+			<dt>tool set</dt><dd>{agent.tool_set ?? "—"}</dd>
+			<dt>prompt</dt>
+			<dd>
+				{#if linkedPrompt}
+					<button
+						type="button"
+						class="link"
+						onclick={() => (ui.focused = { kind: "prompt", id: linkedPrompt.id })}
+						data-testid="agent-linked-prompt"
+					>{linkedPrompt.name} v{linkedPrompt.version}</button>
+				{:else}
+					—
+				{/if}
+			</dd>
+		</dl>
+
+		{#if configEntries.length > 0}
+			<div>
+				<div class="block-lbl">default config</div>
+				<dl class="grid kv">
+					{#each configEntries as [k, v] (k)}
+						<dt>{k}</dt>
+						<dd>{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
+					{/each}
+				</dl>
 			</div>
-			<div class="font-mono text-muted-foreground break-all">{agent.provider}{agent.model ? "/" + agent.model : ""}</div>
-		</div>
+		{/if}
 
-		<div class="grid gap-1 min-w-0">
-			<div class="text-muted-foreground uppercase tracking-wide">Tool set</div>
-			<div class="font-mono break-all">{agent.tool_set ?? "—"}</div>
-		</div>
-
-		<div class="grid gap-1">
-			<div class="text-muted-foreground uppercase tracking-wide">Prompt</div>
-			{#if linkedPrompt}
-				<button
-					type="button"
-					class="text-primary text-left underline"
-					onclick={() => (ui.focused = { kind: "prompt", id: linkedPrompt.id })}
-					data-testid="agent-linked-prompt"
-				>{linkedPrompt.name} v{linkedPrompt.version}</button>
-			{:else}
-				<span class="text-muted-foreground">—</span>
-			{/if}
-		</div>
-
-		<div class="grid gap-1">
-			<div class="text-muted-foreground uppercase tracking-wide">Default config</div>
-			{#if Object.keys(agent.default_config ?? {}).length === 0}
-				<span class="text-muted-foreground">—</span>
-			{:else}
-				<table class="w-full text-[11px]">
-					<tbody>
-						{#each Object.entries(agent.default_config) as [k, v] (k)}
-							<tr>
-								<td class="text-muted-foreground pr-2">{k}</td>
-								<td class="font-mono">{typeof v === "object" ? JSON.stringify(v) : String(v)}</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			{/if}
-		</div>
-
-		<div class="grid gap-1">
-			<div class="text-muted-foreground uppercase tracking-wide">Recent runs (5)</div>
+		<div>
+			<div class="block-lbl">recent runs (5)</div>
 			{#if filteredRuns.length === 0}
-				<span class="text-muted-foreground">none</span>
+				<span class="muted">none</span>
 			{:else}
-				<ul class="grid gap-0.5">
+				<ul class="recent">
 					{#each filteredRuns as r (r.run_id)}
-						<li class="font-mono text-[10px] flex justify-between">
-							<span class="truncate">{r.run_id}</span>
-							<span class="text-muted-foreground">{r.started_ns ? timeago(r.started_ns) : ""}</span>
+						<li>
+							<span class="rid">{r.run_id}</span>
+							<span class="rtime">{r.started_ns ? timeago(r.started_ns) : ""}</span>
 						</li>
 					{/each}
 				</ul>
 			{/if}
 		</div>
 
-		<div class="flex flex-col gap-1.5">
-			<Button variant="default" size="sm" onclick={newRun} data-testid="agent-new-run">New run</Button>
-			<Button variant="outline" size="sm" onclick={() => (editOpen = true)} data-testid="agent-edit">Edit</Button>
-			<Button variant="outline" size="sm" onclick={duplicate} data-testid="agent-duplicate">Duplicate</Button>
-			<Button
-				variant="outline"
-				size="sm"
-				onclick={onDelete}
-				onblur={disarmDelete}
-				class="text-destructive hover:text-destructive"
-				data-testid="agent-delete-btn"
-				data-armed={deleteArmed}
-			>{deleteArmed ? "Click again to confirm" : "Delete agent"}</Button>
-			{#if deleteError}<p class="text-destructive" data-testid="agent-delete-error">{deleteError}</p>{/if}
+		<div class="actions" data-testid="agent-actions">
+			<div class="action-group primary" aria-label="Agent launch actions">
+				<button type="button" class="act" onclick={newRun} data-testid="agent-new-run">New run</button>
+				<button type="button" class="act" onclick={() => (editOpen = true)} data-testid="agent-edit">Edit</button>
+			</div>
+			<div class="action-group utility" aria-label="Agent utility actions">
+				<button type="button" class="act" onclick={duplicate} data-testid="agent-duplicate">Duplicate</button>
+			</div>
+			<div class="action-group destructive" aria-label="Agent destructive actions">
+				<button
+					type="button"
+					class="act danger"
+					onclick={onDelete}
+					onblur={disarmDelete}
+					data-testid="agent-delete-btn"
+					data-armed={deleteArmed}
+				>{deleteArmed ? "Click again to confirm" : "Delete agent"}</button>
+			</div>
+			{#if deleteError}<span class="err" data-testid="agent-delete-error">{deleteError}</span>{/if}
 		</div>
 	{/if}
 </div>
@@ -214,3 +205,43 @@
 		onSaved={(a: Agent) => { agent = a; reload += 1; }}
 	/>
 {/if}
+
+<style>
+	/* dl.grid.kv — the default-config dump uses the same key/value
+	   skeleton as the main facts dl, but with a wider key column to fit
+	   config names. break-all on values keeps long JSON from forcing
+	   horizontal scroll inside the inspector. */
+	.kv :global(dt) { font-size: 10px; }
+	.kv :global(dd) { word-break: break-all; }
+
+	/* Linked-prompt button — matches the rest of the dl.grid dd
+	   typography but reads as actionable. */
+	.link {
+		background: transparent;
+		border: 0;
+		padding: 0;
+		color: var(--accent);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.link:hover { text-decoration: underline; }
+	.link:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+	/* Recent runs — compact mono rows showing run id + started timeago. */
+	.recent {
+		list-style: none; margin: 0; padding: 0;
+		display: grid; gap: 1px;
+	}
+	.recent li {
+		display: flex; justify-content: space-between; gap: 8px;
+		font-family: var(--font-mono);
+		font-size: 10px; color: var(--text-muted);
+	}
+	.recent .rid {
+		min-width: 0;
+		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+		color: var(--text-secondary);
+	}
+	.recent .rtime { flex-shrink: 0; }
+</style>

@@ -10,6 +10,7 @@
 
 	import type { Prompt, RecentRun } from "$lib/api";
 	import { Button } from "$lib/components/ui/button";
+	import { TabStrip } from "$lib/components/ui/tab-strip";
 	import DiffView from "$lib/components/prompts/DiffView.svelte";
 	import PaneHeader from "$lib/components/prompts/PaneHeader.svelte";
 	import { promptStore } from "$lib/assets/PromptStore";
@@ -41,21 +42,36 @@
 		versions.find((v) => v.id === ui.activePromptVersionId) ?? versions[0] ?? null,
 	);
 	const isHead = $derived(!!prompt && selected !== null && selected.id === prompt.head_version_id);
+	// Body stats follow the editor when in edit mode, so the user gets
+	// a live char/line counter as they type. View mode reads the saved
+	// body. Either way, the header strip stays mounted in the same spot.
 	const bodyStats = $derived.by(() => {
 		if (!selected) return null;
-		const text = selected.body ?? "";
+		const text = editing ? draftBody : (selected.body ?? "");
 		const lines = text.length === 0 ? 0 : text.split(/\r\n|\r|\n/).length;
 		return { chars: text.length, lines };
 	});
 
-	// Diff selection — both ends resolved against the current prompt's
-	// versions so a stale id from another prompt is a no-op.
+	// Diff is live whenever a base is armed AND it points to a different
+	// version than the one being viewed. The "to" side of the diff is
+	// always the active version, which means clicking a different row's
+	// body in VersionList automatically updates one side of the diff
+	// (the bug we used to hit when the pair was a frozen [a, b] tuple).
+	// Direction is chronological so the arrow always reads forward in time.
 	const compare = $derived.by(() => {
-		const [aId, bId] = ui.promptsCompareIds;
-		const a = aId ? versions.find((v) => v.id === aId) ?? null : null;
-		const b = bId ? versions.find((v) => v.id === bId) ?? null : null;
-		return { a, b, ready: a !== null && b !== null };
+		const baseId = ui.compareBaseId;
+		const activeId = selected?.id ?? null;
+		const x = baseId ? versions.find((v) => v.id === baseId) ?? null : null;
+		const y = activeId ? versions.find((v) => v.id === activeId) ?? null : null;
+		if (!x || !y || x.id === y.id) return { a: x, b: y, ready: false };
+		const [a, b] = x.version <= y.version ? [x, y] : [y, x];
+		return { a, b, ready: true };
 	});
+
+	function exitCompare() {
+		ui.compareBaseId = null;
+		ui.vdTab = "body";
+	}
 
 	// Parent says "open the editor" → switch to Body tab + enter edit
 	// mode + seed the textarea with the selected version's body.
@@ -81,21 +97,22 @@
 		error = null;
 	});
 
-	// Diff tab is selection-driven, but only on the *transition*: when
-	// the pair becomes ready, open diff; when it drops below two while
-	// diff is showing, revert to body. We deliberately do NOT re-force
-	// diff every render — otherwise a manual switch to Body or Runs
-	// (whether user-clicked or driven via set_vd_tab) bounces back to
-	// diff because the effect would re-fire on the vdTab write.
-	let lastCompareReady = $state(false);
+	// Tab transitions are driven explicitly by user gestures (the diff
+	// button arms the base AND switches to the diff tab; "× clear" exits
+	// diff AND reverts to body). The one automatic case left is the
+	// degenerate "base became equal to active" — typically because the
+	// user clicked the body of the very row they had armed. The diff
+	// would be empty in that state, so bounce to Body. We deliberately
+	// keep `compareBaseId` armed: if the user navigates active back to a
+	// different row, the diff is meaningful again and they can click
+	// the (still-enabled) Diff tab to see it.
+	let prevReady = $state(false);
 	$effect(() => {
 		const ready = compare.ready;
-		if (ready && !lastCompareReady) {
-			ui.vdTab = "diff";
-		} else if (!ready && ui.vdTab === "diff") {
+		if (!ready && prevReady && ui.vdTab === "diff") {
 			ui.vdTab = "body";
 		}
-		lastCompareReady = ready;
+		prevReady = ready;
 	});
 
 	function startEdit() {
@@ -187,34 +204,16 @@
 		actionTestid="vd-new-run"
 	/>
 
-	<div class="vd-tabs" role="tablist" aria-label="Version detail">
-		<button
-			type="button"
-			role="tab"
-			class={cn("vd-tab", ui.vdTab === "body" && "on")}
-			aria-selected={ui.vdTab === "body"}
-			data-testid="vd-tab-body"
-			onclick={() => (ui.vdTab = "body")}
-		>Body</button>
-		<button
-			type="button"
-			role="tab"
-			class={cn("vd-tab", ui.vdTab === "runs" && "on")}
-			aria-selected={ui.vdTab === "runs"}
-			data-testid="vd-tab-runs"
-			onclick={() => (ui.vdTab = "runs")}
-		>Runs <span class="vd-tab-count">({versionRuns.length})</span></button>
-		<!-- Diff tab is read-only: it lights up automatically when two
-		     versions are selected in the list (compare.ready) and reverts
-		     to Body otherwise. No onclick — selection drives the tab. -->
-		<span
-			role="tab"
-			class={cn("vd-tab", "vd-tab-static", ui.vdTab === "diff" && "on", !compare.ready && "off")}
-			aria-selected={ui.vdTab === "diff"}
-			aria-disabled={!compare.ready}
-			data-testid="vd-tab-diff"
-		>Diff</span>
-	</div>
+	<TabStrip
+		ariaLabel="Version detail"
+		activeId={ui.vdTab}
+		onSelect={(id) => (ui.vdTab = id as "body" | "runs" | "diff")}
+		tabs={[
+			{ id: "body", label: "Body", testid: "vd-tab-body" },
+			{ id: "runs", label: "Runs", count: versionRuns.length, testid: "vd-tab-runs" },
+			{ id: "diff", label: "Diff", disabled: !compare.ready, testid: "vd-tab-diff" },
+		]}
+	/>
 
 	<div class="vd-body">
 		{#if ui.vdTab === "body"}
@@ -222,37 +221,46 @@
 				<p class="empty">Pick a prompt to see its body.</p>
 			{:else if !selected}
 				<p class="empty">No version selected.</p>
-			{:else if editing}
-				<div class="editor">
-					<textarea
-						bind:value={draftBody}
-						rows="14"
-						class="ed-area"
-						data-testid="vd-editor-textarea"
-						aria-label="Prompt body"
-					></textarea>
-					{#if error}<p class="error">{error}</p>{/if}
-					<div class="ed-foot">
-						<Button size="sm" variant="outline" onclick={cancelEdit} disabled={saving}>Cancel</Button>
-						<Button size="sm" onclick={saveEdit} disabled={saving} data-testid="vd-editor-save">
-							{saving ? "Saving…" : "Save"}
-						</Button>
-					</div>
-				</div>
 			{:else}
 				<div class="body-wrap">
+					<!-- Header strip is mounted in the same spot regardless of mode.
+					     Only the right-side action cluster and the body element
+					     below swap between view and edit — the version chip /
+					     head pill / lines·chars stay anchored. -->
 					<div class="body-meta" data-testid="vd-body-meta">
-						<span>v{selected.version}</span>
-						<span>{isHead ? "head" : "pinned"}</span>
+						<span class="bm-id">v{selected.version}</span>
+						{#if isHead}
+							<span class="bm-head">head</span>
+						{:else}
+							<span class="bm-tag">pinned</span>
+						{/if}
 						{#if bodyStats}
-							<span>{bodyStats.lines} lines</span>
-							<span>{bodyStats.chars} chars</span>
+							<span class="bm-stat">{bodyStats.lines} lines</span>
+							<span class="bm-sep">·</span>
+							<span class="bm-stat">{bodyStats.chars} chars</span>
+						{/if}
+						<span class="bm-spacer"></span>
+						{#if editing}
+							<Button size="sm" variant="outline" onclick={cancelEdit} disabled={saving}>Cancel</Button>
+							<Button size="sm" onclick={saveEdit} disabled={saving} data-testid="vd-editor-save">
+								{saving ? "Saving…" : "Save"}
+							</Button>
+						{:else}
+							<Button size="sm" variant="outline" onclick={startEdit} data-testid="vd-edit">Edit</Button>
 						{/if}
 					</div>
-					<pre class="body" data-testid="vd-body">{selected.body}</pre>
-					<div class="body-actions">
-						<Button size="sm" variant="outline" onclick={startEdit} data-testid="vd-edit">Edit</Button>
-					</div>
+					{#if editing}
+						<textarea
+							bind:value={draftBody}
+							rows="14"
+							class="ed-area"
+							data-testid="vd-editor-textarea"
+							aria-label="Prompt body"
+						></textarea>
+						{#if error}<p class="error">{error}</p>{/if}
+					{:else}
+						<pre class="body" data-testid="vd-body">{selected.body}</pre>
+					{/if}
 				</div>
 			{/if}
 		{:else if ui.vdTab === "runs"}
@@ -288,13 +296,20 @@
 		{:else if ui.vdTab === "diff"}
 			{#if compare.ready && compare.a && compare.b}
 				<div class="diff-head">
-					<span class="diff-side">v{compare.a.version}</span>
+					<span class="diff-side from">v{compare.a.version}</span>
 					<span class="diff-arrow">→</span>
-					<span class="diff-side">v{compare.b.version}</span>
+					<span class="diff-side to">v{compare.b.version}</span>
+					<button
+						type="button"
+						class="diff-exit"
+						onclick={exitCompare}
+						data-testid="vd-diff-exit"
+						title="Clear the diff selection"
+					>× clear</button>
 				</div>
 				<DiffView left={compare.a.body} right={compare.b.body} maxHeightClass="max-h-[60vh]" data-testid="vd-diff" />
 			{:else}
-				<p class="empty">Select two versions in the list to compare.</p>
+				<p class="empty">Pick two versions in the list (the small "diff" button) to compare.</p>
 			{/if}
 		{/if}
 	</div>
@@ -314,31 +329,6 @@
 		font-size: 11.5px;
 		position: relative;
 	}
-	.vd-tabs {
-		flex: 0 0 auto;
-		display: flex;
-		gap: 0;
-		border-bottom: 1px solid var(--border-soft);
-		background: var(--surface-2);
-	}
-	.vd-tab {
-		background: transparent;
-		border: 0;
-		border-bottom: 2px solid transparent;
-		padding: 6px 14px;
-		font-family: var(--font-mono);
-		font-size: 11px;
-		color: var(--text-muted);
-		cursor: pointer;
-		text-transform: lowercase;
-	}
-	.vd-tab:hover:not([disabled]):not(.vd-tab-static) { color: var(--text-secondary); }
-	.vd-tab.on { color: var(--text-primary); border-bottom-color: var(--accent); }
-	.vd-tab[disabled], .vd-tab[aria-disabled="true"] { color: var(--text-muted); opacity: 0.5; cursor: not-allowed; }
-	.vd-tab-static { cursor: default; user-select: none; }
-	.vd-tab-static.off { opacity: 0.5; }
-	.vd-tab-count { color: var(--text-muted); margin-left: 2px; }
-
 	.vd-body {
 		flex: 1 1 auto;
 		min-height: 0;
@@ -350,34 +340,58 @@
 		color: var(--text-muted);
 		font-size: 12px;
 	}
-	.body-wrap { display: flex; flex-direction: column; gap: 8px; }
+	.body-wrap { display: flex; flex-direction: column; gap: 0; }
+	/* Header strip: padded the same on all four sides so the v3 chip
+	   lines up vertically with the pre body's first line of text below.
+	   Mono 11px matches every other strip in the app (HeaderBar / TabStrip);
+	   stats use the same 10px scale as the row-body stats line so the two
+	   visual rhythms feel like one. */
 	.body-meta {
 		display: flex;
 		align-items: center;
 		gap: 8px;
 		min-height: var(--row-compact);
+		padding: 4px 0;
 		color: var(--text-muted);
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: 11px;
+		font-variant-numeric: tabular-nums slashed-zero;
 		border-bottom: 1px solid var(--border-soft);
 	}
-	.body-meta span:first-child { color: var(--text-secondary); }
-	.body-actions { display: flex; justify-content: flex-end; }
-	.body {
+	.bm-id { color: var(--text-primary); font-weight: 500; }
+	.bm-head,
+	.bm-tag {
+		font-size: 9.5px;
+		letter-spacing: 0.02em;
+		color: var(--text-secondary);
+		background: var(--surface-2);
 		border: 1px solid var(--border-soft);
-		background: var(--surface-1);
-		border-radius: 4px;
-		padding: 10px 12px;
+		border-radius: 3px;
+		padding: 0 5px;
+		line-height: 14px;
+	}
+	.bm-stat { color: var(--text-secondary); font-size: 10px; letter-spacing: 0.02em; }
+	.bm-sep { color: var(--border-element); user-select: none; }
+	.bm-spacer { flex: 1 1 auto; }
+	.body {
+		background: transparent;
+		padding: 12px 0 6px;
 		font-family: "JetBrains Mono", ui-monospace, monospace;
 		font-size: 11px;
-		line-height: 1.5;
+		line-height: 1.55;
 		max-height: 60vh;
 		overflow: auto;
 		white-space: pre-wrap;
 		margin: 0;
+		color: var(--text-primary);
 	}
-	.editor { display: flex; flex-direction: column; gap: 8px; }
+	/* The textarea sits directly inside .body-wrap (no editor wrapper)
+	   so it lands in the same vertical position as the <pre> body —
+	   both start 12px below the header strip's underline, so toggling
+	   edit/view doesn't cause a visual jump. */
 	.ed-area {
+		margin-top: 12px;
+		margin-bottom: 6px;
 		min-height: 220px;
 		border: 1px solid var(--border-element);
 		background: var(--surface-1);
@@ -385,13 +399,12 @@
 		padding: 8px 10px;
 		font-family: "JetBrains Mono", ui-monospace, monospace;
 		font-size: 11px;
-		line-height: 1.5;
+		line-height: 1.55;
 		color: var(--text-primary);
 		resize: vertical;
 	}
 	.ed-area:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-	.ed-foot { display: flex; justify-content: flex-end; gap: 6px; }
-	.error { color: var(--status-error); font-size: 11px; margin: 0; }
+	.error { color: var(--status-error); font-size: 11px; margin: 6px 0 0; }
 
 	.runs {
 		list-style: none;
@@ -440,7 +453,22 @@
 		margin-bottom: 6px;
 	}
 	.diff-arrow { color: var(--text-muted); }
-	.diff-side { color: var(--text-primary); font-weight: 500; }
+	.diff-side { font-weight: 500; }
+	.diff-side.from { color: var(--status-error); }
+	.diff-side.to { color: var(--status-ok); }
+	.diff-exit {
+		margin-left: auto;
+		background: transparent;
+		border: 1px solid var(--border-soft);
+		border-radius: 3px;
+		color: var(--text-muted);
+		font-family: var(--font-mono);
+		font-size: 10px;
+		padding: 1px 6px;
+		cursor: pointer;
+		transition: color 80ms ease-out, border-color 80ms ease-out;
+	}
+	.diff-exit:hover { color: var(--text-primary); border-color: var(--border-element); }
 
 	.toast {
 		position: absolute;

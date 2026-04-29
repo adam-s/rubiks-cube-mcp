@@ -6,6 +6,7 @@
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
 	import RunRow from "./RunRow.svelte";
 	import WorkspaceTree from "$lib/components/library/WorkspaceTree.svelte";
+	import { TabStrip } from "$lib/components/ui/tab-strip";
 
 	// Shell owns the WorkspaceSocket lifetime so prompts-view also benefits
 	// from `prompt_changed` / `agent_changed` / `run_changed` broadcasts.
@@ -83,45 +84,39 @@
 	class:-translate-x-full={!ui.mobileNavOpen}
 	data-testid="sidebar"
 >
+	<span class="spine" aria-hidden="true"></span>
 	<!-- LaunchButton moved to TopBar so the "+ New run" affordance lives
 	     in the same place across timeline + prompts modes. -->
 	<ActiveRunsStrip />
 
-	<div class="dash-tabs">
-		<button
-			type="button"
-			class="dash-tab"
-			class:active={ui.sidebarTab === "runs"}
-			onclick={() => (ui.sidebarTab = "runs")}
-			data-testid="tab-runs"
-		>Runs</button>
-		<button
-			type="button"
-			class="dash-tab"
-			class:active={ui.sidebarTab === "library"}
-			onclick={() => (ui.sidebarTab = "library")}
-			data-testid="tab-library"
-		>Library</button>
-	</div>
+	<TabStrip
+		flex="equal"
+		ariaLabel="Sidebar"
+		testid="sidebar-tabs"
+		activeId={ui.sidebarTab}
+		onSelect={(id) => (ui.sidebarTab = id as "runs" | "library")}
+		tabs={[
+			{ id: "runs", label: "Runs", testid: "tab-runs" },
+			{ id: "library", label: "Library", testid: "tab-library" },
+		]}
+	/>
 
 	{#if ui.sidebarTab === "runs"}
-		<div class="flex-1 overflow-y-auto px-1 pb-2" data-testid="run-list">
+		<div class="dash-runlist" data-testid="run-list">
 			{#if !workspaceSocket}
-				<p class="text-muted-foreground px-2 text-xs">Pick a workspace.</p>
+				<p class="empty">Pick a workspace.</p>
 			{:else if runs.length === 0}
-				<p class="text-muted-foreground px-2 py-2 text-xs">No runs yet.</p>
+				<p class="empty">No runs yet.</p>
 			{:else}
 				{#each buckets as b (b.label)}
-					<div class="text-muted-foreground px-2 pb-0.5 pt-2 text-[10px] tracking-wide">{b.label}</div>
-					<div class="flex flex-col gap-0.5">
-						{#each b.items as r (r.run_id)}
-							<RunRow
-								run={r}
-								active={ui.focused?.kind === "run" && ui.focused.id === r.run_id}
-								live={ui.activeRuns.has(r.run_id)}
-							/>
-						{/each}
-					</div>
+					<div class="bucket-lbl">{b.label}</div>
+					{#each b.items as r (r.run_id)}
+						<RunRow
+							run={r}
+							active={ui.focused?.kind === "run" && ui.focused.id === r.run_id}
+							live={ui.activeRuns.has(r.run_id)}
+						/>
+					{/each}
 				{/each}
 			{/if}
 		</div>
@@ -129,3 +124,18 @@
 		<WorkspaceTree />
 	{/if}
 </aside>
+
+<style>
+	/* 1px accent rail across the top of the sidebar pane — matches the
+	   spine treatment on cube-stage, prompts-view columns, and inspector
+	   so every primary pane reads with the same accent strip. The aside
+	   is `position: static` on desktop (Tailwind `lg:static`), so an
+	   absolute-positioned spine wouldn't anchor cleanly without breaking
+	   the mobile-overlay `position: fixed` mode. A 1px flex item costs
+	   one pixel of vertical space and works in both modes. */
+	.spine {
+		flex: 0 0 1px;
+		background: var(--accent);
+		opacity: var(--opacity-strong);
+	}
+</style>

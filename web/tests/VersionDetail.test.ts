@@ -27,7 +27,8 @@ const RUN_ON_V2: RecentRun = {
 beforeEach(() => {
 	ui.activePromptId = "p1";
 	ui.activePromptVersionId = "v2";
-	ui.promptsCompareIds = [null, null];
+	ui.compareBaseId = null;
+	ui.vdTab = "body";
 	ui.selectedWorkspaceId = "ws";
 });
 afterEach(() => {
@@ -69,25 +70,47 @@ describe("VersionDetail", () => {
 		expect(body.textContent).toBe("alpha\nsecond");
 	});
 
-	it("Diff tab auto-activates when two versions are selected and reverts otherwise", async () => {
+	it("Diff tab is enabled iff a base is armed against a different active; reverts to Body when the diff goes degenerate while showing", async () => {
 		const { getByTestId, rerender } = render(VersionDetail, {
 			props: { prompt: PROMPT, recentRuns: [], openEditor: false },
 		});
-		// No pair → Body is the active tab; Diff is dimmed (aria-disabled).
+		// No base → Body is the active tab; Diff is dimmed.
 		expect(getByTestId("vd-tab-body").getAttribute("aria-selected")).toBe("true");
 		expect(getByTestId("vd-tab-diff").getAttribute("aria-disabled")).toBe("true");
 
-		ui.promptsCompareIds = ["v1", "v2"];
+		// Arm base = v1 against active = v2. Diff is now ready. Tab
+		// transitions are gesture-driven (a real diff-button click also
+		// flips vdTab), so simulate that here too.
+		ui.compareBaseId = "v1";
+		ui.vdTab = "diff";
 		await rerender({ prompt: PROMPT, recentRuns: [], openEditor: false });
-		// Two-pair filled → Diff auto-activates.
 		expect(getByTestId("vd-tab-diff").getAttribute("aria-selected")).toBe("true");
 		expect(getByTestId("vd-tab-diff").getAttribute("aria-disabled")).toBe("false");
 
-		ui.promptsCompareIds = ["v1", null];
+		// Diff goes degenerate (active === base). The cleanup effect bounces
+		// vdTab to Body but leaves compareBaseId armed — moving active back
+		// to a different version re-engages the diff without re-arming.
+		ui.activePromptVersionId = "v1";
 		await rerender({ prompt: PROMPT, recentRuns: [], openEditor: false });
-		// Pair drops below 2 while showing diff → revert to Body.
 		expect(getByTestId("vd-tab-body").getAttribute("aria-selected")).toBe("true");
 		expect(getByTestId("vd-tab-diff").getAttribute("aria-disabled")).toBe("true");
+		expect(ui.compareBaseId).toBe("v1"); // armed, just degenerate
+	});
+
+	it("Body and Runs tabs preserve compareBaseId — only the Diff tab renders the badges, but state survives the visit elsewhere", async () => {
+		const { getByTestId } = render(VersionDetail, {
+			props: { prompt: PROMPT, recentRuns: [], openEditor: false },
+		});
+		ui.compareBaseId = "v1";
+		ui.vdTab = "diff";
+		await fireEvent.click(getByTestId("vd-tab-body"));
+		expect(ui.compareBaseId).toBe("v1"); // preserved
+		expect(ui.vdTab).toBe("body");
+		await fireEvent.click(getByTestId("vd-tab-runs"));
+		expect(ui.compareBaseId).toBe("v1"); // still preserved
+		expect(ui.vdTab).toBe("runs");
+		// Diff tab is still enabled so the user can click back into the diff.
+		expect(getByTestId("vd-tab-diff").getAttribute("aria-disabled")).toBe("false");
 	});
 
 	it("Runs tab counts and lists only runs whose meta.prompt_version_id matches", async () => {

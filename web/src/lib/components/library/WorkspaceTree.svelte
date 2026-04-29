@@ -3,7 +3,6 @@
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { agentStore } from "$lib/assets/AgentStore";
 	import { ui } from "$lib/stores/ui.svelte";
-	import { Button } from "$lib/components/ui/button";
 	import { ChevronDown, ChevronRight } from "lucide-svelte";
 	import { cn } from "$lib/utils";
 	import { log } from "$lib/debug";
@@ -135,12 +134,12 @@
 					</ul>
 				{/if}
 				<div class="branch-action">
-					<Button
-						variant="outline"
-						size="xs"
+					<button
+						type="button"
+						class="branch-add"
 						onclick={newPrompt}
 						data-testid="new-prompt-btn"
-					>+ New prompt</Button>
+					>+ New prompt</button>
 				</div>
 			</div>
 		{/if}
@@ -184,12 +183,12 @@
 					</ul>
 				{/if}
 				<div class="branch-action">
-					<Button
-						variant="outline"
-						size="xs"
+					<button
+						type="button"
+						class="branch-add"
 						onclick={newAgent}
 						data-testid="new-agent-btn"
-					>+ New agent</Button>
+					>+ New agent</button>
 				</div>
 			</div>
 		{/if}
@@ -258,6 +257,35 @@
 		gap: 0;
 	}
 	.branch-action { padding: 4px 10px 6px 22px; }
+	/* Sidebar-local action button — mirrors the inspector's `.act` density
+	   without pulling in the shadcn Button primitive. Subtle by default;
+	   gains surface fill on hover so it reads as actionable inline. */
+	.branch-add {
+		display: inline-flex;
+		align-items: center;
+		height: 18px;
+		padding: 0 6px;
+		background: transparent;
+		border: 1px solid var(--border-soft);
+		border-radius: var(--radius-sm);
+		color: var(--text-muted);
+		font-family: var(--font-mono);
+		font-size: 10px;
+		letter-spacing: 0.02em;
+		cursor: pointer;
+		transition: background var(--motion-snap, 80ms) var(--ease-out, ease-out),
+			color var(--motion-snap, 80ms) var(--ease-out, ease-out),
+			border-color var(--motion-snap, 80ms) var(--ease-out, ease-out);
+	}
+	.branch-add:hover {
+		background: var(--surface-3);
+		color: var(--text-primary);
+		border-color: var(--border-element);
+	}
+	.branch-add:focus-visible {
+		outline: 1px solid var(--accent);
+		outline-offset: 1px;
+	}
 	.empty {
 		padding: 4px 10px 4px 22px;
 		color: var(--text-muted);

@@ -16,6 +16,11 @@ halt / exit / close / shut down / cancel / interrupt / terminate / abort.
   not the recipe. Recipes age; judgment doesn't.
 - **Simplicity over complexity.** In code and design: reach for complexity
   only when the problem genuinely requires it.
+- **No holds barred.** Anything in this repo can be changed in service of
+  the task. Rewrite tests, delete entire components, rename public APIs,
+  restructure modules. There is no backwards compatibility to preserve
+  and no external caller to apologize to. If the cleanest path is a
+  teardown, take it.
 
 ## Discipline
 

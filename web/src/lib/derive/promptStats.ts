@@ -70,3 +70,33 @@ export function formatStatsChip(stat: VersionStat | PromptRollup): string | null
 		avg === 0 ? "" : avg < 0.01 ? ` · avg $${avg.toFixed(4)}` : ` · avg $${avg.toFixed(3)}`;
 	return `${stat.n} run${stat.n === 1 ? "" : "s"} · ${pct}% solved${avgStr}`;
 }
+
+// Structured version of `formatStatsChip` — same numbers, but split into
+// slots so list rows can give each piece its own visual weight (e.g. color
+// the solve%, dim the cost). `pctClass` lets CSS hook color without the
+// caller reasoning about thresholds.
+export type PctTone = "none" | "zero" | "some" | "all";
+export interface StatsParts {
+	empty: boolean;
+	runs: string; // "11 runs" or "no runs"
+	pct: string; // "27%" or "—"
+	pctTone: PctTone;
+	cost: string; // "$0.0002" or "" when no cost reported
+}
+
+export function formatStatsParts(stat: VersionStat | PromptRollup): StatsParts {
+	if (stat.n === 0) {
+		return { empty: true, runs: "no runs", pct: "—", pctTone: "none", cost: "" };
+	}
+	const pct = Math.round((stat.solved / stat.n) * 100);
+	const avg = stat.costN === 0 ? 0 : stat.cost / stat.costN;
+	const cost = avg === 0 ? "" : avg < 0.01 ? `$${avg.toFixed(4)}` : `$${avg.toFixed(3)}`;
+	const pctTone: PctTone = stat.solved === 0 ? "zero" : pct === 100 ? "all" : "some";
+	return {
+		empty: false,
+		runs: `${stat.n} run${stat.n === 1 ? "" : "s"}`,
+		pct: `${pct}%`,
+		pctTone,
+		cost,
+	};
+}

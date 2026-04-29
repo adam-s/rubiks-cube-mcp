@@ -161,10 +161,12 @@ function createUiStore() {
 	let activePromptVersionId = $state<string | null>(null);
 	let activeAgentId = $state<string | null>(null);
 
-	// Ephemeral: the pair of version ids picked for the diff tab. Resets
-	// when the active prompt changes (a version id is meaningless against
-	// a different prompt).
-	let promptsCompareIds = $state<[string | null, string | null]>([null, null]);
+	// Ephemeral: the version id armed as the "from" side of an active
+	// diff. The "to" side is always `activePromptVersionId` (the version
+	// currently being viewed). Diff is live iff `compareBaseId` is set
+	// AND `compareBaseId !== activePromptVersionId`. Resets on prompt
+	// switch (a version id is meaningless against a different prompt).
+	let compareBaseId = $state<string | null>(null);
 
 	// Unified create wizard. One dialog walks prompt → agent → run with
 	// each step optionally short-circuited if active context already
@@ -395,30 +397,19 @@ function createUiStore() {
 			// Clear the version pin when the prompt itself changes — a
 			// version id is meaningless against a different prompt.
 			if (activePromptVersionId !== null) activePromptVersionId = null;
-			// Same reason: drop any pending diff selection.
-			promptsCompareIds = [null, null];
+			// Same reason: disarm any compare base.
+			compareBaseId = null;
 		},
 		get activePromptVersionId() { return activePromptVersionId; },
 		set activePromptVersionId(v) { activePromptVersionId = v; },
 		get activeAgentId() { return activeAgentId; },
 		set activeAgentId(v) { activeAgentId = v; },
 
-		get promptsCompareIds() { return promptsCompareIds; },
-		set promptsCompareIds(v) { promptsCompareIds = v; },
-		// Toggle a version into the diff selection. Capped at 2: picking
-		// a third drops the oldest pick. Re-picking a selected id removes
-		// it. Returns the new pair so callers can render immediately.
-		togglePromptsCompare(versionId: string): [string | null, string | null] {
-			const [a, b] = promptsCompareIds;
-			let next: [string | null, string | null];
-			if (a === versionId) next = [b, null];
-			else if (b === versionId) next = [a, null];
-			else if (a === null) next = [versionId, b];
-			else if (b === null) next = [a, versionId];
-			else next = [b, versionId]; // drop oldest (a), shift, append
-			promptsCompareIds = next;
-			return next;
-		},
+		// Compare base — the "from" side of an active diff. The "to" side
+		// is always activePromptVersionId. Single nullable id; setting it
+		// to non-null with a different active opens the diff live.
+		get compareBaseId() { return compareBaseId; },
+		set compareBaseId(v) { compareBaseId = v; },
 
 		get wizardOpen() { return wizardOpen; },
 		set wizardOpen(v) {

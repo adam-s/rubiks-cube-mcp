@@ -2,7 +2,7 @@
 	import type { Prompt, RecentRun } from "$lib/api";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { runStore } from "$lib/assets/RunStore";
-	import { Button } from "$lib/components/ui/button";
+	import { Pill } from "$lib/components/ui/pill";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
 	import { runsForPrompt, versionStats as deriveVersionStats, formatStatsChip } from "$lib/derive/promptStats";
@@ -81,7 +81,6 @@
 			const ids = new Set(compareIds);
 			if (ids.has(vid)) ids.delete(vid);
 			else ids.add(vid);
-			// Cap at 2 — drop the oldest selection.
 			let arr = [...ids];
 			if (arr.length > 2) arr = arr.slice(arr.length - 2);
 			compareIds = arr;
@@ -102,9 +101,6 @@
 
 	function useInNewRun() {
 		if (!prompt || !selected) return;
-		// Wizard opens at "agent" with the prompt locked since we have an
-		// active prompt (and the version pinned to the one the user is
-		// looking at, not just the head).
 		ui.openWizard({ promptId: prompt.id, promptVersionId: selected.id });
 	}
 
@@ -134,10 +130,6 @@
 		const id = prompt.id;
 		try {
 			await promptStore.delete(id, { workspace });
-			// Clear every reference to this prompt before bumping reload —
-			// otherwise PromptDetail's effect (gated on `effectivePromptId
-			// = ui.activePromptId ?? fallback`) re-fires with a stale id
-			// and 404-retries the deleted prompt's GET.
 			if (ui.activePromptId === id) ui.activePromptId = null;
 			ui.focused = null;
 			ui.bumpReload();
@@ -147,77 +139,84 @@
 	}
 </script>
 
-<div class="grid gap-3 p-3 text-xs" data-testid="prompt-inspector">
+<div class="dash-ins" data-testid="prompt-inspector">
 	{#if error}
-		<p class="text-destructive">{error}</p>
+		<p class="err">{error}</p>
 	{:else if !prompt || !selected}
-		<p class="text-muted-foreground">Loading prompt…</p>
+		<p class="muted">Loading prompt…</p>
 	{:else}
-		<div class="grid gap-1">
-			<div class="text-muted-foreground uppercase tracking-wide">Prompt</div>
-			<div class="font-medium truncate">{prompt.name}</div>
-			<div class="text-muted-foreground">
-				v{selected.version} of {versions.length} · {timeago(selected.created_ns)}
-			</div>
+		<div class="head">
+			<span class="lbl">PROMPT</span>
+			<span class="evname">{prompt.name}</span>
+			{#if selected.id === headVersion?.id}
+				<Pill label="head" />
+			{/if}
 		</div>
+		<div class="id">v{selected.version} of {versions.length} · {timeago(selected.created_ns)}</div>
 
-		<div class="grid gap-1">
-			<div class="flex items-center justify-between">
-				<span class="text-muted-foreground uppercase tracking-wide">Versions</span>
+		<div>
+			<div class="block-lbl">
+				<span>versions</span>
 				{#if versions.length >= 2}
-					<span class="text-muted-foreground text-[10px]">⌘-click to compare</span>
+					<span class="hint">⌘-click to compare</span>
 				{/if}
 			</div>
-			<ul class="grid gap-0.5" data-testid="version-list">
+			<ul class="versions" data-testid="version-list">
 				{#each versions as v (v.id)}
 					{@const chip = chipFor(v.id)}
 					{@const inCompare = compareIds.includes(v.id)}
+					{@const isHead = v.id === headVersion?.id}
+					{@const isSelected = v.id === selectedVersionId && !inCompare}
 					<li>
 						<button
 							type="button"
-							class="grid w-full grid-cols-[auto_1fr_auto] items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
-							class:bg-muted={v.id === selectedVersionId && !inCompare}
-							class:ring-2={inCompare}
-							class:ring-primary={inCompare}
+							class="vrow"
+							class:selected={isSelected}
+							class:in-compare={inCompare}
 							onclick={(e) => onVersionClick(e, v.id)}
 							data-testid="version-row"
 							data-version-id={v.id}
 							data-in-compare={inCompare}
 						>
-							<span>v{v.version}{v.id === headVersion?.id ? " (head)" : ""}</span>
-							<span class="text-muted-foreground truncate text-[10px]" data-testid="version-chip">{chip ?? ""}</span>
-							<span class="text-muted-foreground text-[10px]">{timeago(v.created_ns)}</span>
+							<span class="vlbl">v{v.version}{isHead ? " head" : ""}</span>
+							<span class="vchip" data-testid="version-chip">{chip ?? ""}</span>
+							<span class="vtime">{timeago(v.created_ns)}</span>
 						</button>
 					</li>
 				{/each}
 			</ul>
 		</div>
 
-		<div class="grid gap-1">
-			<div class="text-muted-foreground uppercase tracking-wide">Body</div>
-			<pre class="border-border bg-background max-h-48 overflow-auto whitespace-pre-wrap rounded-md border p-2 font-mono text-[10px]">{selected.body}</pre>
+		<div>
+			<div class="block-lbl">body</div>
+			<pre class="mono">{selected.body}</pre>
 		</div>
 
-		<div class="flex flex-col gap-1.5">
-			<Button variant="outline" size="sm" onclick={() => (versionDialogOpen = true)} data-testid="new-version-btn">+ New version</Button>
-			<Button
-				variant="outline"
-				size="sm"
-				onclick={openCompare}
-				disabled={!compareReady}
-				data-testid="compare-btn"
-			>{compareReady ? `Compare v${compareLeft?.version} vs v${compareRight?.version}` : "Compare (select 2)"}</Button>
-			<Button variant="outline" size="sm" onclick={useInNewRun} data-testid="use-in-run-btn">Use in new run</Button>
-			<Button
-				variant="outline"
-				size="sm"
-				onclick={onDelete}
-				onblur={disarmDelete}
-				class="text-destructive hover:text-destructive"
-				data-testid="prompt-delete-btn"
-				data-armed={deleteArmed}
-			>{deleteArmed ? "Click again to confirm" : "Delete prompt"}</Button>
-			{#if deleteError}<p class="text-destructive" data-testid="prompt-delete-error">{deleteError}</p>{/if}
+		<div class="actions" data-testid="prompt-actions">
+			<div class="action-group primary" aria-label="Prompt launch actions">
+				<button type="button" class="act" onclick={useInNewRun} data-testid="use-in-run-btn">Use in new run</button>
+				<button type="button" class="act" onclick={() => (versionDialogOpen = true)} data-testid="new-version-btn">+ New version</button>
+			</div>
+			<div class="action-group utility" aria-label="Prompt utility actions">
+				<button
+					type="button"
+					class="act"
+					onclick={openCompare}
+					disabled={!compareReady}
+					data-testid="compare-btn"
+				>{compareReady ? `Compare v${compareLeft?.version} vs v${compareRight?.version}` : "Compare (select 2)"}</button>
+			</div>
+			<div class="action-group destructive" aria-label="Prompt destructive actions">
+				<button
+					type="button"
+					class="act danger"
+					onclick={onDelete}
+					onblur={disarmDelete}
+					data-testid="prompt-delete-btn"
+					data-armed={deleteArmed}
+				>{deleteArmed ? "Click again to confirm" : "Delete prompt"}</button>
+			</div>
+			{#if deleteError}<span class="err" data-testid="prompt-delete-error">{deleteError}</span>{/if}
 		</div>
 	{/if}
 </div>
@@ -241,3 +240,55 @@
 		runs={promptRuns}
 	/>
 {/if}
+
+<style>
+	/* Versions list — compact 3-column rows that match the inspector's
+	   mono/density tone. Selected row gets a soft fill; compare-staged
+	   rows get an accent ring. Wraps cleanly into the surrounding
+	   `dash-ins` flow. */
+	.block-lbl {
+		display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+	}
+	.block-lbl .hint {
+		font-family: var(--font-mono);
+		font-size: 9.5px; color: var(--text-muted); text-transform: none;
+		letter-spacing: 0.02em;
+	}
+	.versions {
+		list-style: none; margin: 0; padding: 0;
+		display: grid; gap: 1px;
+	}
+	.vrow {
+		display: grid;
+		grid-template-columns: auto 1fr auto;
+		align-items: baseline;
+		gap: 8px;
+		width: 100%;
+		padding: 4px 6px;
+		background: transparent;
+		border: 0;
+		border-radius: var(--radius-md);
+		color: var(--text-primary);
+		text-align: left;
+		cursor: pointer;
+		font-family: var(--font-mono);
+		font-size: 11px;
+		font-variant-numeric: tabular-nums slashed-zero;
+		transition: background var(--motion-snap) var(--ease-out);
+	}
+	.vrow:hover { background: var(--surface-3); }
+	.vrow.selected { background: var(--accent-soft); }
+	.vrow.in-compare {
+		outline: 1px solid var(--accent);
+		outline-offset: -1px;
+	}
+	.vrow:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+	.vlbl { color: var(--text-primary); }
+	.vchip {
+		color: var(--text-muted);
+		font-size: 10px;
+		min-width: 0;
+		overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	}
+	.vtime { color: var(--text-muted); font-size: 10px; }
+</style>

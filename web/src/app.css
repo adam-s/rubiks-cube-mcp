@@ -146,6 +146,10 @@
 	--chrome-topbar: 33px;
 	--chrome-viewport-bar: 24px;
 	--chrome-lhead: 80px;
+	/* Pane / panel header strips — sit between --row-default and
+	   --chrome-topbar in the height tiers. Owns the breathing room
+	   for HeaderBar (inspector, prompt panes, cube viewport, etc.). */
+	--pane-header: 28px;
 	--row-compact: 22px;
 	--row-default: 24px;
 	--row-tall: 28px;
@@ -241,18 +245,11 @@ body {
 }
 .dash-inspector .spine {
 	position: absolute; top: 0; left: 0; right: 0; height: 1px;
-	background: transparent;
+	background: var(--accent);
+	opacity: var(--opacity-strong);
+	z-index: 1;
+	pointer-events: none;
 }
-.dash-inspector.on-event .spine { background: var(--accent); }
-	.dash-inspector .th {
-		height: var(--row-default); display: flex; align-items: center; gap: 8px; padding: 0 8px;
-		background: var(--surface-2);
-		border-bottom: 1px solid var(--border-soft);
-		font-family: var(--font-mono);
-		font-size: 11px; letter-spacing: 0; color: var(--text-secondary);
-		text-transform: lowercase;
-	}
-	.dash-inspector .th .th-sub { color: var(--text-muted); }
 	.dash-inspector .empty { padding: 8px; font-size: 11px; color: var(--text-muted); }
 
 	@media (max-width: 1023px) {
@@ -299,6 +296,8 @@ body {
 	font-variant-numeric: tabular-nums slashed-zero;
 	font-size: 12px; min-height: var(--row-compact); display: flex; align-items: center; margin: 0;
 }
+.dash-ins .grid dd[data-sev="error"] { color: var(--status-error); }
+.dash-ins .grid dd[data-sev="warn"]  { color: var(--status-warn); }
 .dash-ins .actions {
 	display: flex; flex-direction: column; gap: 6px;
 	margin-top: 4px; border-top: 1px solid var(--border-soft); padding-top: 6px;
@@ -355,11 +354,46 @@ body {
 }
 .dash-ins .mono.err { color: var(--status-error); }
 
+/* Run list — list-level grid with named column tracks. Each row participates
+   via subgrid so peer cells (verdict, metric, age) share x-positions across
+   the whole list, the same way PromptList/VersionList do. Bucket labels
+   ("TODAY", "YESTERDAY") span the full width as section dividers. */
+.dash-runlist {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	display: grid;
+	grid-template-columns:
+		[rail] 2px
+		[icon] 12px
+		[label] minmax(0, 1fr)
+		[verdict] auto
+		[metric] auto
+		[age] auto;
+	grid-auto-rows: max-content;
+	align-content: start;
+	row-gap: 1px;
+	padding: 4px 0 8px;
+	column-gap: 8px;
+}
+.dash-runlist .bucket-lbl {
+	grid-column: 1 / -1;
+	padding: 8px 10px 2px;
+	font-family: var(--font-mono);
+	font-size: 9.5px; letter-spacing: 0.06em; color: var(--text-muted);
+	text-transform: uppercase;
+}
+.dash-runlist .empty {
+	grid-column: 1 / -1;
+	padding: 6px 10px;
+	color: var(--text-muted); font-size: 11px;
+}
+
 .dash-runrow {
 	display: grid;
-	grid-template-columns: 2px 12px minmax(0, 1fr) auto auto auto auto auto;
-	align-items: center; gap: 4px; width: 100%; height: var(--row-default);
-	padding: 0 8px 0 0;
+	grid-template-columns: subgrid;
+	grid-column: 1 / -1;
+	align-items: center; height: var(--row-default);
+	padding: 0 10px 0 0;
 	background: transparent; border: 0;
 	font-size: 11px; color: var(--text-primary); text-align: left; cursor: pointer;
 	transition: background var(--motion-snap) var(--ease-out);
@@ -370,14 +404,16 @@ body {
 .dash-runrow.active { background: var(--surface-3); }
 .dash-runrow.active .rail { background: var(--accent); }
 .dash-runrow:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-.dash-runrow .rail { width: 2px; height: 100%; background: transparent; }
+.dash-runrow .rail { grid-column: rail; width: 2px; height: 100%; background: transparent; }
+.dash-runrow .icon { grid-column: icon; display: flex; align-items: center; justify-content: center; }
 .dash-runrow .lbl {
+	grid-column: label;
 	font-family: var(--font-mono);
 	font-size: 11px; color: var(--text-primary);
 	min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.dash-runrow .dot { color: var(--text-muted); font-size: 10px; }
 .dash-runrow .verdict {
+	grid-column: verdict;
 	font-family: var(--font-mono);
 	font-size: 11px; color: var(--text-secondary);
 }
@@ -387,15 +423,18 @@ body {
 .dash-runrow .verdict[data-verdict="cancelled"] { color: var(--status-cancel); }
 .dash-runrow .verdict[data-verdict="error"] { color: var(--status-error); }
 .dash-runrow .metric {
+	grid-column: metric;
 	font-family: var(--font-mono);
 	font-size: 11px; color: var(--text-secondary); white-space: nowrap;
+	justify-self: end;
 }
-	.dash-runrow .age {
-		font-family: var(--font-mono);
-		font-size: 10px; color: var(--text-muted); justify-self: end;
-		white-space: nowrap;
-	}
-	.dash-runrow .verdict { white-space: nowrap; }
+.dash-runrow .age {
+	grid-column: age;
+	font-family: var(--font-mono);
+	font-size: 10px; color: var(--text-muted); justify-self: end;
+	white-space: nowrap;
+}
+.dash-runrow .verdict { white-space: nowrap; }
 
 	/* Top application bar.
 	   Owns its own stacking context above the sidebar's z-50 (Tailwind
@@ -495,40 +534,12 @@ body {
 .dash-pane-action:hover { color: var(--text-primary); }
 .dash-pane-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
-/* Sidebar tabs — same 24px / mono 11px lowercase rhythm as the
-   viewport-bar (cube panel) and the inspector .th, so the strip below
-   the TopBar reads as one horizontal rule across all three columns.
-   Active state still reads as a tab via accent underline + weight; the
-   underline is drawn inside the 24px box so total height matches the
-   adjacent strips pixel-for-pixel. */
-.dash-tabs {
-	display: flex;
-	height: var(--row-default);
-	border-bottom: 1px solid var(--border-soft);
-	background: var(--surface-2);
-	font-family: var(--font-mono);
-	font-size: 11px;
-}
-.dash-tab {
-	flex: 1;
-	height: 100%;
-	box-sizing: border-box;
-	padding: 0 12px;
-	background: transparent;
-	border: 0;
-	border-bottom: 2px solid transparent;
-	color: var(--text-muted);
-	text-transform: lowercase;
-	letter-spacing: 0;
-	cursor: pointer;
-	transition: color var(--motion-snap) var(--ease-out), border-color var(--motion-snap) var(--ease-out);
-}
-.dash-tab:hover { color: var(--text-secondary); }
-.dash-tab.active {
-	color: var(--text-primary);
-	border-bottom-color: var(--accent);
-	font-weight: 500;
-}
+/* Tab-row visual rhythm now lives in
+   $lib/components/ui/tab-strip/TabStrip.svelte. Both the sidebar
+   (Runs/Library) and version-detail (Body/Runs/Diff) tabs use that
+   primitive directly — same 24px / mono 11px lowercase rhythm as the
+   HeaderBar, so the strip below the TopBar reads as one horizontal
+   rule across all three columns. */
 
 /* Workspace switcher (TopBar disclosure) */
 .dash-ws-switcher {

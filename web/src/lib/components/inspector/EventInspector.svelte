@@ -77,7 +77,7 @@
 		</div>
 		<div class="summary">{eventSummary(event, 200)}</div>
 		{#if eventFacts}
-			<dl class="event-facts" data-testid="event-facts">
+			<dl class="grid" data-testid="event-facts">
 				<dt>kind</dt><dd>{eventFacts.kind}</dd>
 				<dt>time</dt><dd>{eventFacts.time}</dd>
 				<dt>severity</dt><dd data-sev={eventFacts.severity}>{eventFacts.severity}</dd>
@@ -124,10 +124,12 @@
 		{/if}
 
 		<div class="actions" data-testid="event-actions">
-			<button type="button" class="act" onclick={onJumpToTime} data-testid="event-act-jump">Jump to time</button>
-			{#if facelet}
-				<button type="button" class="act" onclick={onCopyFacelet} data-testid="event-act-copy-facelet">Copy facelet</button>
-			{/if}
+			<div class="action-group utility" aria-label="Event utility actions">
+				<button type="button" class="act" onclick={onJumpToTime} data-testid="event-act-jump">Jump to time</button>
+				{#if facelet}
+					<button type="button" class="act" onclick={onCopyFacelet} data-testid="event-act-copy-facelet">Copy facelet</button>
+				{/if}
+			</div>
 		</div>
 	{/if}
 </div>
@@ -155,28 +157,6 @@
 		display: flex; align-items: center; justify-content: center;
 		font-size: 12px; color: var(--text-muted);
 	}
-	.event-facts {
-		display: grid;
-		grid-template-columns: 70px 1fr;
-		row-gap: 2px;
-		column-gap: 8px;
-		padding: 6px 0;
-		margin: 0;
-		border-top: 1px solid var(--border-soft);
-		border-bottom: 1px solid var(--border-soft);
-	}
-	.event-facts dt {
-		font-family: "JetBrains Mono", ui-monospace, monospace;
-		font-size: 10px;
-		color: var(--text-muted);
-		text-transform: uppercase;
-	}
-	.event-facts dd {
-		margin: 0;
-		font-family: "JetBrains Mono", ui-monospace, monospace;
-		font-size: 11px;
-		color: var(--text-secondary);
-	}
-	.event-facts dd[data-sev="error"] { color: var(--status-error); }
-	.event-facts dd[data-sev="warn"] { color: var(--status-warn); }
+	/* All event-facts styling lives in the global `.dash-ins .grid`
+	   skeleton (app.css) — including the data-sev coloring on dd cells. */
 </style>

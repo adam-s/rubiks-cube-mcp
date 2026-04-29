@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CubeCanvas from "./CubeCanvas.svelte";
 	import CubeNet from "./CubeNet.svelte";
+	import { HeaderBar } from "$lib/components/ui/header-bar";
 	import type { RunEvent } from "$lib/api";
 	import { SOLVED } from "$lib/cube";
 	import { applyMove, parseMoveSeq, clampedAnimDurationMs, ANIM_DEFAULT_MS, type Move } from "$lib/cube3d";
@@ -46,18 +47,18 @@
 		return SOLVED;
 	});
 
-	// Map an end-of-run status to a status token. Lives outside the derived
-	// to make the contract explicit: every endStatus we know maps to one
-	// of --status-{ok,warn,error,cancel,live}; unknown statuses fall through
-	// to text-secondary (a non-claim about success).
-	function statusVar(endStatus: string): string {
+	// Map an end-of-run status to a HeaderBar tone token. Each known
+	// endStatus maps to one of the shared status tones; unknown statuses
+	// fall through to "secondary" (a non-claim about success).
+	type StatusTone = "ok" | "warn" | "error" | "cancel" | "live" | "secondary" | "muted";
+	function statusTone(endStatus: string): StatusTone {
 		switch (endStatus) {
-			case "solved":    return "var(--status-ok)";
-			case "abandoned": return "var(--status-warn)";
-			case "max_turns": return "var(--status-warn)";
-			case "cancelled": return "var(--status-cancel)";
-			case "error":     return "var(--status-error)";
-			default:          return "var(--text-secondary)";
+			case "solved":    return "ok";
+			case "abandoned": return "warn";
+			case "max_turns": return "warn";
+			case "cancelled": return "cancel";
+			case "error":     return "error";
+			default:          return "secondary";
 		}
 	}
 
@@ -322,10 +323,10 @@
 		lastShownIdx = idxLatest;
 	});
 
-	const status = $derived.by<{ word: string; color: string }>(() => {
-		if (ghost) return { word: "", color: "var(--text-muted)" };
+	const status = $derived.by<{ word: string; tone: StatusTone }>(() => {
+		if (ghost) return { word: "", tone: "muted" };
 		const runId = ui.selectedRunId;
-		if (runId && ui.activeRuns.has(runId)) return { word: "live", color: "var(--status-live)" };
+		if (runId && ui.activeRuns.has(runId)) return { word: "live", tone: "live" };
 		let endStatus: string | null = null;
 		for (let i = events.length - 1; i >= 0; i--) {
 			const e = events[i];
@@ -335,24 +336,26 @@
 		// facelet the playhead happens to be on. (Earlier this fell through to
 		// `facelet === SOLVED` when endStatus was unhandled, which made
 		// max_turns runs falsely show "solved" at t=run_start.)
-		if (endStatus) {
-			return { word: endStatus.replace(/_/g, " "), color: statusVar(endStatus) };
-		}
-		if (facelet === SOLVED) return { word: "solved", color: "var(--status-ok)" };
-		return { word: "scrambled", color: "var(--text-secondary)" };
+		if (endStatus) return { word: endStatus.replace(/_/g, " "), tone: statusTone(endStatus) };
+		if (facelet === SOLVED) return { word: "solved", tone: "ok" };
+		return { word: "scrambled", tone: "secondary" };
 	});
+
+	const trailingText = $derived.by<string>(() => {
+		if (status.word) return status.word;
+		return ghost ? "solved reference" : "";
+	});
+	const trailingTone = $derived<StatusTone>(status.word ? status.tone : "muted");
 </script>
 
 	<section class="cube-stage" data-testid="cube-panel" class:ghost>
 		<span class="spine" aria-hidden="true"></span>
-		<div class="viewport-bar">
-			<span>cube view</span>
-			{#if status.word}
-				<span class="viewport-status" data-testid="cube-status" style:color={status.color}>{status.word}</span>
-			{:else}
-				<span>{ghost ? "solved reference" : ""}</span>
-			{/if}
-		</div>
+		<HeaderBar
+			label="cube view"
+			trailing={trailingText}
+			trailingTone={trailingTone}
+			trailingTestid={status.word ? "cube-status" : undefined}
+		/>
 		<div class="split">
 			<div class="pane pane-3d">
 				<CubeCanvas
@@ -373,13 +376,11 @@
 		position: relative;
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-			justify-content: center;
-			gap: 6px;
+			gap: 0;
 			width: 100%;
 			min-height: 0;
 			flex: 1 1 auto;
-			padding: 24px 0 4px;
+			padding: 0 0 4px;
 			background:
 				linear-gradient(var(--grid-minor) 1px, transparent 1px),
 				linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px),
@@ -396,33 +397,10 @@
 		height: 1px;
 		background: var(--accent);
 		opacity: var(--opacity-strong);
+		z-index: 1;
+		pointer-events: none;
 		}
 		.cube-stage.ghost .spine { display: none; }
-		.viewport-bar {
-			position: absolute;
-			top: 0;
-			left: 0;
-			right: 0;
-			height: var(--chrome-viewport-bar);
-			display: flex;
-			align-items: center;
-			justify-content: space-between;
-			padding: 0 8px;
-			background: var(--surface-2);
-			border-bottom: 1px solid var(--border-soft);
-			font-family: var(--font-mono);
-			font-size: 11px;
-			color: var(--text-secondary);
-			text-transform: lowercase;
-			letter-spacing: 0;
-		}
-		.viewport-bar > span:last-child { color: var(--text-muted); }
-		.viewport-status {
-			font-family: var(--font-mono);
-			font-size: 11px;
-			letter-spacing: 0.04em;
-			text-transform: lowercase;
-		}
 		.split {
 			display: flex;
 			flex-direction: row;

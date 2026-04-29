@@ -2,6 +2,7 @@
 	import type { RunEvent } from "$lib/api";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { eventKey } from "$lib/events";
+	import { HeaderBar } from "$lib/components/ui/header-bar";
 	import RunInspector from "./RunInspector.svelte";
 	import EventInspector from "./EventInspector.svelte";
 
@@ -15,7 +16,6 @@
 		if (focused?.kind !== "event") return null;
 		return events.find((e) => eventKey(e) === focused.id) ?? null;
 	});
-	const onEvent = $derived(focused?.kind === "event");
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	let PromptInspector = $state<any>(null);
@@ -34,11 +34,10 @@
 
 <aside
 	class="dash-inspector"
-	class:on-event={onEvent}
 	data-testid="inspector"
 >
 	<span class="spine" aria-hidden="true"></span>
-	<div class="th">INSPECTOR</div>
+	<HeaderBar label="inspector" testid="inspector-header" />
 	{#if !focused}
 		<div class="empty" data-testid="inspector-empty">
 			Pick a run from the sidebar — selection drives this pane.

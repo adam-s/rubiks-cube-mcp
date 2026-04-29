@@ -1,42 +1,36 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { ui } from "$lib/stores/ui.svelte";
 
-describe("ui.togglePromptsCompare", () => {
+describe("ui.compareBaseId (single-base diff model)", () => {
 	beforeEach(() => {
-		ui.promptsCompareIds = [null, null];
+		ui.activePromptId = null;
+		ui.activePromptVersionId = null;
+		ui.compareBaseId = null;
 	});
 
-	it("first pick fills slot a", () => {
-		const next = ui.togglePromptsCompare("v1");
-		expect(next).toEqual(["v1", null]);
-		expect(ui.promptsCompareIds).toEqual(["v1", null]);
+	it("starts unset (no diff in progress)", () => {
+		expect(ui.compareBaseId).toBeNull();
 	});
 
-	it("second pick fills slot b", () => {
-		ui.togglePromptsCompare("v1");
-		const next = ui.togglePromptsCompare("v2");
-		expect(next).toEqual(["v1", "v2"]);
+	it("setting compareBaseId arms the 'from' side; clearing disarms it", () => {
+		ui.compareBaseId = "v1";
+		expect(ui.compareBaseId).toBe("v1");
+		ui.compareBaseId = null;
+		expect(ui.compareBaseId).toBeNull();
 	});
 
-	it("third pick drops the oldest (a) and shifts b → a", () => {
-		ui.togglePromptsCompare("v1");
-		ui.togglePromptsCompare("v2");
-		const next = ui.togglePromptsCompare("v3");
-		// v1 dropped, v2 takes slot a, v3 takes slot b — capped at 2.
-		expect(next).toEqual(["v2", "v3"]);
+	it("compareBaseId and activePromptVersionId are independent — changing the active version does not touch the base", () => {
+		ui.compareBaseId = "v3";
+		ui.activePromptVersionId = "v5";
+		expect(ui.compareBaseId).toBe("v3");
+		ui.activePromptVersionId = "v6";
+		expect(ui.compareBaseId).toBe("v3"); // still armed against the new active
 	});
 
-	it("re-picking a selected id de-selects it", () => {
-		ui.togglePromptsCompare("v1");
-		ui.togglePromptsCompare("v2");
-		const next = ui.togglePromptsCompare("v1");
-		expect(next).toEqual(["v2", null]);
-	});
-
-	it("clearing activePromptId resets the compare pair", () => {
-		ui.togglePromptsCompare("v1");
-		ui.togglePromptsCompare("v2");
-		ui.activePromptId = "p-other"; // setter resets compareIds (a stale pair would be meaningless against another prompt)
-		expect(ui.promptsCompareIds).toEqual([null, null]);
+	it("switching activePromptId clears any armed compare base (a stale base is meaningless against a different prompt)", () => {
+		ui.activePromptId = "p1";
+		ui.compareBaseId = "v1";
+		ui.activePromptId = "p2";
+		expect(ui.compareBaseId).toBeNull();
 	});
 });

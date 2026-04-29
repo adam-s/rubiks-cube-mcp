@@ -65,13 +65,9 @@
 	data-run-id={run.run_id}
 >
 	<span class="rail" aria-hidden="true"></span>
-	<Icon style="color: {iconColor}; width: 12px; height: 12px; flex-shrink: 0;" />
+	<span class="icon"><Icon style="color: {iconColor}; width: 12px; height: 12px;" /></span>
 	<span class="lbl">{label}</span>
-	<span class="dot">·</span>
 	<span class="verdict" data-verdict={verdict}>{verdict}</span>
-	{#if metric}
-		<span class="dot">·</span>
-		<span class="metric">{metric}</span>
-	{/if}
+	<span class="metric">{metric ?? ""}</span>
 	<span class="age">{run.started_ns ? timeago(run.started_ns) : ""}</span>
 </button>

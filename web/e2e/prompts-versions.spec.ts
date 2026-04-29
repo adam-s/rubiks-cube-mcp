@@ -1,13 +1,13 @@
 /**
  * Prompts versioning — covers the inline-edit create flow and the
- * two-click compare gesture that unlocks the Diff tab.
+ * unified-diff gesture that unlocks the Diff tab.
  *
- * The Diff tab is intentionally read-only: it lights up automatically
- * when two version rows are pressed (a 2-slot FIFO compare stack), and
- * stays greyed out otherwise. The body of this test pins the gesture
- * so that a regression that uncoupled the click handler from
- * `compare.ready` (or broke `togglePromptsCompare` cascading) would
- * leave the tab stuck at `aria-disabled="true"`.
+ * Diff model: a single `compareBaseId` armed via per-row "diff" button;
+ * the "to" side of the diff is always `activePromptVersionId`. Clicking
+ * the diff button on a non-active row arms that row as the base AND
+ * jumps vdTab to "diff". A regression that uncouples the diff button
+ * from `ui.compareBaseId` / `ui.vdTab` would leave the tab stuck at
+ * `aria-disabled="true"`.
  *
  * Pre-fix concern: the inline-edit "Save" path drives a POST that
  * appends a version. If the optimistic UI update lost the new version
@@ -66,12 +66,12 @@ test("clicking two version rows enables the Diff tab", async ({ page, request })
 	const diffTab = page.locator('[data-testid="vd-tab-diff"]');
 	await expect(diffTab).toHaveAttribute("aria-disabled", "true");
 
-	// Two-click compare gesture: clicking version rows pushes onto a
-	// 2-slot FIFO. After the second click, both slots are filled and
-	// the Diff tab auto-activates.
+	// Unified diff gesture: default-active is head (the newest row, idx 0
+	// since the list is sorted newest-first). Click the diff button on a
+	// non-active row → that row is armed as the compare base and the
+	// diff tab auto-jumps. The active version stays as it was.
 	const rows = page.locator('[data-testid="version-row"]');
-	await rows.nth(0).click();
-	await rows.nth(1).click();
+	await rows.nth(1).locator('[data-testid="version-row-compare"]').click();
 
 	await expect(diffTab).toHaveAttribute("aria-disabled", "false");
 	await expect(diffTab).toHaveAttribute("aria-selected", "true");

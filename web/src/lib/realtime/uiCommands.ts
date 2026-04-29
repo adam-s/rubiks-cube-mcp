@@ -143,12 +143,19 @@ export function applyUiCommand(cmd: UiCommand): void {
 			return;
 		}
 		case "set_compare": {
-			// The compare stack lives in `ui.promptsCompareIds`. Setting
-			// activePromptId first ensures the prompts view's
-			// effective-prompt resolves to the right prompt, then the
-			// compare slot writes pick the two versions.
+			// Diff context now lives in two scalar fields:
+			//   ui.compareBaseId          → version_a (the "from" / "compared against")
+			//   ui.activePromptVersionId  → version_b (the "to" / currently viewed)
+			// The diff is rendered live whenever both are set and differ.
+			// Setting activePromptId first ensures the prompts view's
+			// effective-prompt resolves to the right prompt before the
+			// version-scoped writes land. Surface the diff tab so the
+			// player-piano caller's intent ("compare these") is visible
+			// immediately — equivalent to a user clicking a diff button.
 			ui.activePromptId = cmd.payload.prompt_id;
-			ui.promptsCompareIds = [cmd.payload.version_a, cmd.payload.version_b];
+			ui.compareBaseId = cmd.payload.version_a;
+			ui.activePromptVersionId = cmd.payload.version_b;
+			ui.vdTab = "diff";
 			return;
 		}
 		case "set_active_prompt": {

@@ -15,24 +15,59 @@
 	}
 	let { prompts, onCommit }: Props = $props();
 
-	// Default mode: prefer "pick" when there are existing prompts (the
-	// common path — most users come back to reuse a prompt). Fall through
-	// to "write" only on a fresh workspace, OR when an active prompt is
-	// already locked in (then "pick" is the sensible default and we'll
-	// auto-seed pickedId below).
-	let mode = $state<"pick" | "write">(prompts.length > 0 ? "pick" : "write");
-	// Initial picked id: prefer the active prompt (URL/inspector hand-off)
-	// if it's in the list, else the first available — no "(pick one)"
-	// placeholder, the dropdown is always in a real state.
-	let pickedId = $state<string>(
-		ui.activePromptId && prompts.some((p) => p.id === ui.activePromptId)
-			? ui.activePromptId
-			: prompts[0]?.id ?? "",
-	);
+	// `prompts` arrives async from the parent — at mount it's []. We can't
+	// pin `mode`/`pickedId` from the initial value or the dropdown sits
+	// empty forever. Both seed reactively from $effects below; the user's
+	// explicit mode-tab click and engagement with the write fields are
+	// tracked so the auto-seeding never yanks half-typed work away.
+	let mode = $state<"pick" | "write">("write");
+	let pickedId = $state<string>("");
 	let body = $state<string>(ui.wizardDraft.prompt_body ?? "");
 	let name = $state<string>(ui.wizardDraft.prompt_name ?? "");
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
+	// True once the user has clicked a mode tab OR focused a write field.
+	// While false, the mode-default $effect is allowed to flip the wizard
+	// into "pick" once the prompts list has arrived.
+	let userEngaged = $state(Boolean(body.trim() || name.trim()));
+
+	// Smart default for the picker: prefer the prompt the user was just
+	// looking at (URL/inspector hand-off), else the most recently created
+	// one (the one they likely just iterated on), else the first listed.
+	// `created_ns` is monotonic so newest-first is a stable order.
+	const defaultPickedId = $derived.by<string>(() => {
+		if (ui.activePromptId && prompts.some((p) => p.id === ui.activePromptId)) {
+			return ui.activePromptId;
+		}
+		if (prompts.length === 0) return "";
+		let best = prompts[0];
+		for (const p of prompts) {
+			if ((p.created_ns ?? 0) > (best.created_ns ?? 0)) best = p;
+		}
+		return best.id;
+	});
+
+	$effect(() => {
+		// Re-seed whenever the current pick is missing or no longer in
+		// the list (workspace switch, prompt deletion mid-flow).
+		if (!pickedId || !prompts.some((p) => p.id === pickedId)) {
+			pickedId = defaultPickedId;
+		}
+	});
+
+	$effect(() => {
+		// Default to "pick" once the prompts list has any entries, but
+		// only while the user hasn't engaged — once they've touched a
+		// tab or focused a write field, their choice is durable.
+		if (userEngaged) return;
+		mode = prompts.length > 0 ? "pick" : "write";
+	});
+
+	function selectMode(m: "pick" | "write") {
+		mode = m;
+		userEngaged = true;
+	}
+	function markEngaged() { userEngaged = true; }
 
 	// Per-field touched tracking — only show field errors once the user
 	// has interacted with the field (focused + blurred). Avoids screaming
@@ -95,7 +130,7 @@
 			class="mode-tab"
 			class:on={mode === "pick"}
 			aria-selected={mode === "pick"}
-			onclick={() => (mode = "pick")}
+			onclick={() => selectMode("pick")}
 			data-testid="wizard-prompt-mode-pick"
 			disabled={prompts.length === 0}
 		>pick existing{#if prompts.length === 0} (none yet){/if}</button>
@@ -105,7 +140,7 @@
 			class="mode-tab"
 			class:on={mode === "write"}
 			aria-selected={mode === "write"}
-			onclick={() => (mode = "write")}
+			onclick={() => selectMode("write")}
 			data-testid="wizard-prompt-mode-write"
 		>write new</button>
 	</div>
@@ -120,6 +155,7 @@
 				class:invalid={touchedBody && bodyMissing}
 				data-testid="wizard-prompt-body"
 				placeholder="You are a Rubik's cube solver. Use the tools..."
+				onfocus={markEngaged}
 				onblur={() => (touchedBody = true)}
 			></textarea>
 			{#if touchedBody && bodyMissing}<span class="field-err">Prompt body can't be empty.</span>{/if}
@@ -130,6 +166,7 @@
 				bind:value={name}
 				data-testid="wizard-prompt-name"
 				placeholder="solve-cube-basic"
+				onfocus={markEngaged}
 				onblur={() => (touchedName = true)}
 			/>
 			{#if touchedName && nameMissing}<span class="field-err">Give the prompt a name.</span>{/if}

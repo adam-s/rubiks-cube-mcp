@@ -11,7 +11,9 @@ describe("PaneHeader", () => {
 			props: { crumbs: ["2 prompts"], actionLabel: "+ new prompt", onAction, testid: "h" },
 		});
 		expect(getByTestId("h").textContent).toContain("2 prompts");
-		expect(container.querySelector(".ph-sep")).toBeNull();
+		// PaneHeader is an alias of HeaderBar; the separator span carries
+		// the .hb-sep class. None should render for a 1-element crumb path.
+		expect(container.querySelector(".hb-sep")).toBeNull();
 	});
 
 	it("joins multi-segment crumbs with `›` separators", () => {
@@ -27,7 +29,7 @@ describe("PaneHeader", () => {
 		const text = getByTestId("h").textContent ?? "";
 		expect(text).toContain("basic-1");
 		expect(text).toContain("v3 (head)");
-		expect(container.querySelectorAll(".ph-sep").length).toBe(1);
+		expect(container.querySelectorAll(".hb-sep").length).toBe(1);
 	});
 
 	it("clicking the action button fires onAction", async () => {
