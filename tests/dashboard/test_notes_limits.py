@@ -168,6 +168,61 @@ def test_notes_put_top_level_not_object_400(gate_on, isolated_data_dir):
 # --- Finding 2: run-id collision across workspaces ---------------------------
 
 
+def test_partial_put_preserves_unset_fields(gate_on, isolated_data_dir):
+    """Regression for the PUT-with-Pydantic-defaults silent-clobber smell
+    on the notes endpoint (J6 finding).
+
+    Pre-fix: `NotesScalarsUpdate` defaulted `label=""` and `score=None`,
+    so a partial PUT of `{"label": "renamed"}` silently nulled out a
+    score the user had saved earlier in another tab. PATCH semantics
+    via `model_dump(exclude_unset=True)` + `patch_scalars` fixes it —
+    fields the client doesn't send keep their stored value.
+    """
+    workspace, sid, rid = "ws-patch", "s-patch", "r-patch"
+    _plant_run(workspace, sid, rid)
+    with TestClient(app) as c:
+        # Set both label and score.
+        r1 = c.put(_url(workspace, sid, rid),
+                   json={"label": "first", "score": 0.42})
+        assert r1.status_code == 200, r1.text
+        body1 = r1.json()
+        assert body1["label"] == "first"
+        assert body1["score"] == 0.42
+
+        # Partial PUT changing ONLY label — score must survive.
+        r2 = c.put(_url(workspace, sid, rid),
+                   json={"label": "renamed"})
+        assert r2.status_code == 200, r2.text
+        body2 = r2.json()
+        assert body2["label"] == "renamed"
+        assert body2["score"] == 0.42, (
+            "score was clobbered — PUT-with-defaults smell still firing"
+        )
+
+        # Partial PUT changing ONLY score — label must survive.
+        r3 = c.put(_url(workspace, sid, rid),
+                   json={"score": 0.99})
+        assert r3.status_code == 200, r3.text
+        body3 = r3.json()
+        assert body3["label"] == "renamed"
+        assert body3["score"] == 0.99
+
+        # Empty PUT — both fields keep current values (no-op).
+        r4 = c.put(_url(workspace, sid, rid), json={})
+        assert r4.status_code == 200, r4.text
+        body4 = r4.json()
+        assert body4["label"] == "renamed"
+        assert body4["score"] == 0.99
+
+        # Explicit null score — caller intent: clear the score.
+        r5 = c.put(_url(workspace, sid, rid),
+                   json={"score": None})
+        assert r5.status_code == 200, r5.text
+        body5 = r5.json()
+        assert body5["label"] == "renamed"
+        assert body5["score"] is None
+
+
 def test_scoped_notes_route_works_under_collision(gate_on, isolated_data_dir):
     rid = "1700000000-collide2"
     _plant_run("ws-a", "sess-1", rid)

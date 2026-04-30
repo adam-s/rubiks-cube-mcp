@@ -29,6 +29,7 @@ import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 from observe._io import atomic_write_json
 from observe.locks import workspace_write_lock
@@ -133,6 +134,10 @@ def write_notes_scalars(
     `comments` are preserved as-is from the on-disk file. `expected_updated_ns`
     enforces optimistic concurrency — pass the ETag the client sent; mismatch
     raises `StaleNotes`. Pass `None` to skip the check (e.g. first write).
+
+    For partial updates ("change just the label, leave score alone"),
+    use `patch_notes_scalars` instead — this helper writes whatever
+    you pass for both fields, including `score=None` to wipe.
     """
     with workspace_write_lock(workspace):
         current = read_notes(path, run_id=run_id)
@@ -142,6 +147,52 @@ def write_notes_scalars(
             run_id=run_id,
             label=label,
             score=score,
+            comments=list(current.comments),
+        )
+        return _write_unlocked(path, merged)
+
+
+def patch_notes_scalars(
+    path: Path,
+    *,
+    workspace: str,
+    run_id: str,
+    fields: dict[str, Any],
+    expected_updated_ns: int | None = None,
+) -> RunNotes:
+    """PATCH-style atomic update: only fields explicitly present in
+    `fields` are updated; others keep their current values. The
+    read-merge-write happens under the same workspace lock so two
+    concurrent partial PATCHes can't lose each other's changes.
+
+    Accepts the same ``label`` / ``score`` keys that
+    `NotesScalarsUpdate` declares. Unknown keys are ignored (caller
+    should validate via Pydantic before calling).
+
+    `expected_updated_ns` enforces optimistic concurrency the same
+    way `write_notes_scalars` does — pass the client's `If-Match`
+    ETag; mismatch raises `StaleNotes`.
+
+    Pre-fix: the PUT route used `write_notes_scalars(label="",
+    score=None)` for partial updates, silently clobbering the score
+    a user had saved earlier in another tab. The skill's
+    PUT-with-Pydantic-defaults smell, fired on the notes endpoint,
+    journey 6.
+    """
+    with workspace_write_lock(workspace):
+        current = read_notes(path, run_id=run_id)
+        if expected_updated_ns is not None and expected_updated_ns != current.updated_ns:
+            raise StaleNotes(
+                current_updated_ns=current.updated_ns, expected=expected_updated_ns
+            )
+        # Only consume keys the schema knows about; everything else is
+        # silently dropped per the route's documented contract.
+        new_label = fields["label"] if "label" in fields else current.label
+        new_score = fields["score"] if "score" in fields else current.score
+        merged = RunNotes(
+            run_id=run_id,
+            label=new_label,
+            score=new_score,
             comments=list(current.comments),
         )
         return _write_unlocked(path, merged)

@@ -181,11 +181,20 @@ class LoopStartRequest(_Strict):
 
 
 class NotesScalarsUpdate(_Strict):
-    """PUT body for `/api/.../notes`. Comments-in-body are silently
-    ignored (clients append/delete comments via the dedicated endpoints).
+    """PUT body for `/api/.../notes`. PATCH semantics: only fields the
+    client explicitly sends are updated; absent fields keep their stored
+    value. Pre-fix, `label` defaulted to `""` and `score` defaulted to
+    `None`, so a partial PUT silently clobbered both fields with
+    Pydantic's defaults — saving `{label: "j6"}` would wipe a previously
+    saved score. The route uses `model_dump(exclude_unset=True)` to
+    forward only the explicit fields; the service merges under the
+    workspace lock.
+
+    Comments-in-body are silently ignored (clients append/delete
+    comments via the dedicated endpoints).
     """
 
-    label: str = Field(default="", max_length=_LABEL_MAX)
+    label: str | None = Field(default=None, max_length=_LABEL_MAX)
     score: float | None = None
 
     # Allow `comments` in the body for backwards compat — see

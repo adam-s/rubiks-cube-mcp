@@ -845,13 +845,18 @@ async def api_put_run_notes_scoped(
     except Exception as e:  # pydantic.ValidationError
         raise HTTPException(status_code=400, detail=str(e)) from e
     expected = _parse_etag(request)
+    # PATCH semantics: only forward fields the client explicitly sent.
+    # `model_dump(exclude_unset=True)` is the contract — Pydantic defaults
+    # don't leak through and silently clobber stored values. Pre-fix this
+    # endpoint used `update_scalars` (full replace), so a partial PUT of
+    # `{label: "foo"}` wiped any score the user had saved earlier.
+    sent = scalars.model_dump(exclude_unset=True)
     try:
-        written = _notes_service.update_scalars(
+        written = _notes_service.patch_scalars(
             workspace,
             session_id,
             run_id,
-            label=scalars.label,
-            score=scalars.score,
+            fields=sent,
             expected_updated_ns=expected,
         )
     except StaleNotes as e:
