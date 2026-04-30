@@ -109,16 +109,24 @@ Plus four motifs that aren't primitives but are repeated everywhere:
 
 - **Spine accent** — 1px rail at the top of each panel column, color
   `--accent` at `--opacity-strong`. Reads as "this column is part of
-  the live UI." See [PromptsView.svelte:206-216](../../web/src/lib/components/prompts/PromptsView.svelte#L206-L216) and the
-  cube panel for the canonical implementations.
+  the live UI." See [PromptsView.svelte](../../web/src/lib/components/prompts/PromptsView.svelte) and the
+  cube panel for the canonical implementations (grep for `.spine`).
 - **Active row rail** — 2px vertical rail at row-start, `--accent`,
   visible only when the row is selected. Distinct from the spine
   (horizontal); same color so the user reads them as one selection
   language.
-- **Subgrid for column-aligned rows** — `grid-template-columns:
-  subgrid` on each row plus a parent grid with named tracks
-  (`[rail] 2px [body] 1fr [pct] auto [cost] auto …`). Numeric cells
-  align across rows without per-row width math.
+- **Row layout: pick by what the rows mean.** When rows in a list
+  share semantic columns and the user reads vertically down a stat
+  ("which run cost the most?"), align cells across rows so the
+  scanline holds — subgrid against a parent grid with named tracks
+  is the canonical tool. The run-row vocabulary
+  (`.dash-runrow` / `.dash-run-*`) is the live example. When each
+  item is a self-contained two-line block (identity on top, meta on
+  the bottom) and cross-row alignment would be incidental, per-row
+  layout is lighter and correct — `.dash-list-row-body` in the
+  prompt-hub lists is the live example. The principle is "align when
+  the eye actually scans down a column"; subgrid is a means, not the
+  rule.
 - **Element-cropped popover content** — search input + list rows +
   optional separator + synthetic action row. AgentPicker is the
   canonical implementation; reuse the row class names if you build

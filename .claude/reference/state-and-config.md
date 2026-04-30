@@ -20,15 +20,18 @@ Reads are direct file reads. Writes go through `atomic_write_json`
 (temp + rename). A per-workspace file lock (`workspace_write_lock`)
 serializes concurrent mutations within a workspace.
 
-### Asset stores: the only mutation path
+### Asset stores: the API surface for callers
 
 Every domain object — `Prompt`, `Agent`, `Workspace` — has a corresponding
 store under `packages/observe/src/observe/` that exposes `list / get / put
-/ delete / exists`. **Anything that mutates state on disk goes through a
-store.** `put` is idempotent: same body+name → no-op; otherwise appends a
-new version (prompts) or merges fields (workspaces). Head pointers
-(`head_version_id`) advance forward; there is no built-in "set head"
-affordance.
+/ delete / exists`. **Client code (dashboard, MCP tools, harness) reaches
+for the store, not the filesystem.** Inside the `observe` package,
+implementations themselves use `atomic_write_json` + `workspace_write_lock`
+as the underlying primitive — that's an implementation detail, not an
+escape hatch for callers. `put` is idempotent: same body+name → no-op;
+otherwise appends a new version (prompts) or merges fields (workspaces).
+Head pointers (`head_version_id`) advance forward; there is no built-in
+"set head" affordance.
 
 ### Configuration: env vars + per-workspace JSON
 
