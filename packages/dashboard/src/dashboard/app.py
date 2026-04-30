@@ -4,18 +4,100 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import time
 from pathlib import Path
 
-import observe
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
-from observe.workspaces import workspaces_root
 
-from dashboard.api import _orchestrator_service, _workspace_store, router
+def _autoload_dotenv(start_path: Path | None = None) -> None:
+    """Best-effort auto-load of `.env` from the repo root.
+
+    The launch validator at control.py:455 needs OPENAI_API_KEY in
+    `os.environ` to allow openai-provider runs. Pre-fix, every user
+    had to remember the `set -a && source .env && set +a && make
+    serve` incantation; the error message itself recommended that
+    workaround. This loader removes the workaround — `make serve`
+    just works as long as a `.env` exists at the repo root.
+
+    Discovery walks up from `start_path` (default: process CWD)
+    until a `.env` is found OR the filesystem root is hit. Also
+    walks up from this file's directory as a fallback (useful for
+    non-standard invocations like `cd packages/dashboard && uv run
+    ...` where CWD is wrong but the package source is in the same
+    repo).
+
+    Format: standard KEY=VALUE lines. `#`-prefixed and blank lines
+    are skipped. Surrounding single or double quotes on the value
+    are stripped. **Existing environment values win** so an explicit
+    `OPENAI_API_KEY=foo make serve` still beats `.env`.
+
+    `start_path` exists primarily for tests so they can point the
+    loader at a tmp_path without their .env being shadowed by the
+    real repo .env that this file sits inside.
+
+    No new dependency — the format is tiny enough that stdlib
+    handles it cleanly. Calling python-dotenv would be heavier
+    and add a wheel for one feature.
+    """
+    candidates: list[Path] = []
+    cwd_root = (start_path or Path.cwd()).resolve()
+    for parent in [cwd_root, *cwd_root.parents]:
+        candidates.append(parent / ".env")
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        candidates.append(parent / ".env")
+
+    seen: set[Path] = set()
+    for candidate in candidates:
+        if candidate in seen or not candidate.is_file():
+            seen.add(candidate)
+            continue
+        seen.add(candidate)
+        try:
+            for raw in candidate.read_text("utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                # Tolerate `export KEY=VALUE` for shell-rc style files.
+                if line.startswith("export "):
+                    line = line[len("export ") :].lstrip()
+                key, sep, value = line.partition("=")
+                if not sep:
+                    continue
+                key = key.strip()
+                if not key or key in os.environ:
+                    continue
+                value = value.strip()
+                # Strip surrounding quotes if balanced; leave inner content
+                # intact so a value like "abc = def" survives.
+                if (
+                    len(value) >= 2
+                    and value[0] == value[-1]
+                    and value[0] in ('"', "'")
+                ):
+                    value = value[1:-1]
+                os.environ[key] = value
+        except Exception:  # noqa: BLE001
+            # Malformed `.env` shouldn't prevent the dashboard from
+            # booting — the validator at control.py will still surface
+            # a clear 400 if a critical key is missing.
+            continue
+        # First readable .env wins; don't merge across multiple.
+        return
+
+
+_autoload_dotenv()
+
+
+import observe  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+from observe.workspaces import workspaces_root  # noqa: E402
+
+from dashboard.api import _orchestrator_service, _workspace_store, router  # noqa: E402
 
 log = logging.getLogger("dashboard")
 

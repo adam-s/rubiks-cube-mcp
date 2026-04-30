@@ -457,8 +457,8 @@ async def launch(
                 status_code=400,
                 detail=(
                     "OPENAI_API_KEY is not set in the dashboard's environment. "
-                    "Export it before `make serve` (e.g. "
-                    "`set -a && source ~/.env && set +a && make serve`) "
+                    "The dashboard auto-loads `.env` from the repo root on "
+                    "startup — add OPENAI_API_KEY=... there and restart, "
                     "or switch the agent to provider=claude_code / fake."
                 ),
             )
