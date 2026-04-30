@@ -151,6 +151,7 @@
 				prompts={filteredPrompts}
 				{recentRuns}
 				activeId={effectivePromptId}
+				roleFilter={ui.promptsRoleFilter}
 			/>
 		</div>
 		<div class="pv-col col-versions">

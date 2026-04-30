@@ -20,8 +20,12 @@
 		// meta.prompt_id — so a URL-hydrated session with `?run=…`
 		// highlights the run's prompt before any explicit click.
 		activeId: string | null;
+		// When the parent has a role filter applied, pass it so the
+		// empty state can explain "no prompts match this filter"
+		// rather than falsely claiming "no prompts at all."
+		roleFilter?: "all" | "target" | "coach";
 	}
-	let { prompts, recentRuns, activeId }: Props = $props();
+	let { prompts, recentRuns, activeId, roleFilter = "all" }: Props = $props();
 
 	function statsFor(promptId: string) {
 		return formatStatsParts(rollupStats(versionStats(runsForPrompt(recentRuns, promptId))));
@@ -44,7 +48,21 @@
      panel is too narrow, never disrupting the data columns. -->
 <div class="pl" data-testid="prompt-list">
 	{#if prompts.length === 0}
-		<p class="empty">No prompts yet. Click "+ New" to create one.</p>
+		{#if roleFilter === "coach"}
+			<p class="empty" data-testid="prompt-list-empty-coach">
+				No coach prompts yet. Coach prompts are linked from
+				orchestrator agents — open EvolveDialog and click
+				<span class="empty-hl">"+ customize coach prompt"</span> on the
+				Coach pane to mint your first one.
+			</p>
+		{:else if roleFilter === "target"}
+			<p class="empty" data-testid="prompt-list-empty-target">
+				No target prompts yet. A prompt becomes a target when a
+				solver agent links to it or a loop runs against it.
+			</p>
+		{:else}
+			<p class="empty">No prompts yet. Click "+ New" to create one.</p>
+		{/if}
 	{:else}
 		<ul class="grid">
 			{#each prompts as p (p.id)}
@@ -95,6 +113,12 @@
 		padding: 12px;
 		color: var(--text-muted);
 		font-size: 11px;
+		line-height: 1.5;
+	}
+	.empty-hl {
+		color: var(--accent);
+		font-family: var(--font-mono);
+		font-size: 10.5px;
 	}
 	/* Column tracks owned by the list. Order:
 	     [rail]   2px       — accent rail at the left edge
