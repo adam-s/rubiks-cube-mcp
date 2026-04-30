@@ -73,14 +73,9 @@ export interface UiSetPlayingCommand {
 }
 
 // Tab + dialog verbs — the surfaces that used to live as local
-// component state are now in `ui` (sidebarTab, vdTab) so they're
+// component state are now in `ui` (vdTab) so they're
 // player-piano-driveable. Dialog flags were already in `ui` but had
 // no verb to flip them.
-
-export interface UiSetSidebarTabCommand {
-	type: "set_sidebar_tab";
-	payload: { tab: "runs" | "library" };
-}
 
 export interface UiSetVdTabCommand {
 	type: "set_vd_tab";
@@ -108,7 +103,6 @@ export type UiCommand =
 	| UiScrubToCommand
 	| UiFocusEventCommand
 	| UiSetPlayingCommand
-	| UiSetSidebarTabCommand
 	| UiSetVdTabCommand
 	| UiOpenDialogCommand
 	| UiCloseDialogCommand;
@@ -178,10 +172,6 @@ export function applyUiCommand(cmd: UiCommand): void {
 		}
 		case "set_playing": {
 			ui.playing = cmd.payload.playing;
-			return;
-		}
-		case "set_sidebar_tab": {
-			ui.sidebarTab = cmd.payload.tab;
 			return;
 		}
 		case "set_vd_tab": {

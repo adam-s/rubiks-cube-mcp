@@ -133,9 +133,10 @@ test("cold-load journey produces no 5xx and no console errors against legacy dat
 	await expect(page.locator('[data-testid="prompt-list"]')).toBeVisible();
 	await page.waitForLoadState("networkidle");
 
-	// Library tab — exercises the agents endpoint.
+	// Timeline view — exercises recent-runs endpoint and sidebar
+	// rendering. The library tab was removed in the sidebar-tabs
+	// simplification; the run list is now the only sidebar surface.
 	await page.goto("/?view=timeline&workspace=legacy-fixture-ws");
-	await page.locator('[data-testid="tab-library"]').click();
 	await page.waitForLoadState("networkidle");
 
 	if (failures.length > 0) {

@@ -6,8 +6,6 @@
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
 	import RunListItem from "./RunListItem.svelte";
 	import { groupByLoop } from "./groupRuns";
-	import WorkspaceTree from "$lib/components/library/WorkspaceTree.svelte";
-	import { TabStrip } from "$lib/components/ui/tab-strip";
 
 	// Shell owns the WorkspaceSocket lifetime so prompts-view also benefits
 	// from `prompt_changed` / `agent_changed` / `run_changed` broadcasts.
@@ -63,11 +61,6 @@
 			{ label: "EARLIER", items: earlier },
 		].filter((b) => b.items.length > 0);
 	});
-
-	// Tab state lives in `ui.sidebarTab` so the player-piano channel
-	// can drive it. Was local component state; promoted for parity
-	// with everything else an external driver should be able to
-	// touch.
 </script>
 
 {#if ui.mobileNavOpen}
@@ -91,36 +84,20 @@
 	     in the same place across timeline + prompts modes. -->
 	<ActiveRunsStrip />
 
-	<TabStrip
-		flex="equal"
-		ariaLabel="Sidebar"
-		testid="sidebar-tabs"
-		activeId={ui.sidebarTab}
-		onSelect={(id) => (ui.sidebarTab = id as "runs" | "library")}
-		tabs={[
-			{ id: "runs", label: "Runs", testid: "tab-runs" },
-			{ id: "library", label: "Library", testid: "tab-library" },
-		]}
-	/>
-
-	{#if ui.sidebarTab === "runs"}
-		<div class="dash-runlist" data-testid="run-list">
-			{#if !workspaceSocket}
-				<p class="empty">Pick a workspace.</p>
-			{:else if runs.length === 0}
-				<p class="empty">No runs yet.</p>
-			{:else}
-				{#each buckets as b (b.label)}
-					<div class="bucket-lbl">{b.label}</div>
-					{#each groupByLoop(b.items) as g (g.kind === "loop" ? `loop:${g.loop_id}` : `run:${g.run.run_id}`)}
-						<RunListItem group={g} />
-					{/each}
+	<div class="dash-runlist" data-testid="run-list">
+		{#if !workspaceSocket}
+			<p class="empty">Pick a workspace.</p>
+		{:else if runs.length === 0}
+			<p class="empty">No runs yet.</p>
+		{:else}
+			{#each buckets as b (b.label)}
+				<div class="bucket-lbl">{b.label}</div>
+				{#each groupByLoop(b.items) as g (g.kind === "loop" ? `loop:${g.loop_id}` : `run:${g.run.run_id}`)}
+					<RunListItem group={g} />
 				{/each}
-			{/if}
-		</div>
-	{:else}
-		<WorkspaceTree />
-	{/if}
+			{/each}
+		{/if}
+	</div>
 </aside>
 
 <style>

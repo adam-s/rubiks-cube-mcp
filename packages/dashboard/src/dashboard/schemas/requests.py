@@ -270,10 +270,6 @@ class UISetPlayingPayload(_Strict):
 # user has when clicking around manually.
 
 
-class UISetSidebarTabPayload(_Strict):
-    tab: Literal["runs", "library"]
-
-
 class UISetVdTabPayload(_Strict):
     tab: Literal["body", "runs", "diff", "iterations"]
 
@@ -332,11 +328,6 @@ class UISetPlayingCommand(_Strict):
     payload: UISetPlayingPayload
 
 
-class UISetSidebarTabCommand(_Strict):
-    type: Literal["set_sidebar_tab"]
-    payload: UISetSidebarTabPayload
-
-
 class UISetVdTabCommand(_Strict):
     type: Literal["set_vd_tab"]
     payload: UISetVdTabPayload
@@ -362,7 +353,6 @@ UICommand = Annotated[
     | UIScrubToCommand
     | UIFocusEventCommand
     | UISetPlayingCommand
-    | UISetSidebarTabCommand
     | UISetVdTabCommand
     | UIOpenDialogCommand
     | UICloseDialogCommand,

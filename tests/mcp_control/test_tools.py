@@ -375,17 +375,6 @@ async def test_ui_command_carries_set_active_prompt_payload():
     }
 
 
-async def test_ui_command_carries_set_sidebar_tab_payload():
-    c, captured = _client_with(
-        lambda req: _json_response(
-            {"ok": True, "type": "set_sidebar_tab", "delivered_to": 1}
-        )
-    )
-    await c.ui_command("set_sidebar_tab", {"tab": "library"})
-    body = json.loads(captured[0].content)
-    assert body == {"type": "set_sidebar_tab", "payload": {"tab": "library"}}
-
-
 async def test_ui_command_carries_set_vd_tab_payload():
     c, captured = _client_with(
         lambda req: _json_response(

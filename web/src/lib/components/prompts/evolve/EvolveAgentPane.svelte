@@ -84,13 +84,6 @@ verbatim. Do not echo the previous body unchanged.`;
 		{ id: "config", label: "Config", testid: `${testidPrefix}-tab-config` },
 	];
 
-	function openAgentInLibrary() {
-		if (!selected) return;
-		ui.focused = { kind: "agent", id: selected.id };
-		ui.sidebarTab = "library";
-		ui.evolveDialogOpen = false;
-	}
-
 	function openLinkedPromptInPromptsView() {
 		const id = linkedListPrompt?.id ?? selected?.prompt_id;
 		if (!id) return;
@@ -187,14 +180,6 @@ verbatim. Do not echo the previous body unchanged.`;
 						{/if}
 					</dd>
 				</dl>
-				<div class="actions">
-					<button
-						type="button"
-						class="link-action"
-						onclick={openAgentInLibrary}
-						data-testid={`${testidPrefix}-edit-in-library`}
-					>edit in Library →</button>
-				</div>
 			{:else}
 				<p class="empty">Pick a {slotLabel.toLowerCase()} above to see its details.</p>
 			{/if}
@@ -266,16 +251,6 @@ verbatim. Do not echo the previous body unchanged.`;
 						<dd>{typeof v === "object" ? JSON.stringify(v) : String(v)}</dd>
 					{/each}
 				</dl>
-			{/if}
-			{#if selected}
-				<div class="actions">
-					<button
-						type="button"
-						class="link-action"
-						onclick={openAgentInLibrary}
-						data-testid={`${testidPrefix}-edit-config-in-library`}
-					>edit config in Library →</button>
-				</div>
 			{/if}
 		</div>
 	{/if}

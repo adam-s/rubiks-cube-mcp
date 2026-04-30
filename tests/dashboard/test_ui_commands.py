@@ -199,22 +199,6 @@ def test_post_set_playing_round_trip(monkeypatch, isolated_data_dir):
             assert msg["payload"] == {"playing": True}
 
 
-def test_post_set_sidebar_tab_round_trip(monkeypatch, isolated_data_dir):
-    """Tab verb: drives `ui.sidebarTab` (was local component state pre-Slice 4)."""
-    monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
-    with TestClient(app) as c:
-        with _connect_ui(c) as ws:
-            r = c.post(
-                "/api/ui/command",
-                json={"type": "set_sidebar_tab", "payload": {"tab": "library"}},
-            )
-            assert r.status_code == 200, r.text
-            assert r.json()["delivered_to"] == 1
-            msg = ws.receive_json()
-            assert msg["type"] == "set_sidebar_tab"
-            assert msg["payload"] == {"tab": "library"}
-
-
 def test_post_set_vd_tab_round_trip(monkeypatch, isolated_data_dir):
     """Tab verb: drives `ui.vdTab`."""
     monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
@@ -256,7 +240,7 @@ def test_invalid_tab_value_rejected(monkeypatch, isolated_data_dir):
     with TestClient(app) as c:
         r = c.post(
             "/api/ui/command",
-            json={"type": "set_sidebar_tab", "payload": {"tab": "nonsense"}},
+            json={"type": "set_vd_tab", "payload": {"tab": "nonsense"}},
         )
         assert 400 <= r.status_code < 500, r.text
         r = c.post(

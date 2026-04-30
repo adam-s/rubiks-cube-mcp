@@ -197,12 +197,6 @@ function createUiStore() {
 	// Persisted so the user's preference survives reloads.
 	let followLlm = $state<boolean>(loadLS<boolean>("followLlm", true));
 
-	// Sidebar tab lives in `ui` so the player-piano channel can drive
-	// it. Originally local component state, which made the dashboard
-	// "out of sync" with LLM intent (an LLM that wanted to walk a user
-	// through "now look at the runs tab" had no verb that worked).
-	let sidebarTab = $state<"runs" | "library">("runs");
-
 	// PromptsView's top-level kind tab. The view splits into two
 	// sub-views (target / coach) with kind-specific lists, stats, and
 	// verbs — see PromptsView.svelte. Default lands on `target` because
@@ -439,8 +433,6 @@ function createUiStore() {
 			followLlm = v;
 			saveLS("followLlm", v);
 		},
-		get sidebarTab() { return sidebarTab; },
-		set sidebarTab(v) { sidebarTab = v; },
 		// vdTab routes through the active hub bucket. The player-piano
 		// `set_vd_tab` command + every VersionDetail click writes the
 		// current kind's bucket only; the other side keeps the tab it

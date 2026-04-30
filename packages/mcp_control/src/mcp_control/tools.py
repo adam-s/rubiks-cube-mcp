@@ -859,17 +859,6 @@ async def ui_set_playing(playing: bool) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def ui_set_sidebar_tab(tab: str) -> dict[str, Any]:
-    """Switch the sidebar between `runs` (recent runs list) and
-    `library` (workspace tree). Use to point the user at the
-    library when introducing prompts/agents, then back to runs
-    when launching."""
-    if tab not in ("runs", "library"):
-        raise ValueError(f"tab must be 'runs' or 'library', got {tab!r}")
-    return await _client.ui_command("set_sidebar_tab", {"tab": tab})
-
-
-@mcp.tool()
 async def ui_set_vd_tab(tab: str) -> dict[str, Any]:
     """Switch the prompts-view version-detail pane between `body`
     (read/edit the prompt body), `runs` (every run that used this
