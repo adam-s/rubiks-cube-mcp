@@ -81,7 +81,7 @@
 			title={loopKind === "orch"
 				? "Orchestrator run — generated this iteration's prompt"
 				: "Solver run — launched by an evolution loop"}
-		>{loopKind === "orch" ? "loop · orch" : "loop"}</span>
+		>{loopKind === "orch" ? "orch" : "loop"}</span>
 	{/if}
 	<span class="verdict" data-verdict={verdict}>{verdict}</span>
 	<span class="metric">{metric ?? ""}</span>
@@ -90,18 +90,19 @@
 
 <style>
 	.loop-pill {
+		grid-column: pill;
 		display: inline-flex;
 		align-items: center;
-		padding: 0 6px;
-		height: 14px;
-		border-radius: 3px;
+		padding: 0 5px;
+		height: 13px;
+		border-radius: 2px;
 		font-family: "JetBrains Mono", ui-monospace, monospace;
 		font-size: 9px;
 		color: var(--text-muted);
 		border: 1px solid var(--border-soft);
 		text-transform: lowercase;
 		letter-spacing: 0.04em;
-		flex: 0 0 auto;
+		align-self: center;
 	}
 	.loop-pill[data-orch="true"] {
 		color: var(--accent, var(--text-secondary));

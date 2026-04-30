@@ -362,10 +362,15 @@ body {
 	flex: 1 1 auto;
 	overflow-y: auto;
 	display: grid;
+	/* Dedicated [pill] track so the loop / orch attribution sits in
+	   its own cell rather than overflowing into the [verdict] cell.
+	   `auto` collapses to 0 in rows without a pill, so non-loop rows
+	   read the same as before. */
 	grid-template-columns:
 		[rail] 2px
 		[icon] 12px
 		[label] minmax(0, 1fr)
+		[pill] auto
 		[verdict] auto
 		[metric] auto
 		[age] auto;
