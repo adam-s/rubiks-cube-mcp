@@ -298,6 +298,19 @@ body {
 }
 .dash-ins .grid dd[data-sev="error"] { color: var(--status-error); }
 .dash-ins .grid dd[data-sev="warn"]  { color: var(--status-warn); }
+/* Footer line: a single dense sentence carrying the fields the
+   sidebar row already shows (turns / spent / age) so they're
+   reachable inside the inspector without taking three grid rows.
+   Lives between the grid and the action stack. */
+.dash-ins .footer-line {
+	margin-top: 4px;
+	padding-top: 4px;
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums slashed-zero;
+	font-size: 11px;
+	color: var(--text-muted);
+	border-top: 1px solid var(--border-soft);
+}
 .dash-ins .actions {
 	display: flex; flex-direction: column; gap: 6px;
 	margin-top: 4px; border-top: 1px solid var(--border-soft); padding-top: 6px;
@@ -876,7 +889,10 @@ body {
 	grid-row: 1;
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	/* 12px (was 8px) — the previous gap let the v16 pill crowd the
+	   name's right edge once the pill has its own border + padding;
+	   reads as "basic-1v16" rather than "basic-1  v16" at a glance. */
+	gap: 12px;
 	min-width: 0;
 }
 .dash-list-line-1 .pill + .pill {
