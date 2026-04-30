@@ -7,6 +7,7 @@
 	import * as Dialog from "$lib/components/ui/dialog";
 	import { Button } from "$lib/components/ui/button";
 	import { Input } from "$lib/components/ui/input";
+	import AgentPicker from "$lib/components/ui/agent-picker/AgentPicker.svelte";
 	import { agentStore } from "$lib/assets/AgentStore";
 	import { evolutionStore } from "$lib/assets/EvolutionStore";
 	import { humanizeApiError, type Agent } from "$lib/api";
@@ -26,11 +27,12 @@
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
 
-	const orchestratorAgents = $derived(
-		agents.filter((a) => a.kind === "orchestrator"),
-	);
-	const solverAgents = $derived(
-		agents.filter((a) => a.kind !== "orchestrator"),
+	function onAgentCreated(a: Agent) {
+		agents = [...agents, a];
+	}
+
+	const dialogWorkspace = $derived(
+		ui.evolvePrefill?.workspace ?? ui.selectedWorkspaceId ?? "",
 	);
 
 	const parsedCost = $derived.by(() => {
@@ -167,66 +169,32 @@
 				<p class="text-muted-foreground">Loading agents…</p>
 			{:else if agentsError}
 				<p class="text-destructive">{agentsError}</p>
-			{:else if agents.length === 0}
-				<div class="rounded border border-border bg-muted/30 p-3 grid gap-2" data-testid="evolve-no-agents">
-					<p class="text-muted-foreground">No agents yet. You need at least one orchestrator and one solver agent to start an evolution loop.</p>
-					<button
-						type="button"
-						class="text-primary hover:underline text-left"
-						data-testid="evolve-go-library"
-						onclick={() => { ui.sidebarTab = "library"; ui.evolveDialogOpen = false; }}
-					>Open Library to create agents →</button>
-				</div>
 			{:else}
 				<label class="grid gap-1">
 					<span class="text-muted-foreground">orchestrator agent</span>
-					<select
-						bind:value={orchestratorAgentId}
+					<AgentPicker
+						slot="orchestrator"
+						value={orchestratorAgentId}
+						{agents}
+						workspace={dialogWorkspace}
 						disabled={submitting}
-						data-testid="evolve-orchestrator"
-						class="rounded border border-border bg-transparent px-2 py-1"
-					>
-						{#if orchestratorAgents.length === 0}
-							<option value="" disabled>(no orchestrator agents)</option>
-						{:else}
-							{#each orchestratorAgents as a (a.id)}
-								<option value={a.id}>{a.name} · {a.model ?? a.provider}</option>
-							{/each}
-						{/if}
-					</select>
-					{#if orchestratorAgents.length === 0}
-						<button
-							type="button"
-							class="text-primary hover:underline text-left"
-							data-testid="evolve-create-orchestrator"
-							onclick={() => { ui.sidebarTab = "library"; ui.evolveDialogOpen = false; }}
-						>Create one in Library →</button>
-					{/if}
+						testId="evolve-orchestrator"
+						onSelect={(id) => (orchestratorAgentId = id)}
+						onCreated={onAgentCreated}
+					/>
 				</label>
 				<label class="grid gap-1">
 					<span class="text-muted-foreground">solver agent</span>
-					<select
-						bind:value={solverAgentId}
+					<AgentPicker
+						slot="solver"
+						value={solverAgentId}
+						{agents}
+						workspace={dialogWorkspace}
 						disabled={submitting}
-						data-testid="evolve-solver"
-						class="rounded border border-border bg-transparent px-2 py-1"
-					>
-						{#if solverAgents.length === 0}
-							<option value="" disabled>(no solver agents)</option>
-						{:else}
-							{#each solverAgents as a (a.id)}
-								<option value={a.id}>{a.name} · {a.model ?? a.provider}</option>
-							{/each}
-						{/if}
-					</select>
-					{#if solverAgents.length === 0}
-						<button
-							type="button"
-							class="text-primary hover:underline text-left"
-							data-testid="evolve-create-solver"
-							onclick={() => { ui.sidebarTab = "library"; ui.evolveDialogOpen = false; }}
-						>Create one in Library →</button>
-					{/if}
+						testId="evolve-solver"
+						onSelect={(id) => (solverAgentId = id)}
+						onCreated={onAgentCreated}
+					/>
 				</label>
 				<label class="grid gap-1">
 					<span class="text-muted-foreground">iteration budget</span>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Button } from "$lib/components/ui/button";
 	import { Input } from "$lib/components/ui/input";
+	import AgentPicker from "$lib/components/ui/agent-picker/AgentPicker.svelte";
 	import type { Agent, LaunchSpec, PromptListItem } from "$lib/api";
 	import { humanizeApiError } from "$lib/api";
 	import { agentStore } from "$lib/assets/AgentStore";
@@ -372,35 +373,29 @@
 		<div class="grid grid-cols-2 gap-2">
 			<label class="grid gap-1">
 				<span class="text-muted-foreground">Coach (orchestrator) <span class="req">*</span></span>
-				<select
-					bind:value={hireOrchestratorId}
-					class="border-input bg-background h-8 rounded-md border px-2 text-xs"
-					data-testid="wizard-hire-orchestrator"
-				>
-					{#if orchestratorAgents.length === 0}
-						<option value="" disabled>(no orchestrator agents — create one)</option>
-					{:else}
-						{#each orchestratorAgents as a (a.id)}
-							<option value={a.id}>{a.name} · {a.model ?? a.provider}</option>
-						{/each}
-					{/if}
-				</select>
+				<AgentPicker
+					slot="orchestrator"
+					value={hireOrchestratorId}
+					agents={workspaceAgents}
+					workspace={ui.selectedWorkspaceId ?? ""}
+					disabled={submitting}
+					testId="wizard-hire-orchestrator"
+					onSelect={(id) => (hireOrchestratorId = id)}
+					onCreated={(a) => (workspaceAgents = [...workspaceAgents, a])}
+				/>
 			</label>
 			<label class="grid gap-1">
 				<span class="text-muted-foreground">Solver <span class="req">*</span></span>
-				<select
-					bind:value={hireSolverId}
-					class="border-input bg-background h-8 rounded-md border px-2 text-xs"
-					data-testid="wizard-hire-solver"
-				>
-					{#if solverAgents.length === 0}
-						<option value="" disabled>(no solver agents — create one)</option>
-					{:else}
-						{#each solverAgents as a (a.id)}
-							<option value={a.id}>{a.name} · {a.model ?? a.provider}</option>
-						{/each}
-					{/if}
-				</select>
+				<AgentPicker
+					slot="solver"
+					value={hireSolverId}
+					agents={workspaceAgents}
+					workspace={ui.selectedWorkspaceId ?? ""}
+					disabled={submitting}
+					testId="wizard-hire-solver"
+					onSelect={(id) => (hireSolverId = id)}
+					onCreated={(a) => (workspaceAgents = [...workspaceAgents, a])}
+				/>
 			</label>
 		</div>
 		<div class="grid grid-cols-3 gap-2">

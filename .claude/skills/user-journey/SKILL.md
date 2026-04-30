@@ -84,6 +84,34 @@ land in the timeline) and `--out=/tmp/journey<N>-probe.jsonl` so
 stdout stays clean. Headless by default; switch to `--headed` only
 when you need eyes on motion or a focus glitch.
 
+### 1b. Read each screenshot back
+
+Probe screenshots are not just artifacts for the design pass — read
+each one as a vision input the moment it lands and triage what it
+shows alongside the timeline. Console + network errors catch
+*broken wires*; vision catches *wrong-looking surfaces* — misaligned
+cells, wrong tone, cut-off text, a button covered by a tooltip — that
+no log will report.
+
+For each beat in your step file:
+
+1. Capture an element-scoped screenshot (`{ "screenshot": {
+   "selector": "[data-testid=…]", "padding": 16, "path": "…" } }`).
+   `fullPage: true` only when the surface exceeds the viewport.
+2. Use the Read tool on the resulting file — the image returns as a
+   vision input.
+3. Compare against [.claude/reference/design-language.md](../../reference/design-language.md):
+   does the surface match the dashboard's idiom (density, tone scale,
+   typography rhythm, spine accent, subgrid alignment)?
+4. Mismatches that *break* the feature (a covered button, a tooltip
+   pointing at empty space, a popover that escapes its panel) are
+   **functional bugs** — fix in this journey. Pure visual mismatches
+   (wrong tone shade, slightly off padding) are **UX gaps** — list
+   for `/design-critique`.
+
+Reading screenshots is not optional. A journey that's clean in the
+timeline but visually broken still ships a broken dashboard.
+
 ### 2. Triage the timeline
 
 Three filters, in order:

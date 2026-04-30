@@ -21,92 +21,64 @@
  * `tests/dashboard/test_orchestrator.py`.
  */
 
-import { test, expect, type Route } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { test, expect, type Route, type APIRequestContext } from "@playwright/test";
 
-const DATA_DIR = process.env.PW_E2E_DATA_DIR;
-if (!DATA_DIR) {
-	throw new Error(
-		"PW_E2E_DATA_DIR not set — playwright.config.ts must export the e2e data dir to the test process before this spec can plant fixtures.",
-	);
-}
-
-// Plant fixtures inside the auto-bootstrapped `default` workspace rather
-// than minting a new one. The dashboard's URL-based workspace switch
-// goes through workspaceStore.exists() which resolves against the on-
-// disk workspace.json; that path is reliable inside default but flaky
-// for synthesized workspaces depending on backend boot ordering.
+// Plant fixtures via the API rather than via filesystem write so we
+// don't depend on PW_E2E_DATA_DIR aligning with what the backend
+// actually reads (an issue that previously gated this spec). All POSTs
+// hit the same backend the page will hit, so ID strings round-trip.
 const WS_ID = "default";
-const PROMPT_ID = "p-evolve-fixture";
-const PROMPT_VERSION_ID = "pv-evolve-fixture";
-const ORCH_ID = "orch-evolve-fixture";
-const SOLVER_ID = "solver-evolve-fixture";
+const PROMPT_NAME = "evolve test prompt";
+let PROMPT_ID: string;
+let PROMPT_VERSION_ID: string;
+let ORCH_ID: string;
+let SOLVER_ID: string;
 
-test.beforeAll(() => {
-	const wsDir = join(DATA_DIR!, "workspaces", WS_ID);
-	mkdirSync(wsDir, { recursive: true });
+async function plant(req: APIRequestContext): Promise<void> {
+	const promptRes = await req.post(`/api/workspaces/${WS_ID}/prompts`, {
+		data: {
+			name: PROMPT_NAME,
+			body: "You are a concise cube solver. Use the tools.",
+			variables: [],
+		},
+	});
+	if (!promptRes.ok()) throw new Error(`prompt plant failed: ${promptRes.status()} ${await promptRes.text()}`);
+	const prompt = await promptRes.json();
+	PROMPT_ID = prompt.id;
+	PROMPT_VERSION_ID = prompt.head_version_id;
 
-	const promptsDir = join(wsDir, "prompts");
-	mkdirSync(promptsDir, { recursive: true });
-	writeFileSync(
-		join(promptsDir, `${PROMPT_ID}.json`),
-		JSON.stringify({
-			id: PROMPT_ID,
-			name: "evolve test prompt",
-			head_version_id: PROMPT_VERSION_ID,
-			versions: [
-				{
-					id: PROMPT_VERSION_ID,
-					name: "evolve test prompt",
-					body: "You are a concise cube solver. Use the tools.",
-					variables: [],
-					version: 1,
-					parent_version_id: null,
-					created_ns: 100,
-				},
-			],
-		}),
-		"utf-8",
-	);
-
-	const agentsDir = join(wsDir, "agents");
-	mkdirSync(agentsDir, { recursive: true });
-	for (const [id, kind, name] of [
-		[ORCH_ID, "orchestrator", "Orchestrator (fixture)"],
-		[SOLVER_ID, "solver", "Solver (fixture)"],
+	for (const [kind, name] of [
+		["orchestrator", "Orchestrator (fixture)"],
+		["solver", "Solver (fixture)"],
 	] as const) {
-		writeFileSync(
-			join(agentsDir, `${id}.json`),
-			JSON.stringify({
-				id,
+		const agentRes = await req.post(`/api/workspaces/${WS_ID}/agents`, {
+			data: {
 				name,
 				provider: "fake",
 				model: null,
 				tool_set: null,
 				prompt_id: null,
-				default_config: {},
 				kind,
-				created_ns: 0,
-				updated_ns: 0,
-			}),
-			"utf-8",
-		);
+				default_config: {},
+			},
+		});
+		if (!agentRes.ok()) throw new Error(`agent plant failed: ${agentRes.status()} ${await agentRes.text()}`);
+		const agent = await agentRes.json();
+		if (kind === "orchestrator") ORCH_ID = agent.id;
+		else SOLVER_ID = agent.id;
+	}
+}
+
+test.beforeAll(async ({ playwright }) => {
+	const req = await playwright.request.newContext({ baseURL: "http://127.0.0.1:8766" });
+	try {
+		await plant(req);
+	} finally {
+		await req.dispose();
 	}
 });
 
-// Skipped pending an infrastructure fix: the dashboard backend launched
-// by `webServer` in playwright.config.ts does not pick up the
-// `RUBIKS_DATA_DIR` env var the config tries to pass it. Confirmed by
-// hitting `/api/workspaces` from inside the test — it reports the
-// backend's home-directory data store, not the per-run temp dir. As a
-// result, planted prompts/agents under `PW_E2E_DATA_DIR` are invisible
-// to the backend and this spec can't reach the EvolveDialog with the
-// fixture state it needs. The vitest test (`tests/IterationsTab.test.ts`)
-// still exercises the IterationsTab rendering and click handlers; once
-// the webServer env gap is resolved, change this to `test(...)` and the
-// rest of the spec runs unchanged.
-test.skip("evolve dialog → submit → IterationsTab shows the new loop", async ({ page }) => {
+test("evolve dialog → submit → IterationsTab shows the new loop", async ({ page }) => {
 	const fakeLoopId = "loop-fixture-001";
 	const startedNs = Date.now() * 1_000_000;
 	const fakeLoop = {
@@ -179,8 +151,10 @@ test.skip("evolve dialog → submit → IterationsTab shows the new loop", async
 	// fails here rather than as a generic 'submit disabled' timeout.
 	const orch = page.locator('[data-testid="evolve-orchestrator"]');
 	const solver = page.locator('[data-testid="evolve-solver"]');
-	await expect.poll(async () => orch.evaluate((el) => (el as HTMLSelectElement).value)).toBe(ORCH_ID);
-	await expect.poll(async () => solver.evaluate((el) => (el as HTMLSelectElement).value)).toBe(SOLVER_ID);
+	// AgentPicker is a popover trigger (no .value) — assert the trigger
+	// shows the auto-filled agent name.
+	await expect(orch).toContainText("Orchestrator (fixture)");
+	await expect(solver).toContainText("Solver (fixture)");
 
 	// Cost budget is required (no default). Fill it then submit.
 	await page.locator('[data-testid="evolve-cost-budget"]').fill("0.05");
@@ -209,4 +183,111 @@ test.skip("evolve dialog → submit → IterationsTab shows the new loop", async
 	await expect(page.locator(`[data-testid="iterations-loop-${fakeLoopId}"]`)).toBeVisible({
 		timeout: 5000,
 	});
+});
+
+// Pre-AgentPicker bug: agent creation forced the user out of EvolveDialog
+// (the only path was "Open Library to create agents →"). AgentPicker
+// added an inline "+ create" row with a 3-field mini-form. This spec
+// pins that flow: open the picker → type a fresh name → click the
+// create row → fill the form → submit → verify the new agent comes
+// back from /agents and ends up auto-selected for the next /loops POST.
+test("evolve dialog → AgentPicker inline create selects the new agent", async ({ page }) => {
+	const newOrchName = "inline-created-orch";
+	let createdOrchId: string | null = null;
+
+	// Don't intercept /api/workspaces/{ws}/agents — we want the real
+	// backend to persist the new agent so the dialog's auto-fill picks
+	// it up. Capture the id by sniffing the POST response.
+	page.on("response", async (res) => {
+		if (
+			res.url().endsWith(`/api/workspaces/${WS_ID}/agents`) &&
+			res.request().method() === "POST"
+		) {
+			try {
+				const body = await res.json();
+				if (body && typeof body === "object" && "id" in body && body.name === newOrchName) {
+					createdOrchId = body.id as string;
+				}
+			} catch {
+				/* not JSON — ignore */
+			}
+		}
+	});
+
+	// /loops endpoint — same shape as the first test but we just need the
+	// POST body, so a stub 200 with a minimal loop is enough.
+	let postBody: { orchestrator_agent_id?: string } | null = null;
+	await page.route(`**/api/workspaces/${WS_ID}/loops`, (route: Route) => {
+		const req = route.request();
+		if (req.method() === "POST") {
+			postBody = JSON.parse(req.postData() ?? "null");
+			return route.fulfill({
+				status: 200,
+				contentType: "application/json",
+				body: JSON.stringify({
+					id: "loop-stub",
+					workspace: WS_ID,
+					target_prompt_id: PROMPT_ID,
+					orchestrator_agent_id: postBody?.orchestrator_agent_id ?? "",
+					solver_agent_id: SOLVER_ID,
+					iteration_budget: 5,
+					cost_budget_usd: 0.05,
+					session_id: "sess-stub",
+					status: "running",
+					score_target: null,
+					cost_used_usd: 0,
+					tokens_in_total: 0,
+					tokens_out_total: 0,
+					iterations: [],
+					started_ns: Date.now() * 1_000_000,
+					stopped_ns: null,
+					failure_reason: null,
+					stop_reason: null,
+					consecutive_failures: 0,
+				}),
+			});
+		}
+		return route.fulfill({
+			status: 200,
+			contentType: "application/json",
+			body: JSON.stringify([]),
+		});
+	});
+
+	await page.goto(`/?view=prompts`);
+	await page.waitForLoadState("networkidle");
+	await page
+		.locator(`[data-testid="prompt-list-row"][data-prompt-id="${PROMPT_ID}"]`)
+		.click();
+	await page.locator('[data-testid="version-list-evolve"]').click();
+	await expect(page.locator('[data-testid="evolve-dialog"]')).toBeVisible();
+
+	// Open the orchestrator picker and type a name that doesn't match any
+	// existing agent. The "+ create" row should appear.
+	await page.locator('[data-testid="evolve-orchestrator"]').click();
+	const search = page.locator('[data-testid="evolve-orchestrator-search"]');
+	await expect(search).toBeVisible();
+	await search.fill(newOrchName);
+	const createRow = page.locator('[data-testid="evolve-orchestrator-create"]');
+	await expect(createRow).toBeVisible();
+	await createRow.click();
+
+	// Mini-form opens. Name pre-fills with the query. Submit triggers a
+	// POST to /agents and auto-selects the result.
+	await expect(page.locator('[data-testid="evolve-orchestrator-form-name"]')).toHaveValue(newOrchName);
+	await page.locator('[data-testid="evolve-orchestrator-form-submit"]').click();
+
+	// Picker closes on success and trigger now shows the new agent.
+	await expect(page.locator('[data-testid="evolve-orchestrator-search"]')).toHaveCount(0);
+	await expect(page.locator('[data-testid="evolve-orchestrator"]')).toContainText(newOrchName);
+
+	// Submit the loop. The POST must reference the freshly-created agent
+	// — pre-AgentPicker, this scenario was unreachable without leaving
+	// the dialog.
+	await page.locator('[data-testid="evolve-cost-budget"]').fill("0.05");
+	await page.locator('[data-testid="evolve-submit"]').click();
+	await expect(page.locator('[data-testid="evolve-dialog"]')).toHaveCount(0);
+
+	expect(createdOrchId).not.toBeNull();
+	expect(postBody?.orchestrator_agent_id).toBe(createdOrchId);
 });

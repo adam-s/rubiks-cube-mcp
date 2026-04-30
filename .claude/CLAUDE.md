@@ -68,6 +68,11 @@ backend; asset stores + `ui` runes store + localStorage + URL on the
 frontend) are organized, and the rules for choosing where a new field
 should live.
 
+**Design language.** `.claude/reference/design-language.md` — the
+visual idiom (surfaces, tone scale, typography rhythm, density, shared
+patterns). Match the existing vocabulary before introducing a new
+primitive.
+
 **Debug timeline.** `$RUBIKS_DATA_DIR/debug.jsonl` (typically
 `~/.local/share/rubiks-cube-mcp/debug.jsonl`). Mirrored helpers, both
 emitting the same `{ts_ns, src, loc, msg, data}` envelope so a single
