@@ -1120,6 +1120,11 @@ def _make_real_orchestrator_callable() -> OrchestratorCallable:
                 run.log(
                     "model_response",
                     text=resp.text or "",
+                    # Forward streaming-replay chunks if the provider
+                    # supplied them. Empty for non-streaming providers.
+                    # Mirrors the runner.py contract — the EventInspector
+                    # reads either field.
+                    text_chunks=list(resp.text_chunks),
                     in_tokens=resp.in_tokens,
                     out_tokens=resp.out_tokens,
                     cost_delta_usd=cost,

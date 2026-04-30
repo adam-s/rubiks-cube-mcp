@@ -215,6 +215,50 @@ async def test_runner_propagates_thinking_to_model_response_event():
     raise AssertionError("run not found")
 
 
+async def test_runner_round_trips_text_chunks_to_model_response_event():
+    """Streaming-replay regression: when the provider populates
+    `ProviderResponse.text_chunks` (the ordered list of partial-text
+    deltas captured while the response streamed in), the runner must
+    log them on the `model_response` event so the EventInspector can
+    surface a "streamed in N chunks" badge and (in the future) replay
+    the response chunk-by-chunk.
+
+    Pre-fix the runner had no `text_chunks` field at all on the
+    event; downstream consumers had no way to tell streaming from
+    one-shot.
+    """
+    import observe
+
+    script = [
+        ProviderResponse(
+            text="hello world",
+            text_chunks=["hello ", "world"],
+            stop_reason="end_turn",
+            in_tokens=2,
+            out_tokens=2,
+        ),
+    ]
+    runner = Runner(budget=Budget(cap_usd=1.0))
+    cfg = RunConfig(provider=FakeProvider(script), max_turns=2)
+    async with in_process_mcp_session() as session:
+        result = await runner.run(cfg, session)
+
+    for s in observe.list_sessions("default"):
+        for r in observe.list_runs("default", s["session_id"]):
+            if r["run_id"] == result.run_id:
+                events = observe.read_events("default", s["session_id"], r["run_id"])
+                mr = [e for e in events if e["kind"] == "model_response"]
+                assert mr, "expected a model_response event"
+                assert mr[0]["text"] == "hello world"
+                # The chunks must round-trip in order, concatenating to
+                # the final text. An empty list would indicate the
+                # field was dropped on the wire.
+                assert mr[0]["text_chunks"] == ["hello ", "world"]
+                assert "".join(mr[0]["text_chunks"]) == mr[0]["text"]
+                return
+    raise AssertionError("run not found")
+
+
 async def test_runner_emits_model_response_events():
     """Multi-turn fake provider should produce model_response events."""
     import observe

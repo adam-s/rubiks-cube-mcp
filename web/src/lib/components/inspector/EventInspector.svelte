@@ -99,8 +99,26 @@
 		{/if}
 
 		{#if typeof event.text === "string" && event.text.length > 0}
+			{@const chunks = (event as unknown as { text_chunks?: unknown }).text_chunks}
+			{@const chunkCount = Array.isArray(chunks) ? chunks.length : 0}
 			<div data-testid="event-inspector-text">
-				<div class="block-lbl">model text</div>
+				<div class="block-lbl">
+					<span>model text</span>
+					{#if chunkCount > 1}
+						<!-- Streaming-replay badge: lets the user know the
+						     response arrived in N chunks rather than as one
+						     final blob. The chunks themselves are stored
+						     in the JSONL (text_chunks); a future "play
+						     stream" toggle can replay them chunk-by-chunk
+						     for the live-feel experience. -->
+						<span
+							class="stream-badge"
+							title="Response streamed in {chunkCount} chunks"
+							data-testid="event-inspector-stream-badge"
+						>· streamed in {chunkCount} chunks</span>
+					{/if}
+					<span class="text-meta" title="Character count">· {event.text.length} chars</span>
+				</div>
 				<pre class="mono">{event.text}</pre>
 			</div>
 		{/if}
@@ -159,4 +177,17 @@
 	}
 	/* All event-facts styling lives in the global `.dash-ins .grid`
 	   skeleton (app.css) — including the data-sev coloring on dd cells. */
+	.stream-badge {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		color: var(--accent, var(--text-secondary));
+		font-weight: 500;
+		margin-left: 4px;
+	}
+	.text-meta {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		color: var(--text-muted);
+		margin-left: 4px;
+	}
 </style>

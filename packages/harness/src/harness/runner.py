@@ -188,6 +188,13 @@ class Runner:
                     "model_response",
                     turn=turns,
                     text=resp.text or "",
+                    # Streaming-replay chunks. Empty list when the
+                    # provider didn't stream (or chose not to surface
+                    # chunks); concatenated, this equals `text`. The
+                    # EventInspector reads either field — `text` for
+                    # a static post-run view, `text_chunks` for the
+                    # "watch the response build" replay.
+                    text_chunks=list(resp.text_chunks),
                     thinking=resp.thinking,
                     stop_reason=resp.stop_reason,
                     in_tokens=resp.in_tokens,
