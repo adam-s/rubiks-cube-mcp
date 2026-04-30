@@ -23,6 +23,10 @@ web/scripts/_states/
 web/test-results/
 docs/temp/
 
+# Skill scratch — user-journey screenshots, playwright-mcp traces, etc.
+journey-*.png
+.playwright-mcp/
+
 # Editor / OS
 .DS_Store
 .vscode/
