@@ -362,17 +362,20 @@ body {
 	flex: 1 1 auto;
 	overflow-y: auto;
 	display: grid;
-	/* Dedicated [pill] track so the loop / orch attribution sits in
-	   its own cell rather than overflowing into the [verdict] cell.
-	   `auto` collapses to 0 in rows without a pill, so non-loop rows
-	   read the same as before. */
+	/* Dedicated tracks so each peer cell aligns across the full list
+	   (verdict, tokens, cost, turns, age all share their x-position).
+	   `auto` collapses to 0 in rows without that cell, so the rhythm
+	   stays consistent whether or not a row has a pill or any
+	   particular metric. */
 	grid-template-columns:
 		[rail] 2px
 		[icon] 12px
 		[label] minmax(0, 1fr)
 		[pill] auto
 		[verdict] auto
-		[metric] auto
+		[tokens] auto
+		[cost] auto
+		[turns] auto
 		[age] auto;
 	grid-auto-rows: max-content;
 	align-content: start;
@@ -427,12 +430,24 @@ body {
 .dash-runrow .verdict[data-verdict="abandoned"] { color: var(--status-warn); }
 .dash-runrow .verdict[data-verdict="cancelled"] { color: var(--status-cancel); }
 .dash-runrow .verdict[data-verdict="error"] { color: var(--status-error); }
-.dash-runrow .metric {
-	grid-column: metric;
+/* Three peer cells for run totals — tokens, cost, turns. Each lives
+   in its own grid track so columns align across every row in the
+   list (subgrid on .dash-runrow does the alignment). Tabular nums
+   keep digits monospaced so e.g. 6.5k / 12.0k / 100k align by digit
+   position, the spreadsheet idiom the user asked for. */
+.dash-runrow .tokens,
+.dash-runrow .cost,
+.dash-runrow .turns {
 	font-family: var(--font-mono);
-	font-size: 11px; color: var(--text-secondary); white-space: nowrap;
+	font-size: 11px;
+	color: var(--text-secondary);
+	white-space: nowrap;
 	justify-self: end;
+	font-variant-numeric: tabular-nums slashed-zero;
 }
+.dash-runrow .tokens { grid-column: tokens; }
+.dash-runrow .cost   { grid-column: cost; }
+.dash-runrow .turns  { grid-column: turns; color: var(--text-muted); }
 .dash-runrow .age {
 	grid-column: age;
 	font-family: var(--font-mono);
@@ -440,6 +455,18 @@ body {
 	white-space: nowrap;
 }
 .dash-runrow .verdict { white-space: nowrap; }
+/* Indent solver rows nested under an orchestrator. The 14px shift on
+   the icon column visually subordinates the row without breaking
+   the subgrid (the icon cell still aligns at its column edge — the
+   padding pushes the icon's content, not the cell's grid line). */
+.dash-runrow[data-depth="1"] .icon { padding-left: 14px; }
+.dash-runrow[data-depth="1"] .lbl  { color: var(--text-secondary); }
+/* Rollup orchestrator row — slightly bolder labels so the
+   parent of a loop reads as a header row to the eye. */
+.dash-runrow[data-rollup="true"] .lbl { color: var(--text-primary); font-weight: 500; }
+.dash-runrow[data-rollup="true"] .tokens,
+.dash-runrow[data-rollup="true"] .cost,
+.dash-runrow[data-rollup="true"] .turns { color: var(--text-primary); }
 
 	/* Top application bar.
 	   Owns its own stacking context above the sidebar's z-50 (Tailwind

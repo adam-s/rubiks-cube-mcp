@@ -171,3 +171,73 @@ test("delete-run from inspector removes the row from the sidebar", async ({ page
 
 	await expect(row).toBeHidden({ timeout: 5_000 });
 });
+
+test("a 4-run loop renders 1 row collapsed and 4 rows expanded with click-focus at both depths", async ({ page, request }) => {
+	// pre-fix: an orchestrator + 3 solver runs sharing a loop_id rendered
+	// as 4 sibling rows scattered chronologically. Today they collapse
+	// into a single RunListItem with a chevron; expanding shows the
+	// solvers indented under the orchestrator.
+	//
+	// The test seeds a private workspace via the API (instead of using
+	// `default`) so an unrelated parallel run can't pollute the row
+	// count. Cleanup is best-effort in finally{}.
+	const ws = `journey-loop-${Date.now()}`;
+	const cleanup = async () => {
+		try { await request.delete(`/api/workspaces/${ws}`); } catch { /* ignore */ }
+	};
+
+	try {
+		await request.post("/api/workspaces", { data: { id: ws, name: ws } });
+
+		// Seed 4 runs all sharing loop_id=L1: one orchestrator + three solvers.
+		// Use the fake provider so launches are free and deterministic.
+		const launches: { run_id: string }[] = [];
+		for (let i = 0; i < 4; i++) {
+			const kind = i === 0 ? "orchestrator" : "solver";
+			const r = await request.post(`/api/workspaces/${ws}/runs`, {
+				data: {
+					provider: "fake",
+					fake_scenario: "perfect",
+					fake_seed: 100 + i,
+					run_meta: { loop_id: "L1", kind, iteration_index: i },
+				},
+			});
+			expect(r.status(), await r.text()).toBe(200);
+			const body = (await r.json()) as Array<{ run_id: string }>;
+			launches.push(body[0]);
+			await waitForRunDrained(request, body[0].run_id);
+		}
+
+		await page.goto(`/?workspace=${ws}&view=timeline`);
+		const list = page.locator('[data-testid="run-list"]');
+		await list.waitFor({ state: "visible", timeout: 10_000 });
+
+		// Wait for the seeded runs to appear in the list at all.
+		await expect.poll(
+			async () => list.locator('[data-testid="run-row"]').count(),
+			{ timeout: 10_000, message: "seeded runs never appeared in the list" },
+		).toBeGreaterThan(0);
+
+		// Collapsed: only the orchestrator's row is visible (1 row).
+		// The three solvers are hidden until the chevron is clicked.
+		await expect(list.locator('[data-testid="run-row"]')).toHaveCount(1, { timeout: 5_000 });
+		const toggle = list.locator('[data-testid="run-row-toggle"]');
+		await expect(toggle).toBeVisible();
+
+		// Click the chevron — solvers expand. 1 orch + 3 solvers = 4 rows.
+		await toggle.click();
+		await expect(list.locator('[data-testid="run-row"]')).toHaveCount(4, { timeout: 5_000 });
+
+		// Click the second solver row's body. Its run id should become
+		// the focused selection (URL hydrates the `run` query param).
+		const secondSolver = launches[2];
+		const solverRow = list.locator(`[data-testid="run-row"][data-run-id="${secondSolver.run_id}"]`);
+		await solverRow.click();
+		await expect.poll(
+			() => new URL(page.url()).searchParams.get("run"),
+			{ timeout: 5_000, message: "click on indented solver row didn't focus its run" },
+		).toBe(secondSolver.run_id);
+	} finally {
+		await cleanup();
+	}
+});

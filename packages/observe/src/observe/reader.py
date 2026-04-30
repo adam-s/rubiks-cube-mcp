@@ -74,6 +74,8 @@ def _summarize(p) -> dict[str, Any]:
     meta: dict[str, Any] = {}
     cost_usd = 0.0
     turns = 0
+    tokens_in = 0
+    tokens_out = 0
     for line in p.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
@@ -107,6 +109,11 @@ def _summarize(p) -> dict[str, Any]:
                 cost_usd += float(obj.get("cost_delta_usd") or 0.0)
             except (TypeError, ValueError):
                 pass
+            try:
+                tokens_in += int(obj.get("in_tokens") or 0)
+                tokens_out += int(obj.get("out_tokens") or 0)
+            except (TypeError, ValueError):
+                pass
         elif kind == "provider_summary":
             t = obj.get("num_turns")
             if isinstance(t, int) and t > turns:
@@ -115,11 +122,21 @@ def _summarize(p) -> dict[str, Any]:
                 cost_usd += float(obj.get("total_cost_usd") or 0.0)
             except (TypeError, ValueError):
                 pass
+            try:
+                tokens_in += int(obj.get("in_tokens") or 0)
+                tokens_out += int(obj.get("out_tokens") or 0)
+            except (TypeError, ValueError):
+                pass
     # Surface aggregates inside `meta` so the sidebar's RunRow (which already
     # reads `meta.cost_usd` / `meta.n_turns`) lights up without per-row API
-    # calls. Same JSONL scan, just more accumulators.
+    # calls. Same JSONL scan, just more accumulators. The token accumulators
+    # mirror the cost ones — a `model_response` with paired `in_tokens` /
+    # `out_tokens` from harness.runner, plus the `provider_summary` rollup
+    # for fake/Claude-Code paths that emit a single end-of-run total.
     meta["cost_usd"] = cost_usd
     meta["n_turns"] = turns
+    meta["tokens_in"] = tokens_in
+    meta["tokens_out"] = tokens_out
     return {"run_id": rid, "started_ns": started_ns, "status": status, "n_events": n, "meta": meta}
 
 

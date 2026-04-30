@@ -4,7 +4,8 @@
 	import { ui } from "$lib/stores/ui.svelte";
 	import type { WorkspaceSocket } from "$lib/realtime/socket.svelte";
 	import ActiveRunsStrip from "./ActiveRunsStrip.svelte";
-	import RunRow from "./RunRow.svelte";
+	import RunListItem from "./RunListItem.svelte";
+	import { groupByLoop } from "./groupRuns";
 	import WorkspaceTree from "$lib/components/library/WorkspaceTree.svelte";
 	import { TabStrip } from "$lib/components/ui/tab-strip";
 
@@ -79,7 +80,8 @@
 {/if}
 
 <aside
-	class="bg-card fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r transform transition-transform duration-200 lg:static lg:translate-x-0"
+	class="bg-card fixed inset-y-0 left-0 z-50 flex flex-col border-r transform transition-transform duration-200 lg:static lg:translate-x-0"
+	style="width: {ui.sidebarWidth}px; min-width: 260px;"
 	class:translate-x-0={ui.mobileNavOpen}
 	class:-translate-x-full={!ui.mobileNavOpen}
 	data-testid="sidebar"
@@ -110,12 +112,8 @@
 			{:else}
 				{#each buckets as b (b.label)}
 					<div class="bucket-lbl">{b.label}</div>
-					{#each b.items as r (r.run_id)}
-						<RunRow
-							run={r}
-							active={ui.focused?.kind === "run" && ui.focused.id === r.run_id}
-							live={ui.activeRuns.has(r.run_id)}
-						/>
+					{#each groupByLoop(b.items) as g (g.kind === "loop" ? g.orchestrator.run_id : g.run.run_id)}
+						<RunListItem group={g} />
 					{/each}
 				{/each}
 			{/if}

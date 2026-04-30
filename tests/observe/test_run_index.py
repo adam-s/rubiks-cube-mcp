@@ -87,9 +87,15 @@ def test_rebuild_matches_replay(ws, tmp_path, monkeypatch):
     p.write_text(
         json.dumps({"ts_ns": 1, "kind": "run_start", "run_id": "rich", "meta": rich_meta})
         + "\n"
-        + json.dumps({"ts_ns": 2, "kind": "model_response", "turn": 3, "cost_delta_usd": 0.0007})
+        + json.dumps({
+            "ts_ns": 2, "kind": "model_response", "turn": 3,
+            "cost_delta_usd": 0.0007, "in_tokens": 400, "out_tokens": 100,
+        })
         + "\n"
-        + json.dumps({"ts_ns": 3, "kind": "model_response", "turn": 5, "cost_delta_usd": 0.0013})
+        + json.dumps({
+            "ts_ns": 3, "kind": "model_response", "turn": 5,
+            "cost_delta_usd": 0.0013, "in_tokens": 600, "out_tokens": 200,
+        })
         + "\n"
         + json.dumps({"ts_ns": 4, "kind": "run_end", "status": "completed"})
         + "\n"
@@ -118,6 +124,12 @@ def test_rebuild_matches_replay(ws, tmp_path, monkeypatch):
     # Roll-up arithmetic must survive rebuild.
     assert meta["n_turns"] == 5
     assert abs(meta["cost_usd"] - 0.0020) < 1e-9
+    # Token totals were added so the sidebar's run-list can show
+    # tokens per row alongside cost; pre-fix they were absent from
+    # the index and the column read as "—" for every run, even when
+    # the JSONL had real in_tokens/out_tokens on every model_response.
+    assert meta["tokens_in"] == 1000
+    assert meta["tokens_out"] == 300
 
 
 def test_rebuild_handles_active_runs_without_terminal_event(ws):
