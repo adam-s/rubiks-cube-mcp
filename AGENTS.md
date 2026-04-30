@@ -184,12 +184,17 @@ process). Idempotent — safe to call repeatedly.
 
 ```
 WS /ws/workspaces/{ws}                      # lifecycle: run_started / run_ended / run_cancelled /
-                                            #            prompt_changed / agent_changed /
+                                            #            prompt_changed / prompt_deleted /
+                                            #            agent_changed / agent_deleted /
                                             #            loop_started / loop_iteration_started /
                                             #            loop_iteration_completed /
                                             #            loop_spend_updated / loop_ended
 WS /ws/workspaces/{ws}/sessions/{sid}       # full event stream for a session (run_start, tool calls, run_end)
 ```
+
+`prompt_deleted` / `agent_deleted` carry the deleted id — clients with that
+id pinned (an open inspector, an active selection) need to clear it before
+their next fetch or the request will 404.
 
 Subscribe to the workspace socket if you want CRUD broadcasts (any
 client mutation lands here within ~5 ms). `loop_spend_updated` is
@@ -305,17 +310,33 @@ sideways.
 **Player-piano tools** (drive the open dashboard tab):
 
 ```text
+# navigation + selection
+ui_set_workspace(ws)
 ui_navigate_to_run(ws, session_id, run_id)
 ui_navigate_to_prompt(ws, prompt_id, version_id?)
+ui_set_active_prompt(ws, prompt_id, version_id?)        # focus a prompt without view switch
 ui_set_view_mode("timeline" | "prompts")
-ui_set_workspace(ws)
+ui_set_sidebar_tab("runs" | "library")
+ui_set_vd_tab("body" | "runs" | "diff" | "iterations") # VersionDetail inner tab
 ui_set_compare(ws, prompt_id, version_a, version_b)
+
+# event focus + playback
+ui_focus_event(event_id)                                # scroll/highlight a single event
+ui_scrub_to(t)                                          # move playhead in the active run
+ui_set_playing(playing)                                 # play/pause the player
+
+# dialogs + introspection
+ui_open_dialog(name)   /  ui_close_dialog(name)         # wizard, evolve, settings, ...
+ui_get_state()                                          # read current ui store snapshot
 ```
 
 Each player-piano call publishes one command to `/ws/ui`. Every open
 dashboard tab applies it through the `ui` setter cascade, so all
 existing invariants (selection clears on workspace switch, playback
 resets on run change, view-mode URL sync) are preserved automatically.
+`ui_get_state()` is the round-trip — call it to *read* the dashboard's
+current selection / view / playback state before deciding what to push
+next, instead of guessing.
 
 ### `wait_run` — the missing ergonomic
 
@@ -411,15 +432,21 @@ done
 
 ### Pick a sensible default model per provider
 
-| Provider | Default model |
-|---|---|
-| `openai` | `gpt-4o-mini` |
-| `claude_code` | `claude-sonnet-4-5` |
-| `fake` | omit (none) |
+There is no hardcoded backend default — the dashboard reads
+`workspace.default_model` and falls back to whatever the caller passes.
+Suggested cheap-and-fast defaults when you have to pick one:
 
-The wizard auto-fills these. Outside the wizard, prefer them too —
-the workspace-default override above means stale values survive in
-surprising places.
+| Provider      | Suggested model                                |
+|---------------|------------------------------------------------|
+| `openai`      | `gpt-4o-mini`                                  |
+| `claude_code` | `claude-haiku-4-5` (or current cheapest Haiku) |
+| `fake`        | omit (none)                                    |
+
+Anthropic model names roll forward; check the model registry endpoint
+(`GET /api/models`) for what's actually live before defaulting. The
+workspace-default override means a stale value can survive in
+surprising places — when in doubt, pass `model` explicitly in the
+launch body.
 
 ### Bulk-clean test workspaces
 
@@ -472,8 +499,9 @@ These mistakes are easy to make and harm the user's environment:
    `run_start` to JSONL. Retry briefly (the dashboard frontend uses a
    1.5 s exponential budget, mirror that pattern).
 4. **`make test`** runs the Python suite; **`cd web && pnpm test`**
-   runs Vitest; **`web/scripts/_iter/`** holds Playwright probes for
-   end-to-end flows.
+   runs Vitest; **`web/scripts/probe.mjs`** drives Playwright against
+   a running dashboard, with **`web/scripts/_steps/`** holding the
+   journey configs / scratch artifacts the probe consumes and writes.
 
 ## Conventions for files you create
 
