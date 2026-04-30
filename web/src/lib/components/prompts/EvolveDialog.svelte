@@ -154,92 +154,115 @@
 	open={ui.evolveDialogOpen}
 	onOpenChange={(v) => (ui.evolveDialogOpen = v)}
 >
-	<Dialog.Content class="sm:max-w-sm" data-testid="evolve-dialog">
+	<Dialog.Content class="sm:max-w-lg" data-testid="evolve-dialog">
 		<Dialog.Header>
-			<Dialog.Title>Evolve prompt</Dialog.Title>
-			{#if ui.evolvePrefill?.prompt_name}
-				<Dialog.Description class="text-xs text-muted-foreground truncate" data-testid="evolve-prompt-name">
-					{ui.evolvePrefill.prompt_name}
-				</Dialog.Description>
-			{/if}
+			<Dialog.Title>Hire a coach to improve this prompt</Dialog.Title>
+			<Dialog.Description class="text-xs text-muted-foreground" data-testid="evolve-prompt-name">
+				{#if ui.evolvePrefill?.prompt_name}
+					An orchestrator agent will rewrite <span class="text-foreground">{ui.evolvePrefill.prompt_name}</span>
+					iteration by iteration, scored by a solver, until it hits your budget or score target.
+				{:else}
+					An orchestrator agent will rewrite this prompt iteration by iteration,
+					scored by a solver, until it hits your budget or score target.
+				{/if}
+			</Dialog.Description>
 		</Dialog.Header>
 
-		<div class="grid gap-3 text-xs">
+		<div class="grid gap-4">
 			{#if loadingAgents}
-				<p class="text-muted-foreground">Loading agents…</p>
+				<p class="text-xs text-muted-foreground">Loading agents…</p>
 			{:else if agentsError}
-				<p class="text-destructive">{agentsError}</p>
+				<p class="text-xs text-destructive">{agentsError}</p>
 			{:else}
-				<label class="grid gap-1">
-					<span class="text-muted-foreground">orchestrator agent</span>
-					<AgentPicker
-						slot="orchestrator"
-						value={orchestratorAgentId}
-						{agents}
-						workspace={dialogWorkspace}
-						disabled={submitting}
-						testId="evolve-orchestrator"
-						onSelect={(id) => (orchestratorAgentId = id)}
-						onCreated={onAgentCreated}
-					/>
-				</label>
-				<label class="grid gap-1">
-					<span class="text-muted-foreground">solver agent</span>
-					<AgentPicker
-						slot="solver"
-						value={solverAgentId}
-						{agents}
-						workspace={dialogWorkspace}
-						disabled={submitting}
-						testId="evolve-solver"
-						onSelect={(id) => (solverAgentId = id)}
-						onCreated={onAgentCreated}
-					/>
-				</label>
-				<label class="grid gap-1">
-					<span class="text-muted-foreground">iteration budget</span>
-					<Input
-						type="number"
-						min="1"
-						max="100"
-						bind:value={iterationBudget}
-						disabled={submitting}
-						data-testid="evolve-iter-budget"
-					/>
-				</label>
-				<label class="grid gap-1">
-					<span class="text-muted-foreground">cost budget (USD) — required</span>
-					<Input
-						type="number"
-						step="0.001"
-						min="0.001"
-						placeholder="0.50"
-						bind:value={costBudget}
-						disabled={submitting}
-						data-testid="evolve-cost-budget"
-					/>
-					<span class="text-muted-foreground text-[10px]">
-						No default. Loop terminates when cumulative spend hits this
-						value. The TopBar STOP-ALL button is reachable at any time
-						if you change your mind.
-					</span>
-				</label>
-				<label class="grid gap-1">
-					<span class="text-muted-foreground">score target (optional, 0–1)</span>
-					<Input
-						type="number"
-						step="0.01"
-						min="0"
-						max="1"
-						placeholder="—"
-						bind:value={scoreTarget}
-						disabled={submitting}
-						data-testid="evolve-score-target"
-					/>
-				</label>
+				<!-- Section 1 — Who does the work. Two roles, side-by-side
+				     because they're paired and read as one decision. -->
+				<section class="grid gap-2">
+					<h3 class="section-title">Who runs the loop</h3>
+					<div class="grid grid-cols-2 gap-3">
+						<label class="field">
+							<span class="field-label">Coach</span>
+							<AgentPicker
+								slot="orchestrator"
+								value={orchestratorAgentId}
+								{agents}
+								workspace={dialogWorkspace}
+								disabled={submitting}
+								testId="evolve-orchestrator"
+								onSelect={(id) => (orchestratorAgentId = id)}
+								onCreated={onAgentCreated}
+							/>
+							<span class="field-hint">rewrites the prompt</span>
+						</label>
+						<label class="field">
+							<span class="field-label">Solver</span>
+							<AgentPicker
+								slot="solver"
+								value={solverAgentId}
+								{agents}
+								workspace={dialogWorkspace}
+								disabled={submitting}
+								testId="evolve-solver"
+								onSelect={(id) => (solverAgentId = id)}
+								onCreated={onAgentCreated}
+							/>
+							<span class="field-hint">runs the prompt, gives a score</span>
+						</label>
+					</div>
+				</section>
+
+				<!-- Section 2 — Budget. Three numeric fields in one row.
+				     Cost cap is the only required one; iterations defaults
+				     to 5 and score target is optional. -->
+				<section class="grid gap-2">
+					<h3 class="section-title">When the loop should stop</h3>
+					<div class="grid grid-cols-3 gap-3">
+						<label class="field">
+							<span class="field-label">Iterations</span>
+							<Input
+								type="number"
+								min="1"
+								max="100"
+								bind:value={iterationBudget}
+								disabled={submitting}
+								data-testid="evolve-iter-budget"
+							/>
+							<span class="field-hint">max rewrite cycles</span>
+						</label>
+						<label class="field">
+							<span class="field-label">Cost cap (USD) <span class="req">*</span></span>
+							<Input
+								type="number"
+								step="0.001"
+								min="0.001"
+								placeholder="0.50"
+								bind:value={costBudget}
+								disabled={submitting}
+								data-testid="evolve-cost-budget"
+							/>
+							<span class="field-hint">stops when spend hits this</span>
+						</label>
+						<label class="field">
+							<span class="field-label">Score target</span>
+							<Input
+								type="number"
+								step="0.01"
+								min="0"
+								max="1"
+								placeholder="—"
+								bind:value={scoreTarget}
+								disabled={submitting}
+								data-testid="evolve-score-target"
+							/>
+							<span class="field-hint">stop early if reached (0–1)</span>
+						</label>
+					</div>
+					<p class="footnote">
+						You can hit STOP-ALL in the top bar at any time.
+					</p>
+				</section>
 
 				{#if error}
-					<p class="text-destructive" data-testid="evolve-error">{error}</p>
+					<p class="text-xs text-destructive" data-testid="evolve-error">{error}</p>
 				{/if}
 			{/if}
 		</div>
@@ -259,11 +282,45 @@
 					!solverAgentId}
 				title={submitting ? "Starting…" :
 					loadingAgents ? "Loading agents…" :
-					!orchestratorAgentId ? "Select an orchestrator agent" :
-					!solverAgentId ? "Select a solver agent" :
-					parsedCost === null ? "Enter a valid cost budget (> 0)" : ""}
+					!orchestratorAgentId ? "Pick a coach" :
+					!solverAgentId ? "Pick a solver" :
+					parsedCost === null ? "Set a cost cap (> $0)" : ""}
 				data-testid="evolve-submit"
-			>{submitting ? "Starting…" : "Start loop"}</Button>
+			>{submitting ? "Starting…" : "Hire & start"}</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
+
+<style>
+	.section-title {
+		margin: 0;
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+		text-transform: lowercase;
+		letter-spacing: 0.04em;
+		color: var(--text-muted);
+	}
+	.field {
+		display: grid;
+		gap: 4px;
+		min-width: 0;
+	}
+	.field-label {
+		font-size: 11px;
+		color: var(--text-secondary);
+	}
+	.field-hint {
+		font-size: 10px;
+		color: var(--text-muted);
+		line-height: 1.3;
+	}
+	.req { color: var(--status-error); margin-left: 1px; }
+	.footnote {
+		margin: 0;
+		padding: 6px 8px;
+		font-size: 10.5px;
+		color: var(--text-muted);
+		line-height: 1.4;
+		border-left: 2px solid var(--border-soft);
+	}
+</style>
