@@ -32,6 +32,13 @@
 	const agentName = $derived(typeof meta.agent_name === "string" ? meta.agent_name : null);
 	const costRaw = $derived(typeof meta.cost_usd === "number" ? (meta.cost_usd as number) : null);
 	const turnsRaw = $derived(typeof meta.n_turns === "number" ? (meta.n_turns as number) : null);
+	// Loop attribution. Two flavors: orchestrator runs (kind ===
+	// "orchestrator" — short LLM call writing the next prompt body)
+	// and solver runs (the cube-solving sub-run launched by the loop).
+	// Rendering both with a `loop` pill — orchestrator runs get an
+	// extra subtle "orch" affix so they read distinctly in the list.
+	const loopId = $derived(typeof meta.loop_id === "string" ? meta.loop_id : null);
+	const loopKind = $derived(meta.kind === "orchestrator" ? "orch" : null);
 
 	const label = $derived.by(() => {
 		if (model) return model;
@@ -67,7 +74,37 @@
 	<span class="rail" aria-hidden="true"></span>
 	<span class="icon"><Icon style="color: {iconColor}; width: 12px; height: 12px;" /></span>
 	<span class="lbl">{label}</span>
+	{#if loopId}
+		<span
+			class="loop-pill"
+			data-orch={loopKind === "orch"}
+			title={loopKind === "orch"
+				? "Orchestrator run — generated this iteration's prompt"
+				: "Solver run — launched by an evolution loop"}
+		>{loopKind === "orch" ? "loop · orch" : "loop"}</span>
+	{/if}
 	<span class="verdict" data-verdict={verdict}>{verdict}</span>
 	<span class="metric">{metric ?? ""}</span>
 	<span class="age">{run.started_ns ? timeago(run.started_ns) : ""}</span>
 </button>
+
+<style>
+	.loop-pill {
+		display: inline-flex;
+		align-items: center;
+		padding: 0 6px;
+		height: 14px;
+		border-radius: 3px;
+		font-family: "JetBrains Mono", ui-monospace, monospace;
+		font-size: 9px;
+		color: var(--text-muted);
+		border: 1px solid var(--border-soft);
+		text-transform: lowercase;
+		letter-spacing: 0.04em;
+		flex: 0 0 auto;
+	}
+	.loop-pill[data-orch="true"] {
+		color: var(--accent, var(--text-secondary));
+		border-color: var(--accent, var(--border));
+	}
+</style>

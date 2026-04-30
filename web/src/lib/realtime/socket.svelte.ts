@@ -2,14 +2,16 @@ import {
 	wsWorkspaceUrl,
 	wsUiUrl,
 	wsUrl,
+	type ActiveLoopMeta,
 	type ActiveRunMeta,
 	type RealtimeMessage,
 	type RecentRun,
 	type RunEvent,
 } from "$lib/api";
+import { evolutionStore } from "$lib/assets/EvolutionStore";
 import { runStore } from "$lib/assets/RunStore";
 import { invalidate } from "$lib/stores/invalidate.svelte";
-import { ui } from "$lib/stores/ui.svelte";
+import { ui, type LoopMeta } from "$lib/stores/ui.svelte";
 import { applyUiCommand, type UiCommand } from "$lib/realtime/uiCommands";
 
 export type SocketStatus = "idle" | "connecting" | "live" | "reconnecting" | "closed";
@@ -147,6 +149,11 @@ export function createSessionSocket(workspace: string, session: string): Session
 			case "prompt_deleted":
 			case "agent_changed":
 			case "agent_deleted":
+			case "loop_started":
+			case "loop_iteration_started":
+			case "loop_iteration_completed":
+			case "loop_spend_updated":
+			case "loop_ended":
 			case "resume_start":
 			case "resume_end":
 			case "resync":
@@ -271,9 +278,14 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 		// has switched to B and overwrite B's runs into ui.activeRuns. Gate the
 		// write on ui.selectedWorkspaceId still matching this socket's workspace.
 		try {
-			const [rs, active] = await Promise.all([
+			const [rs, active, activeLoops] = await Promise.all([
 				runStore.recent(workspace, 50),
 				runStore.active(),
+				// Cross-workspace — the loop set lives globally because the
+				// kill switch + spend chip span every workspace. Errors are
+				// non-fatal: missing loops on reconnect just mean the next
+				// `loop_*` event will fill the map back in.
+				evolutionStore.active().catch(() => [] as ActiveLoopMeta[]),
 			]);
 			// Only write into shared ui.activeRuns if this socket's workspace
 			// is still the selected one. recent[] is local to this socket so
@@ -290,6 +302,25 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 				if (a.workspace === workspace) next.set(a.run_id, a);
 			}
 			ui.activeRuns = next;
+
+			// Rebuild ui.activeLoops from /api/loops/active. Every loop is
+			// represented globally (cross-workspace) so a single rebuild
+			// here covers reconnect-while-loops-are-running cases for any
+			// workspace. The map is keyed by loop_id, not workspace.
+			const nextLoops = new Map<string, LoopMeta>();
+			for (const lp of activeLoops) {
+				nextLoops.set(lp.loop_id, {
+					loop_id: lp.loop_id,
+					workspace: lp.workspace,
+					target_prompt_id: lp.target_prompt_id,
+					iteration: lp.iteration,
+					iteration_budget: lp.iteration_budget,
+					cost_used_usd: lp.cost_used_usd,
+					cost_budget_usd: lp.cost_budget_usd,
+					last_score: lp.score,
+				});
+			}
+			ui.activeLoops = nextLoops;
 		} catch {
 			/* ignore */
 		}
@@ -385,6 +416,68 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 			ui.bumpReload();
 		} else if (msg.type === "agent_changed") {
 			invalidate.agents.bump(msg.workspace);
+			ui.bumpReload();
+		} else if (msg.type === "loop_started") {
+			// `iteration: -1` until the first iteration starts — distinguishes
+			// "loop is queued" from "loop is mid-iteration N" in chrome.
+			const next = new Map(ui.activeLoops);
+			next.set(msg.loop_id, {
+				loop_id: msg.loop_id,
+				workspace,
+				target_prompt_id: msg.target_prompt_id,
+				iteration: -1,
+				iteration_budget: msg.iteration_budget,
+				cost_used_usd: 0,
+				cost_budget_usd: msg.cost_budget_usd,
+				last_score: null,
+			});
+			ui.activeLoops = next;
+		} else if (msg.type === "loop_iteration_started") {
+			const cur = ui.activeLoops.get(msg.loop_id);
+			if (cur) {
+				const next = new Map(ui.activeLoops);
+				next.set(msg.loop_id, {
+					...cur,
+					iteration: msg.iteration,
+					cost_used_usd: msg.cost_used_usd,
+					cost_budget_usd: msg.cost_budget_usd,
+				});
+				ui.activeLoops = next;
+			}
+		} else if (msg.type === "loop_iteration_completed") {
+			const cur = ui.activeLoops.get(msg.loop_id);
+			if (cur) {
+				const next = new Map(ui.activeLoops);
+				next.set(msg.loop_id, {
+					...cur,
+					iteration: msg.iteration,
+					cost_used_usd: msg.cost_used_usd,
+					cost_budget_usd: msg.cost_budget_usd,
+					last_score: msg.score,
+				});
+				ui.activeLoops = next;
+			}
+			// Solver run terminated → run-list rolls into recent. Bump the
+			// runs counter so RunRow's `loop` Pill shows up on the new row.
+			invalidate.runs.bump(workspace);
+		} else if (msg.type === "loop_spend_updated") {
+			const cur = ui.activeLoops.get(msg.loop_id);
+			if (cur) {
+				const next = new Map(ui.activeLoops);
+				next.set(msg.loop_id, {
+					...cur,
+					cost_used_usd: msg.cost_used_usd,
+					cost_budget_usd: msg.cost_budget_usd,
+				});
+				ui.activeLoops = next;
+			}
+		} else if (msg.type === "loop_ended") {
+			const next = new Map(ui.activeLoops);
+			next.delete(msg.loop_id);
+			ui.activeLoops = next;
+			// Loop's runs may have updated meta on completion (e.g. final
+			// solver run) — refresh the recent list.
+			invalidate.runs.bump(workspace);
 			ui.bumpReload();
 		}
 	}

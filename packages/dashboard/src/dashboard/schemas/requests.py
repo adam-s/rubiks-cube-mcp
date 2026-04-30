@@ -129,6 +129,30 @@ class LaunchRequest(_Strict):
     fake_seed: int | None = None
 
 
+# ---- Evolution loops --------------------------------------------------------
+
+
+class LoopStartRequest(_Strict):
+    """POST body for `/api/workspaces/{ws}/loops`.
+
+    `cost_budget_usd` is required (no default) — the dashboard refuses
+    to start a loop that has no spend ceiling. `iteration_budget` is
+    also required so an LLM-induced infinite loop has a hard upper
+    bound on top of the cost ceiling.
+
+    `score_target` is optional. When set, the loop terminates early on
+    the first iteration whose score crosses the threshold; absent, the
+    loop runs to its iteration / cost budget.
+    """
+
+    target_prompt_id: str = Field(min_length=1)
+    orchestrator_agent_id: str = Field(min_length=1)
+    solver_agent_id: str = Field(min_length=1)
+    iteration_budget: int = Field(gt=0, le=100)
+    cost_budget_usd: float = Field(gt=0.0, le=100.0)
+    score_target: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
 # ---- Notes ------------------------------------------------------------------
 
 
@@ -317,6 +341,7 @@ __all__ = [
     "AgentCreate",
     "AgentPatch",
     "LaunchRequest",
+    "LoopStartRequest",
     "NotesCommentAppend",
     "NotesScalarsUpdate",
     "PromptSave",

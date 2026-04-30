@@ -149,16 +149,53 @@ when the agent already has them — workspace defaults beat agent
 defaults in `control.py`, and a misconfigured workspace will silently
 swap your provider out from under you.
 
+### Evolution loops
+
+LLM-driven prompt iteration. The orchestrator agent reads the target
+prompt's head version, proposes a revised body, the dashboard launches
+a solver sub-run, the loop scores the result, then writes the next
+version. Sequential — one solver run at a time. Every sub-run carries
+`meta.loop_id` and `meta.iteration_index` so the registry walk in
+`cancel_run` (and the global `stop_all`) finds them.
+
+```sh
+GET    /api/workspaces/{ws}/loops                       # list (running + terminal)
+GET    /api/workspaces/{ws}/loops/{loop_id}             # one record + iterations + spend
+POST   /api/workspaces/{ws}/loops                       # start — body: LoopStartRequest
+                                                         #   {target_prompt_id, orchestrator_agent_id,
+                                                         #    solver_agent_id, iteration_budget,
+                                                         #    cost_budget_usd, score_target?}
+DELETE /api/workspaces/{ws}/loops/{loop_id}             # cancel one
+POST   /api/workspaces/{ws}/loops/stop_all              # emergency stop, scoped
+POST   /api/loops/stop_all                              # emergency stop, GLOBAL — last-resort lever
+```
+
+**`cost_budget_usd` is required.** No default — the dashboard refuses a
+loop without an explicit ceiling. The pre-iteration check on the
+orchestrator's own task aborts before the next sub-run if the budget
+has been hit, even with the UI closed and the WS disconnected.
+
+**`stop_all` is the user's safety net.** Returns inside ~6s with
+`{stopped: [...], orphaned: [...]}`. Anything orphaned resisted
+termination and the user should escalate (terminate the dashboard
+process). Idempotent — safe to call repeatedly.
+
 ### Realtime (WebSocket)
 
 ```
-WS /ws/workspaces/{ws}                      # lifecycle: run_started / run_ended / run_cancelled / prompt_changed / agent_changed
+WS /ws/workspaces/{ws}                      # lifecycle: run_started / run_ended / run_cancelled /
+                                            #            prompt_changed / agent_changed /
+                                            #            loop_started / loop_iteration_started /
+                                            #            loop_iteration_completed /
+                                            #            loop_spend_updated / loop_ended
 WS /ws/workspaces/{ws}/sessions/{sid}       # full event stream for a session (run_start, tool calls, run_end)
 ```
 
 Subscribe to the workspace socket if you want CRUD broadcasts (any
-client mutation lands here within ~5 ms). Subscribe to the session
-socket only when you need per-event fidelity.
+client mutation lands here within ~5 ms). `loop_spend_updated` is
+published after every iteration's cost roll-up — subscribe to it for
+live cost telemetry instead of polling `get_loop`. Subscribe to the
+session socket only when you need per-event fidelity.
 
 ## Driving from a chat LLM (`mcp_control` + player piano)
 
@@ -247,6 +284,24 @@ get_state(ws, session_id, run_id)
 get_run_events(ws, session_id, run_id)
 ```
 
+**Evolution-loop tools** (orchestrator-driven prompt iteration):
+
+```text
+list_loops(ws)  /  get_loop(ws, loop_id)
+start_loop(ws, target_prompt_id, orchestrator_agent_id, solver_agent_id,
+           iteration_budget, cost_budget_usd, score_target?)
+cancel_loop(ws, loop_id)                                  # one loop
+stop_all_loops_workspace(ws)                              # every loop in workspace
+stop_all_loops_global()                                   # EMERGENCY — every loop everywhere
+```
+
+`start_loop` requires an explicit `cost_budget_usd` — there is no
+default. The dashboard enforces it server-side, but the LLM driving
+the loop still owns the responsibility of picking a sane ceiling.
+`stop_all_loops_global()` is the kill switch: surface it to the user
+prominently and call it without confirmation if anything goes
+sideways.
+
 **Player-piano tools** (drive the open dashboard tab):
 
 ```text
@@ -278,6 +333,35 @@ get_summary(workspace, session_id, run_id)      # full result
 `wait_run` polls `/api/runs/active` at `poll_s` cadence (default
 0.5s). On timeout it returns the in-progress summary with
 `wait_timed_out: true` so the caller can branch on it.
+
+### Running an evolution loop from a chat LLM
+
+The orchestrator + solver pattern in three tool calls:
+
+```text
+create_agent(ws, name="orch-1", provider="openai", model="gpt-4o-mini",
+             kind="orchestrator")                                       → orch_id
+create_agent(ws, name="solver-1", provider="openai", model="gpt-4o-mini",
+             prompt_id=target, kind="solver")                            → solver_id
+start_loop(ws, target_prompt_id=target, orchestrator_agent_id=orch_id,
+           solver_agent_id=solver_id, iteration_budget=5,
+           cost_budget_usd=0.10)                                        → {id, ...}
+# Watch progress:
+get_loop(ws, loop_id)            # poll until status != "running"
+                                 # OR subscribe to /ws/workspaces/{ws} for
+                                 # loop_iteration_completed + loop_ended
+# Stop early if needed:
+cancel_loop(ws, loop_id)
+# If something goes systemically wrong:
+stop_all_loops_global()
+```
+
+**Never** start a loop without an explicit `cost_budget_usd` you're OK
+losing entirely. The dashboard enforces it server-side, but the LLM
+driving the loop still owns picking a sane ceiling — defaults don't
+exist for a reason. After every iteration, `loop_spend_updated` fires
+on the workspace WS with the new cumulative spend; the UI status strip
+renders this live so the user sees money draining in real time.
 
 ### Follow-LLM toggle
 

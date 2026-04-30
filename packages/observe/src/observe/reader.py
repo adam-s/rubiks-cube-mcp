@@ -330,6 +330,14 @@ def summarize_run(
         "agent_id": run_meta.get("agent_id"),
         "parent_run_id": run_meta.get("parent_run_id"),
         "sweep_id": run_meta.get("sweep_id"),
+        # Loop attribution. Set on every run launched by an evolution
+        # loop (solver runs) AND every orchestrator-call run minted by
+        # OrchestratorService. `kind == "orchestrator"` distinguishes
+        # the two flavors so the inspector can show "loop X · iter N ·
+        # orchestrator" vs "loop X · iter N · solver".
+        "loop_id": run_meta.get("loop_id"),
+        "iteration_index": run_meta.get("iteration_index"),
+        "kind": run_meta.get("kind"),
     }
     # Lazy materialization: only cache terminal, durable summaries.
     if prefer_sidecar and _has_terminal_event(p):

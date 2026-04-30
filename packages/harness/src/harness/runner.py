@@ -61,11 +61,21 @@ class RunConfig:
     agent_id: str | None = None
     parent_run_id: str | None = None
     sweep_id: str | None = None
+    loop_id: str | None = None
+    iteration_index: int | None = None
 
 
 def _provenance_meta(cfg: RunConfig) -> dict[str, Any]:
     extra: dict[str, Any] = {}
-    for k in ("prompt_id", "prompt_version_id", "agent_id", "parent_run_id", "sweep_id"):
+    for k in (
+        "prompt_id",
+        "prompt_version_id",
+        "agent_id",
+        "parent_run_id",
+        "sweep_id",
+        "loop_id",
+        "iteration_index",
+    ):
         v = getattr(cfg, k, None)
         if v is not None:
             extra[k] = v

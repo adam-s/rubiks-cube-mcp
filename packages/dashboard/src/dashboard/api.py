@@ -22,6 +22,7 @@ from dashboard.schemas import (
     AgentCreate,
     AgentPatch,
     LaunchRequest,
+    LoopStartRequest,
     NotesCommentAppend,
     PromptSave,
     WorkspaceCreate,
@@ -61,6 +62,24 @@ _agent_service = AgentService(_agent_store)
 _notes_service = NotesService()
 _run_service = RunService()
 _realtime_service = RealtimeService(hub)
+# Orchestrator service — owns the evolution-loop tasks. The callable
+# factory wires the real OpenAI provider; tests substitute via
+# `_orchestrator_service.set_callable(...)` if they need a different
+# wiring at runtime. Lazily importable: `_make_real_orchestrator_callable`
+# pulls in OpenAI deps only when constructed, which keeps app startup
+# unaffected when no loops have been started.
+from dashboard.services.orchestrator import (  # noqa: E402
+    LoopAlreadyExists,
+    LoopNotFound,
+    OrchestratorService,
+    _make_real_orchestrator_callable,
+)
+
+_orchestrator_service = OrchestratorService(
+    registry=registry,
+    realtime=_realtime_service,
+    orchestrator_callable=_make_real_orchestrator_callable(),
+)
 
 
 def _validate_slug(value: str, field: str) -> str:
@@ -853,3 +872,129 @@ async def get_ui_state() -> dict[str, Any]:
         "last_command": _realtime_service.last_published_ui(),
         "subscriber_count": _realtime_service.count_ui_subscribers(),
     }
+
+
+# ── Evolution loops ─────────────────────────────────────────────────
+#
+# Loops spend real money on every iteration. The cost-budget invariant
+# is enforced inside OrchestratorService (pre-flight check before each
+# iteration); these routes are thin adapters. The two `stop_all` routes
+# are the user's last-resort kill switch and MUST stay reachable when
+# everything else is broken — they take no body, no path validation
+# beyond the workspace slug, and never await the workspace WS broker.
+
+
+def _loop_to_dict(loop: Any) -> dict[str, Any]:
+    """Serialize EvolutionLoop (and its nested Iteration list) to JSON."""
+    return asdict(loop)
+
+
+@router.post(
+    "/api/workspaces/{workspace}/loops",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_start_loop(
+    workspace: str, request: LoopStartRequest
+) -> dict[str, Any]:
+    workspace = _validate_slug(workspace, "workspace")
+    try:
+        loop = await _orchestrator_service.start(
+            workspace=workspace,
+            target_prompt_id=request.target_prompt_id,
+            orchestrator_agent_id=request.orchestrator_agent_id,
+            solver_agent_id=request.solver_agent_id,
+            iteration_budget=request.iteration_budget,
+            cost_budget_usd=request.cost_budget_usd,
+            score_target=request.score_target,
+        )
+    except LoopAlreadyExists as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return _loop_to_dict(loop)
+
+
+@router.get("/api/workspaces/{workspace}/loops")
+def api_list_loops(workspace: str) -> list[dict[str, Any]]:
+    workspace = _validate_slug(workspace, "workspace")
+    return [_loop_to_dict(lp) for lp in _orchestrator_service.list(workspace=workspace)]
+
+
+@router.get("/api/workspaces/{workspace}/loops/{loop_id}")
+def api_get_loop(workspace: str, loop_id: str) -> dict[str, Any]:
+    workspace = _validate_slug(workspace, "workspace")
+    try:
+        loop = _orchestrator_service.get(workspace=workspace, loop_id=loop_id)
+    except LoopNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return _loop_to_dict(loop)
+
+
+@router.delete(
+    "/api/workspaces/{workspace}/loops/{loop_id}",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_cancel_loop(workspace: str, loop_id: str) -> dict[str, Any]:
+    workspace = _validate_slug(workspace, "workspace")
+    try:
+        return await _orchestrator_service.cancel(
+            workspace=workspace, loop_id=loop_id
+        )
+    except LoopNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.post(
+    "/api/workspaces/{workspace}/loops/stop_all",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_stop_all_loops_workspace(workspace: str) -> dict[str, Any]:
+    """Workspace-scoped emergency stop. Cancels every running loop in
+    the workspace and terminates every loop-attributed sub-run."""
+    workspace = _validate_slug(workspace, "workspace")
+    return await _orchestrator_service.stop_all(workspace=workspace)
+
+
+@router.post(
+    "/api/loops/stop_all",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_stop_all_loops_global() -> dict[str, Any]:
+    """**Emergency** — stop every running loop in every workspace and
+    terminate every loop-attributed sub-run. Returns inside ~6s wall
+    clock; whatever isn't terminal at that point is reported in the
+    `orphaned` list. Idempotent — safe to call repeatedly."""
+    return await _orchestrator_service.stop_all()
+
+
+@router.get("/api/loops/active")
+def api_active_loops() -> list[dict[str, Any]]:
+    """Cross-workspace listing of running loops. Used by the TopBar's
+    EmergencyStopButton on mount and after a hard refresh — without
+    this, the button would only render once a `loop_iteration_started`
+    WS event arrived, leaving the kill switch invisible during the
+    first iteration of a recovered loop."""
+    out: list[dict[str, Any]] = []
+    for ws in _workspace_store.list():
+        for lp in _orchestrator_service.list(workspace=ws.id):
+            if lp.status != "running":
+                continue
+            last_score: float | None = None
+            iter_index = -1
+            if lp.iterations:
+                last = lp.iterations[-1]
+                last_score = last.score
+                iter_index = last.index
+            out.append(
+                {
+                    "loop_id": lp.id,
+                    "workspace": lp.workspace,
+                    "target_prompt_id": lp.target_prompt_id,
+                    "iteration": iter_index,
+                    "iteration_budget": lp.iteration_budget,
+                    "cost_used_usd": lp.cost_used_usd,
+                    "cost_budget_usd": lp.cost_budget_usd,
+                    "score": last_score,
+                }
+            )
+    return out

@@ -13,9 +13,7 @@ import secrets
 import time
 from dataclasses import fields, is_dataclass
 from pathlib import Path
-from typing import Any, TypeVar
-
-T = TypeVar("T")
+from typing import Any
 
 
 def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -41,7 +39,7 @@ def new_id() -> str:
     return f"{int(time.time())}-{secrets.token_hex(8)}"
 
 
-def from_doc(cls: type[T], doc: dict[str, Any]) -> T:
+def from_doc[T](cls: type[T], doc: dict[str, Any]) -> T:
     """Construct a frozen dataclass from an on-disk JSON dict, ignoring
     unknown keys. Lets us drop fields from a schema (e.g. `tags`) without
     crashing on JSON files written under the previous shape — the legacy

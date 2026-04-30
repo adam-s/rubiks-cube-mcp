@@ -163,6 +163,22 @@
 			<dt>spent</dt><dd>{cost}</dd>
 			<dt>tok in/out</dt><dd>{summary.tokens_in}/{summary.tokens_out}</dd>
 			<dt>started</dt><dd>{summary.started_ns ? timeago(summary.started_ns) : "—"}</dd>
+			{#if summary.loop_id}
+				<dt>loop</dt>
+				<dd>
+					<button
+						type="button"
+						class="loop-link"
+						onclick={() => {
+							ui.viewMode = "prompts";
+							if (summary?.workspace) ui.selectedWorkspaceId = summary.workspace;
+							if (summary?.prompt_id) ui.activePromptId = summary.prompt_id;
+						}}
+						title="Open this loop's target prompt"
+						data-testid="run-loop-link"
+					>{summary.loop_id.slice(-8)} · iter {summary.iteration_index ?? "—"} · {summary.kind === "orchestrator" ? "orchestrator" : "solver"}</button>
+				</dd>
+			{/if}
 		</dl>
 
 		<div class="actions" data-testid="run-actions">

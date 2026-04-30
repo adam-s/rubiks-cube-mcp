@@ -16,6 +16,13 @@ from __future__ import annotations
 from dashboard.realtime import Hub
 from dashboard.services.agents import AgentService
 from dashboard.services.notes import NotesService
+from dashboard.services.orchestrator import (
+    LoopAlreadyExists,
+    LoopNotFound,
+    OrchestratorCallable,
+    OrchestratorPlan,
+    OrchestratorService,
+)
 from dashboard.services.prompts import PromptService
 from dashboard.services.realtime import RealtimeService
 from dashboard.services.runs import RunService
@@ -24,7 +31,12 @@ from dashboard.services.workspaces import WorkspaceService
 __all__ = [
     "AgentService",
     "Hub",
+    "LoopAlreadyExists",
+    "LoopNotFound",
     "NotesService",
+    "OrchestratorCallable",
+    "OrchestratorPlan",
+    "OrchestratorService",
     "PromptService",
     "RealtimeService",
     "RunService",

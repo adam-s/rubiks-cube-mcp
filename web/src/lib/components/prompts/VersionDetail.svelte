@@ -12,6 +12,7 @@
 	import { Button } from "$lib/components/ui/button";
 	import { TabStrip } from "$lib/components/ui/tab-strip";
 	import DiffView from "$lib/components/prompts/DiffView.svelte";
+	import IterationsTab from "$lib/components/prompts/IterationsTab.svelte";
 	import PaneHeader from "$lib/components/prompts/PaneHeader.svelte";
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { ui } from "$lib/stores/ui.svelte";
@@ -207,11 +208,12 @@
 	<TabStrip
 		ariaLabel="Version detail"
 		activeId={ui.vdTab}
-		onSelect={(id) => (ui.vdTab = id as "body" | "runs" | "diff")}
+		onSelect={(id) => (ui.vdTab = id as "body" | "runs" | "diff" | "iterations")}
 		tabs={[
 			{ id: "body", label: "Body", testid: "vd-tab-body" },
 			{ id: "runs", label: "Runs", count: versionRuns.length, testid: "vd-tab-runs" },
 			{ id: "diff", label: "Diff", disabled: !compare.ready, testid: "vd-tab-diff" },
+			{ id: "iterations", label: "Iterations", testid: "vd-tab-iterations" },
 		]}
 	/>
 
@@ -311,6 +313,8 @@
 			{:else}
 				<p class="empty">Pick two versions in the list (the small "diff" button) to compare.</p>
 			{/if}
+		{:else if ui.vdTab === "iterations"}
+			<IterationsTab promptId={prompt?.id ?? null} {recentRuns} />
 		{/if}
 	</div>
 

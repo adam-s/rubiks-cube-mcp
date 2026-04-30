@@ -65,6 +65,12 @@ class LaunchSpec:
     # Fake-provider scenarios for tests + smoke runs without spending money.
     fake_scenario: str | None = None
     fake_seed: int = 42
+    # Evolution-loop attribution. When set, this run is iteration N of
+    # an OrchestratorService loop. The fields propagate into RunHandle.meta
+    # so `stop_all` can walk the registry and cancel every loop-attached
+    # run without needing to know loop ids.
+    loop_id: str | None = None
+    iteration_index: int | None = None
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> LaunchSpec:
@@ -329,6 +335,8 @@ async def _run_in_process_fake(
         agent_id=spec.agent_id,
         parent_run_id=spec.parent_run_id,
         sweep_id=sweep_id,
+        loop_id=spec.loop_id,
+        iteration_index=spec.iteration_index,
         run_meta=_inline_prompt_meta({"provider": "fake", **combo}, prompt_text, prompt_id),
     )
     runner = Runner(budget=Budget(cap_usd=float(budget_usd)))
@@ -484,6 +492,8 @@ async def launch(
                     agent_id=_spec.agent_id,
                     parent_run_id=_spec.parent_run_id,
                     sweep_id=sweep_id,
+                    loop_id=_spec.loop_id,
+                    iteration_index=_spec.iteration_index,
                     run_meta=_inline_prompt_meta(
                         {"provider": "claude_code", "model": model, **combo},
                         prompt_text,
@@ -564,6 +574,8 @@ async def launch(
                     agent_id=_spec.agent_id,
                     parent_run_id=_spec.parent_run_id,
                     sweep_id=sweep_id,
+                    loop_id=_spec.loop_id,
+                    iteration_index=_spec.iteration_index,
                     pricing_key=model,
                     run_meta=_inline_prompt_meta(
                         {"provider": "openai", "model": model, **combo}, prompt_text, prompt_id
@@ -665,6 +677,14 @@ async def launch(
                         pass
 
         task = asyncio.create_task(_wrapped(), name=f"control:{run_id}")
+        # Loop attribution lives in `meta` so `RunRegistry.snapshot()` exposes
+        # it. `stop_all` walks the registry and cancels every handle whose
+        # `meta["loop_id"]` is set — no DB join needed.
+        run_meta_extra: dict[str, Any] = {}
+        if spec.loop_id is not None:
+            run_meta_extra["loop_id"] = spec.loop_id
+        if spec.iteration_index is not None:
+            run_meta_extra["iteration_index"] = spec.iteration_index
         handle = RunHandle(
             run_id=run_id,
             workspace=spec.workspace,
@@ -674,7 +694,7 @@ async def launch(
             parent_run_id=spec.parent_run_id,
             sweep_id=sweep_id,
             started_ns=time.time_ns(),
-            meta={"provider": provider_name, "model": combo_model, **combo},
+            meta={"provider": provider_name, "model": combo_model, **combo, **run_meta_extra},
         )
 
         await registry.register(handle)

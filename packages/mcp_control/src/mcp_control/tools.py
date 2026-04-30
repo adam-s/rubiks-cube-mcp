@@ -300,6 +300,61 @@ class Client:
         )
         return {**summary, "wait_timed_out": True}
 
+    # ---- Evolution loops -------------------------------------------------
+
+    async def list_loops(self, workspace: str) -> list[dict[str, Any]]:
+        return await self._request(
+            "GET", f"/api/workspaces/{workspace}/loops"
+        )
+
+    async def get_loop(self, workspace: str, loop_id: str) -> dict[str, Any]:
+        return await self._request(
+            "GET", f"/api/workspaces/{workspace}/loops/{loop_id}"
+        )
+
+    async def start_loop(
+        self,
+        workspace: str,
+        *,
+        target_prompt_id: str,
+        orchestrator_agent_id: str,
+        solver_agent_id: str,
+        iteration_budget: int,
+        cost_budget_usd: float,
+        score_target: float | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "target_prompt_id": target_prompt_id,
+            "orchestrator_agent_id": orchestrator_agent_id,
+            "solver_agent_id": solver_agent_id,
+            "iteration_budget": iteration_budget,
+            "cost_budget_usd": cost_budget_usd,
+        }
+        if score_target is not None:
+            body["score_target"] = score_target
+        return await self._request(
+            "POST", f"/api/workspaces/{workspace}/loops", json=body
+        )
+
+    async def cancel_loop(
+        self, workspace: str, loop_id: str
+    ) -> dict[str, Any]:
+        return await self._request(
+            "DELETE", f"/api/workspaces/{workspace}/loops/{loop_id}"
+        )
+
+    async def stop_all_loops_workspace(
+        self, workspace: str
+    ) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            f"/api/workspaces/{workspace}/loops/stop_all",
+            json={},
+        )
+
+    async def stop_all_loops_global(self) -> dict[str, Any]:
+        return await self._request("POST", "/api/loops/stop_all", json={})
+
     # ---- Player-piano UI commands ---------------------------------------
 
     async def ui_command(
@@ -431,6 +486,11 @@ async def create_agent(
     `model` is required for openai and claude_code; omit for fake.
     `prompt_id` optional — agents without prompts inherit the workspace
     default at launch time.
+
+    `kind` is a label, free-form. Two conventions today:
+    - `"solver"` (default) — drives a cube-solving run.
+    - `"orchestrator"` — drives an evolution loop. Pass this when
+      creating the orchestrator agent for `start_loop`.
     """
     return await _client.create_agent(
         workspace, name, provider, model, prompt_id, kind, tool_set
@@ -546,6 +606,129 @@ async def get_run_events(
     sequence after a run completes.
     """
     return await _client.get_run_events(workspace, session_id, run_id)
+
+
+# ---- Evolution loops ------------------------------------------------------
+
+
+@mcp.tool()
+async def list_loops(workspace: str) -> list[dict[str, Any]]:
+    """List every evolution loop in `workspace` — both running and
+    terminal. Each entry includes the loop's running totals
+    (`cost_used_usd`, `tokens_in/out_total`, iteration count) so you
+    can see live spend without a second fetch.
+    """
+    return await _client.list_loops(workspace)
+
+
+@mcp.tool()
+async def get_loop(workspace: str, loop_id: str) -> dict[str, Any]:
+    """Read one loop with its full iteration history. Each iteration
+    carries `score`, `is_solved`, `cost_usd` (solver), and
+    `orchestrator_cost_usd`. The loop's top-level `status` is one of:
+    `running`, `done`, `cancelled`, `failed`, `budget_exhausted`.
+    """
+    return await _client.get_loop(workspace, loop_id)
+
+
+@mcp.tool()
+async def start_loop(
+    workspace: str,
+    target_prompt_id: str,
+    orchestrator_agent_id: str,
+    solver_agent_id: str,
+    iteration_budget: int,
+    cost_budget_usd: float,
+    score_target: float | None = None,
+) -> dict[str, Any]:
+    """Start an LLM-driven evolution loop on `target_prompt_id`.
+
+    **THIS LOOP SPENDS REAL MONEY ON EVERY ITERATION.** The orchestrator
+    agent makes one LLM call per iteration to propose a new prompt
+    body; the solver agent then runs against it. Both calls bill.
+
+    `cost_budget_usd` is REQUIRED — there is no default. Pick a number
+    you are genuinely OK losing entirely. The dashboard checks the
+    rolling cumulative spend before every iteration and refuses to
+    launch the next sub-run if the budget has been hit, regardless of
+    whether the user is watching. `iteration_budget` is the second
+    safety: max iterations even if cost stays low.
+
+    `orchestrator_agent_id` should reference an agent created with
+    `kind="orchestrator"` (informational today; future-proof).
+
+    `solver_agent_id` is the agent that runs the target prompt each
+    iteration. Typically a regular `kind="solver"` agent.
+
+    `score_target` is optional — when set, the loop terminates early
+    on the first iteration whose score crosses the threshold. Score
+    today is `is_solved * 1 / (1 + cost_usd)`, range [0, 1].
+
+    The call returns the loop record (with `id`) immediately. Watch
+    progress by polling `get_loop(workspace, loop_id)` until
+    `status != "running"`, OR subscribe to `/ws/workspaces/{ws}` for
+    `loop_iteration_started` / `loop_iteration_completed` /
+    `loop_spend_updated` / `loop_ended` events.
+
+    Stop early with `cancel_loop(workspace, loop_id)`. If something
+    goes systemically wrong, hit `stop_all_loops_global()` — that is
+    the user's last-resort kill switch and terminates EVERY loop
+    everywhere.
+    """
+    return await _client.start_loop(
+        workspace,
+        target_prompt_id=target_prompt_id,
+        orchestrator_agent_id=orchestrator_agent_id,
+        solver_agent_id=solver_agent_id,
+        iteration_budget=iteration_budget,
+        cost_budget_usd=cost_budget_usd,
+        score_target=score_target,
+    )
+
+
+@mcp.tool()
+async def cancel_loop(workspace: str, loop_id: str) -> dict[str, Any]:
+    """Stop one loop. Cancels the orchestrator's task and terminates
+    its in-flight solver sub-run. Idempotent — a second call on an
+    already-cancelled loop returns `{stopped: [], orphaned: []}`
+    without error.
+
+    Returns `{stopped: [run_id, ...], orphaned: [run_id, ...]}`.
+    `orphaned` is non-empty only when a sub-run resisted termination —
+    extremely rare with the fake provider, possible with claude_code's
+    subprocess if SIGTERM is ignored.
+    """
+    return await _client.cancel_loop(workspace, loop_id)
+
+
+@mcp.tool()
+async def stop_all_loops_workspace(workspace: str) -> dict[str, Any]:
+    """Stop every running loop in `workspace`. Same shape as
+    `cancel_loop` but workspace-scoped. Use when one workspace is
+    misbehaving but you want to leave loops in other workspaces alone.
+    """
+    return await _client.stop_all_loops_workspace(workspace)
+
+
+@mcp.tool()
+async def stop_all_loops_global() -> dict[str, Any]:
+    """**EMERGENCY STOP** — terminate every running loop in EVERY
+    workspace and kill every loop-attributed sub-run. The user's
+    last-resort lever; use it when something is spending money that
+    shouldn't be.
+
+    Returns inside ~6 seconds with
+    `{stopped: [run_id, ...], orphaned: [run_id, ...]}`. Idempotent —
+    safe to call repeatedly. Does not depend on the WebSocket broker
+    being healthy: it walks the in-memory run registry and writes
+    terminal status to disk before broadcasting.
+
+    If `orphaned` is non-empty, a sub-run process resisted SIGTERM
+    even after a hard kill — at that point the only remaining lever
+    is restarting the dashboard process. Surface the orphaned ids to
+    the user so they can investigate.
+    """
+    return await _client.stop_all_loops_global()
 
 
 # ---- Player-piano UI commands ---------------------------------------------

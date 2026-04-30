@@ -35,6 +35,32 @@
 	const promptRuns = $derived(prompt ? runsForPrompt(recentRuns, prompt.id) : []);
 	const stats = $derived(versionStats(promptRuns));
 
+	// Versions that were authored by an evolution loop. We detect them
+	// by joining against `recentRuns`: any version that has at least
+	// one run with `meta.loop_id` set was created by a loop iteration.
+	// (We deliberately don't store this on the PromptVersion record —
+	// "auto" is a UI lens, not a data fact.)
+	const autoVersionIds = $derived.by<Set<string>>(() => {
+		const out = new Set<string>();
+		if (!prompt) return out;
+		for (const r of promptRuns) {
+			const m = r.meta;
+			if (m && typeof m.loop_id === "string") {
+				const vid = typeof m.prompt_version_id === "string" ? m.prompt_version_id : null;
+				if (vid) out.add(vid);
+			}
+		}
+		return out;
+	});
+
+	function evolveFromVersion() {
+		if (!prompt) return;
+		const ws = ui.selectedWorkspaceId;
+		if (!ws) return;
+		ui.evolvePrefill = { workspace: ws, prompt_id: prompt.id, prompt_name: prompt.name };
+		ui.evolveDialogOpen = true;
+	}
+
 	type CompareRole = "idle" | "base-only" | "from" | "to";
 
 	const baseVersion = $derived.by(() => {
@@ -94,6 +120,18 @@
 		actionTestid="version-list-new"
 	/>
 
+	{#if prompt}
+		<div class="vl-actions">
+			<button
+				type="button"
+				class="vl-evolve"
+				onclick={evolveFromVersion}
+				data-testid="version-list-evolve"
+				title="Start an evolution loop on this prompt"
+			>+ Evolve</button>
+		</div>
+	{/if}
+
 	{#if !prompt}
 		<ul data-testid="version-list-rows">
 			<li class="empty-row">Pick a prompt to see versions.</li>
@@ -131,6 +169,9 @@
 							{#if isHead}
 								<Pill label="head" />
 							{/if}
+							{#if autoVersionIds.has(v.id)}
+								<Pill label="auto" />
+							{/if}
 						</span>
 						<StatsLine stats={s} />
 						<span class="time">{timeago(v.created_ns)}</span>
@@ -157,6 +198,29 @@
 		flex-direction: column;
 		min-height: 0;
 		overflow: hidden;
+	}
+	.vl-actions {
+		display: flex;
+		justify-content: flex-end;
+		padding: 4px 8px;
+		border-bottom: 1px solid var(--border-soft);
+	}
+	.vl-evolve {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		text-transform: lowercase;
+		letter-spacing: 0.04em;
+		padding: 2px 8px;
+		height: 18px;
+		border: 1px solid var(--border-soft);
+		border-radius: 3px;
+		background: transparent;
+		color: var(--text-secondary);
+		cursor: pointer;
+	}
+	.vl-evolve:hover {
+		color: var(--accent);
+		border-color: var(--accent);
 	}
 	[data-testid="version-list-rows"] {
 		list-style: none;

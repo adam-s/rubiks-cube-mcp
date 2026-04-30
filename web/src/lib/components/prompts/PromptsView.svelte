@@ -7,6 +7,8 @@
 	import PromptSearchBar from "./PromptSearchBar.svelte";
 	import VersionList from "./VersionList.svelte";
 	import VersionDetail from "./VersionDetail.svelte";
+	import EvolutionStatusStrip from "./EvolutionStatusStrip.svelte";
+	import EvolveDialog from "./EvolveDialog.svelte";
 
 	let prompts = $state<PromptListItem[]>([]);
 	let recentRuns = $state<RecentRun[]>([]);
@@ -116,6 +118,7 @@
 		</div>
 		<div class="pv-col col-versions">
 			<span class="spine" aria-hidden="true"></span>
+			<EvolutionStatusStrip />
 			<VersionList
 				{prompt}
 				{recentRuns}
@@ -135,6 +138,7 @@
 			{/if}
 		</div>
 	</div>
+	<EvolveDialog />
 </div>
 
 <style>

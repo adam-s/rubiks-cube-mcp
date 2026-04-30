@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from observe.workspaces import workspaces_root
 
-from dashboard.api import _workspace_store, router
+from dashboard.api import _orchestrator_service, _workspace_store, router
 
 log = logging.getLogger("dashboard")
 
@@ -83,6 +83,21 @@ async def _lifespan(_app: FastAPI):
                 log.warning("run index reconcile failed for ws=%s", ws, exc_info=True)
     except Exception:  # noqa: BLE001
         log.warning("startup run-index reconcile failed", exc_info=True)
+    # Crash-recovery sweep for evolution loops. Any loop whose on-disk
+    # status is `running` but has no in-process task and was started
+    # > 5 minutes ago is reaped as `failed/crash_recovery` so the
+    # frontend doesn't show a phantom kill switch on a loop that has
+    # no task to cancel.
+    try:
+        from observe.reader import list_workspaces
+
+        reaped = _orchestrator_service.recover_stale_loops(
+            workspaces=list_workspaces()
+        )
+        if reaped:
+            log.info("crash-recovery reaped %d stale loop(s)", len(reaped))
+    except Exception:  # noqa: BLE001
+        log.warning("startup crash-recovery sweep failed", exc_info=True)
     yield
 
 

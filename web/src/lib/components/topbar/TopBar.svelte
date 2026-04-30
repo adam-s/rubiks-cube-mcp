@@ -8,6 +8,8 @@
 	import { Menu } from "lucide-svelte";
 	import ViewToggle from "$lib/components/shell/ViewToggle.svelte";
 	import LaunchButton from "$lib/components/sidebar/LaunchButton.svelte";
+	import EmergencyStopButton from "$lib/components/topbar/EmergencyStopButton.svelte";
+	import SpendChip from "$lib/components/topbar/SpendChip.svelte";
 
 	interface Props {
 		events: RunEvent[];
@@ -239,6 +241,8 @@
 	</div>
 
 	<span class="ml-auto flex items-center gap-2">
+		<SpendChip />
+		<EmergencyStopButton />
 		{#if ui.selectedEventId}
 			<button
 				type="button"

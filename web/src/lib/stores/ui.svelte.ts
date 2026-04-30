@@ -2,6 +2,22 @@
 // modules can import { ui } and read/write fields reactively.
 import { browser } from "$app/environment";
 import type { ActiveRunMeta } from "$lib/api";
+
+// Per-loop summary mirrored from the backend. Updated by `loop_*` WS
+// events (and bulk-fetched on mount + reconnect via
+// EvolutionStore.active()). The TopBar STOP-ALL + SpendChip + every
+// other loop-aware surface reads this single map; any state transition
+// fires a WS event AND updates this map (see observability principle 3.5).
+export interface LoopMeta {
+	loop_id: string;
+	workspace: string;
+	target_prompt_id: string;
+	iteration: number; // -1 before the first iteration starts
+	iteration_budget: number;
+	cost_used_usd: number;
+	cost_budget_usd: number;
+	last_score: number | null;
+}
 import { log } from "$lib/debug";
 
 const LS_PREFIX = "rubiks-dash:";
@@ -111,6 +127,21 @@ function createUiStore() {
 	// on without a separate "current target" state.
 	let deleteWorkspaceTarget = $state<string | null>(null);
 	let activeRuns = $state<Map<string, ActiveRunMeta>>(new Map());
+	// Loop equivalent of `activeRuns`. Populated by `loop_*` WS events
+	// + `EvolutionStore.active()` on mount/reconnect; `bulkSetActiveLoops`
+	// rebuilds it after a reconnect so missed events don't leave stale
+	// entries in place.
+	let activeLoops = $state<Map<string, LoopMeta>>(new Map());
+
+	// EvolveDialog: open state + the prompt-version it targets. Stored
+	// here so the dialog can be triggered from anywhere (VersionList row
+	// action, deep link) without prop drilling.
+	let evolveDialogOpen = $state<boolean>(false);
+	let evolvePrefill = $state<{
+		workspace: string;
+		prompt_id: string;
+		prompt_name?: string;
+	} | null>(null);
 	let currentT = $state<number | null>(null);
 	let expandedTrace = $state<Set<string>>(new Set());
 	let playing = $state<boolean>(false);
@@ -152,7 +183,7 @@ function createUiStore() {
 	// a compare pair is filled) keep working — they just write
 	// `ui.vdTab` instead of a local rune.
 	let sidebarTab = $state<"runs" | "library">("runs");
-	let vdTab = $state<"body" | "runs" | "diff">("body");
+	let vdTab = $state<"body" | "runs" | "diff" | "iterations">("body");
 
 	// Active prompt/agent for the prompts view + wizard. These are
 	// *explicit user selections* — the PromptsView falls back to the
@@ -304,6 +335,12 @@ function createUiStore() {
 		set deleteWorkspaceTarget(v) { deleteWorkspaceTarget = v; },
 		get activeRuns() { return activeRuns; },
 		set activeRuns(v) { activeRuns = v; },
+		get activeLoops() { return activeLoops; },
+		set activeLoops(v) { activeLoops = v; },
+		get evolveDialogOpen() { return evolveDialogOpen; },
+		set evolveDialogOpen(v) { evolveDialogOpen = v; if (!v) evolvePrefill = null; },
+		get evolvePrefill() { return evolvePrefill; },
+		set evolvePrefill(v) { evolvePrefill = v; },
 		get currentT() { return currentT; },
 		set currentT(v) {
 			// Light log — just noteworthy when v is null or jumps massively.

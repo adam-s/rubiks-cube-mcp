@@ -54,6 +54,12 @@ export interface RunSummaryDetail {
 	agent_id: string | null;
 	parent_run_id: string | null;
 	sweep_id: string | null;
+	// Loop attribution — populated when the run was launched by an
+	// evolution loop. `kind === "orchestrator"` flags the orchestrator's
+	// own LLM-call run; `null` (or any other value) is a solver run.
+	loop_id?: string | null;
+	iteration_index?: number | null;
+	kind?: string | null;
 }
 
 export interface RecentRun extends RunSummary {
@@ -71,6 +77,84 @@ export interface ActiveRunMeta {
 	parent_run_id: string | null;
 	sweep_id: string | null;
 	meta: Record<string, unknown>;
+}
+
+// Mirrors `GET /api/loops/active`. The TopBar EmergencyStopButton reads
+// this on mount + after a hard refresh so the kill switch is reachable
+// before any WS event lands.
+export interface ActiveLoopMeta {
+	loop_id: string;
+	workspace: string;
+	target_prompt_id: string;
+	iteration: number;
+	iteration_budget: number;
+	cost_used_usd: number;
+	cost_budget_usd: number;
+	score: number | null;
+}
+
+// One iteration of an evolution loop — mirrors the dataclass in
+// packages/observe/src/observe/evolution.py.
+export interface LoopIteration {
+	index: number;
+	version_id: string;
+	run_id: string | null;
+	orchestrator_run_id: string | null;
+	score: number | null;
+	is_solved: boolean | null;
+	cost_usd: number | null;
+	orchestrator_cost_usd: number | null;
+	tokens_in: number | null;
+	tokens_out: number | null;
+	turns: number | null;
+	started_ns: number;
+	ended_ns: number | null;
+}
+
+export type LoopStatus =
+	| "running"
+	| "done"
+	| "failed"
+	| "cancelled"
+	| "budget_exhausted";
+
+// Mirrors `GET /api/workspaces/{ws}/loops/{id}`.
+export interface EvolutionLoop {
+	id: string;
+	workspace: string;
+	target_prompt_id: string;
+	orchestrator_agent_id: string;
+	solver_agent_id: string;
+	iteration_budget: number;
+	cost_budget_usd: number;
+	session_id: string;
+	status: LoopStatus;
+	score_target: number | null;
+	cost_used_usd: number;
+	tokens_in_total: number;
+	tokens_out_total: number;
+	iterations: LoopIteration[];
+	started_ns: number;
+	stopped_ns: number | null;
+	failure_reason: string | null;
+	stop_reason: string | null;
+	consecutive_failures: number;
+}
+
+// POST body for `/api/workspaces/{ws}/loops`.
+export interface LoopStartRequest {
+	target_prompt_id: string;
+	orchestrator_agent_id: string;
+	solver_agent_id: string;
+	iteration_budget: number;
+	cost_budget_usd: number;
+	score_target?: number | null;
+}
+
+// Result of `/api/loops/stop_all` and the per-workspace variant.
+export interface StopAllResult {
+	stopped: string[];
+	orphaned: string[];
 }
 
 export interface PromptVersion {
@@ -207,6 +291,17 @@ export type RealtimeMessage =
 	| ({ type: "prompt_deleted"; workspace: string; prompt_id: string } & WsEnvelope)
 	| ({ type: "agent_changed"; workspace: string; agent_id: string } & WsEnvelope)
 	| ({ type: "agent_deleted"; workspace: string; agent_id: string } & WsEnvelope)
+	// Loop lifecycle events. The orchestrator service publishes these
+	// for every state transition; the frontend mirrors them into
+	// `ui.activeLoops` so every chrome surface re-renders within a
+	// frame. Both `solver_run_id` and `orchestrator_run_id` are
+	// included in the per-iteration events so the inspector can
+	// deep-link to either run.
+	| ({ type: "loop_started"; loop_id: string; target_prompt_id: string; iteration_budget: number; cost_budget_usd: number; score_target: number | null } & WsEnvelope)
+	| ({ type: "loop_iteration_started"; loop_id: string; iteration: number; run_id: string; solver_run_id: string; orchestrator_run_id: string | null; version_id: string; cost_used_usd: number; cost_budget_usd: number } & WsEnvelope)
+	| ({ type: "loop_iteration_completed"; loop_id: string; iteration: number; run_id: string; solver_run_id: string; orchestrator_run_id: string | null; score: number; is_solved: boolean; cost_used_usd: number; cost_budget_usd: number; tokens_in_total: number; tokens_out_total: number } & WsEnvelope)
+	| ({ type: "loop_spend_updated"; loop_id: string; cost_used_usd: number; cost_budget_usd: number; tokens_in_total: number; tokens_out_total: number } & WsEnvelope)
+	| ({ type: "loop_ended"; loop_id: string; status: LoopStatus; stop_reason: string | null; failure_reason?: string | null; cost_used_usd?: number; tokens_in_total?: number; tokens_out_total?: number; stopped_runs?: string[]; orphaned_runs?: string[] } & WsEnvelope)
 	// Phase 5: resume protocol bracket messages.
 	| { type: "resume_start"; epoch: string; from_seq: number }
 	| { type: "resume_end"; epoch: string; seq: number }
