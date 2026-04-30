@@ -9,6 +9,7 @@
 	import VersionDetail from "./VersionDetail.svelte";
 	import EvolutionStatusStrip from "./EvolutionStatusStrip.svelte";
 	import EvolveDialog from "./EvolveDialog.svelte";
+	import { SubHeaderBar } from "$lib/components/ui/sub-header-bar";
 
 	let prompts = $state<PromptListItem[]>([]);
 	let recentRuns = $state<RecentRun[]>([]);
@@ -110,6 +111,10 @@
 				actionLabel="+ new prompt"
 				onAction={newPrompt}
 			/>
+			<!-- Subheader placeholder: matches VersionDetail's HeaderBar+TabStrip
+			     rhythm so all three columns share a vertical cadence. Empty
+			     for now; future filter/sort chips would land here. -->
+			<SubHeaderBar testid="prompt-list-subheader" />
 			<PromptList
 				{prompts}
 				{recentRuns}

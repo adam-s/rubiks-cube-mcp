@@ -23,6 +23,7 @@
 	import { cn } from "$lib/utils";
 	import { Pill } from "$lib/components/ui/pill";
 	import { StatsLine } from "$lib/components/ui/stats-line";
+	import { SubHeaderBar } from "$lib/components/ui/sub-header-bar";
 
 	interface Props {
 		prompt: Prompt | null;
@@ -120,16 +121,19 @@
 		actionTestid="version-list-new"
 	/>
 
+	<!-- Subheader strip: matches VersionDetail's HeaderBar+TabStrip rhythm
+	     so the three prompts-view columns share one vertical cadence. When
+	     a prompt is selected, the strip carries the "+ Evolve" action;
+	     otherwise it renders empty as a visual placeholder. -->
 	{#if prompt}
-		<div class="vl-actions">
-			<button
-				type="button"
-				class="vl-evolve"
-				onclick={evolveFromVersion}
-				data-testid="version-list-evolve"
-				title="Start an evolution loop on this prompt"
-			>+ Evolve</button>
-		</div>
+		<SubHeaderBar
+			actionLabel="+ Evolve"
+			onAction={evolveFromVersion}
+			testid="version-list-subheader"
+			actionTestid="version-list-evolve"
+		/>
+	{:else}
+		<SubHeaderBar testid="version-list-subheader" />
 	{/if}
 
 	{#if !prompt}
@@ -198,29 +202,6 @@
 		flex-direction: column;
 		min-height: 0;
 		overflow: hidden;
-	}
-	.vl-actions {
-		display: flex;
-		justify-content: flex-end;
-		padding: 4px 8px;
-		border-bottom: 1px solid var(--border-soft);
-	}
-	.vl-evolve {
-		font-family: var(--font-mono);
-		font-size: 10px;
-		text-transform: lowercase;
-		letter-spacing: 0.04em;
-		padding: 2px 8px;
-		height: 18px;
-		border: 1px solid var(--border-soft);
-		border-radius: 3px;
-		background: transparent;
-		color: var(--text-secondary);
-		cursor: pointer;
-	}
-	.vl-evolve:hover {
-		color: var(--accent);
-		border-color: var(--accent);
 	}
 	[data-testid="version-list-rows"] {
 		list-style: none;
