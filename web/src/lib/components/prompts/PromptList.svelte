@@ -67,6 +67,12 @@
 						<span class="line-1">
 							<span class="identity" data-testid="prompt-list-name-{p.id}">{p.name}</span>
 							<Pill label={`v${p.version}`} />
+							{#if p.roles?.includes("coach")}
+								<span class="role-badge role-coach" data-testid="prompt-role-coach" title="Linked from an orchestrator agent">coach</span>
+							{/if}
+							{#if p.roles?.includes("target")}
+								<span class="role-badge role-target" data-testid="prompt-role-target" title="Linked from a solver agent or used as a loop target">target</span>
+							{/if}
 						</span>
 						<StatsLine {stats} />
 						<span class="time">{timeago(p.created_ns)}</span>
@@ -208,5 +214,34 @@
 		font-size: 10px;
 		letter-spacing: 0.02em;
 		white-space: nowrap;
+	}
+
+	/* Role badges sit inline with the version pill. Same density and
+	   typography as the head/auto pills used elsewhere; tone differs
+	   so the row reads at a glance. coach=accent (the color of the
+	   spine accent rail), target=secondary (less loud — most prompts
+	   ARE targets, only some are coach prompts). */
+	.role-badge {
+		display: inline-flex;
+		align-items: center;
+		padding: 0 5px;
+		height: 13px;
+		font-family: var(--font-mono);
+		font-size: 9px;
+		text-transform: lowercase;
+		letter-spacing: 0.04em;
+		border-radius: 2px;
+		border: 1px solid var(--border-soft);
+		color: var(--text-muted);
+		flex: 0 0 auto;
+	}
+	.role-badge.role-coach {
+		color: var(--accent);
+		border-color: var(--accent);
+		opacity: var(--opacity-strong);
+	}
+	.role-badge.role-target {
+		color: var(--text-secondary);
+		border-color: var(--border-element);
 	}
 </style>

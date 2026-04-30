@@ -15,7 +15,26 @@
 	import AgentPicker from "$lib/components/ui/agent-picker/AgentPicker.svelte";
 	import EvolveSlotDetail from "./EvolveSlotDetail.svelte";
 	import { ui } from "$lib/stores/ui.svelte";
+	import { promptStore } from "$lib/assets/PromptStore";
+	import { agentStore } from "$lib/assets/AgentStore";
+	import { logErr } from "$lib/debug";
+	import { humanizeApiError } from "$lib/api";
 	import type { Tab } from "$lib/components/ui/tab-strip";
+
+	// Mirror of `_ORCHESTRATOR_SYSTEM_PROMPT` from
+	// packages/dashboard/src/dashboard/services/orchestrator.py:931. The
+	// backend uses this same text when the orchestrator agent has no
+	// linked prompt, so showing it here is honest about what's actually
+	// running. If the backend default ever changes, sync this string —
+	// the link in the comment above is the canonical source.
+	const DEFAULT_COACH_SYSTEM_PROMPT = `You are a prompt-iteration coach. Your job
+is to read the current head version of a target prompt, look at how the
+previous iterations performed (cost, solved/not, score), and emit a
+revised prompt body that is more likely to score well.
+
+Output ONLY the new prompt body. No preamble, no commentary, no
+markdown fences. The text you return becomes the next prompt version
+verbatim. Do not echo the previous body unchanged.`;
 
 	type Slot = "orchestrator" | "solver";
 	type SubTab = "overview" | "prompt" | "config";
@@ -78,6 +97,44 @@
 		ui.activePromptId = id;
 		ui.viewMode = "prompts";
 		ui.evolveDialogOpen = false;
+	}
+
+	let customizing = $state(false);
+	let customizeError = $state<string | null>(null);
+
+	async function customizeCoachPrompt() {
+		if (!selected || customizing) return;
+		customizing = true;
+		customizeError = null;
+		try {
+			// Mint a coach prompt seeded with the backend default, then
+			// patch the orchestrator agent's prompt_id to point at it.
+			// PromptStore.put with no `id` creates a new prompt; the
+			// returned record carries the fresh id.
+			const created = await promptStore.put({
+				workspace,
+				prompt: {
+					name: `${selected.name} coach prompt`,
+					body: DEFAULT_COACH_SYSTEM_PROMPT,
+					variables: [],
+				},
+			});
+			await agentStore.update(
+				selected.id,
+				{ prompt_id: created.id },
+				{ workspace },
+			);
+			// Drop the user on PromptsView focused on the new prompt.
+			// The dialog closes; the user lands ready to edit.
+			ui.activePromptId = created.id;
+			ui.viewMode = "prompts";
+			ui.evolveDialogOpen = false;
+		} catch (e) {
+			customizeError = humanizeApiError(e);
+			logErr("EvolveAgentPane.customize", "failed", e);
+		} finally {
+			customizing = false;
+		}
 	}
 
 	const crumbLabel = $derived(
@@ -158,9 +215,36 @@
 				}</pre>
 			{:else if selected.prompt_id}
 				<p class="empty">Linked prompt is loading…</p>
+			{:else if slot === "orchestrator"}
+				<!-- Backend wires agent.prompt_id → LLM call's system prompt
+				     since commit b95a444. When unset, the call falls back
+				     to this hardcoded text. Show it (read-only) so the user
+				     knows what the coach is actually saying. The customize
+				     button mints a new prompt seeded with this default and
+				     links it, then drops the user in PromptsView to edit. -->
+				<header class="prompt-meta">
+					<span class="prompt-name muted">default coaching prompt</span>
+					<button
+						type="button"
+						class="link-action"
+						onclick={customizeCoachPrompt}
+						disabled={customizing}
+						data-testid={`${testidPrefix}-customize`}
+					>{customizing ? "creating…" : "+ customize coach prompt"}</button>
+				</header>
+				<pre class="body" data-testid={`${testidPrefix}-default-coach-body`}>{DEFAULT_COACH_SYSTEM_PROMPT}</pre>
+				{#if customizeError}
+					<p class="form-err" data-testid={`${testidPrefix}-customize-error`}>{customizeError}</p>
+				{:else}
+					<p class="footnote">
+						Link a custom prompt to override. Edits to the linked
+						prompt take effect on the next iteration without
+						restarting the loop.
+					</p>
+				{/if}
 			{:else}
 				<p class="empty">
-					This {slotLabel.toLowerCase()} has no linked prompt. Its behavior is determined by the orchestration loop body and its <code>default_config</code>.
+					This solver has no linked prompt. Its behavior is determined by the orchestration loop body and its <code>default_config</code>.
 				</p>
 			{/if}
 		</div>
@@ -284,5 +368,21 @@
 		white-space: pre-wrap;
 		margin: 0;
 		color: var(--text-primary);
+	}
+
+	.form-err {
+		margin: 8px 0 0;
+		padding: 6px 8px;
+		font-size: 10.5px;
+		color: var(--status-error);
+		border-left: 2px solid var(--status-error);
+	}
+	.footnote {
+		margin: 8px 0 0;
+		padding: 6px 8px;
+		font-size: 10.5px;
+		color: var(--text-muted);
+		line-height: 1.4;
+		border-left: 2px solid var(--border-soft);
 	}
 </style>

@@ -199,6 +199,12 @@ function createUiStore() {
 	let sidebarTab = $state<"runs" | "library">("runs");
 	let vdTab = $state<"body" | "runs" | "diff" | "iterations">("body");
 
+	// PromptsView's left-rail role filter. "all" = no filter. The
+	// "coach" + "target" buckets are derived server-side from agent
+	// linkage and loop targets — see api.py:api_list_prompts. Local
+	// state (no localStorage) so a fresh session always opens "all".
+	let promptsRoleFilter = $state<"all" | "target" | "coach">("all");
+
 	// Active prompt/agent for the prompts view + wizard. These are
 	// *explicit user selections* — the PromptsView falls back to the
 	// selected run's prompt_id when this is null (see PromptsView.svelte).
@@ -406,6 +412,8 @@ function createUiStore() {
 		set sidebarTab(v) { sidebarTab = v; },
 		get vdTab() { return vdTab; },
 		set vdTab(v) { vdTab = v; },
+		get promptsRoleFilter() { return promptsRoleFilter; },
+		set promptsRoleFilter(v) { promptsRoleFilter = v; },
 
 		toggleExpanded(id: string) {
 			const next = new Set(expandedEventIds);

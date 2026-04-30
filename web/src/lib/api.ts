@@ -183,6 +183,11 @@ export interface PromptListItem {
 	version: number;
 	n_versions: number;
 	created_ns: number;
+	// Server-derived from workspace references. "coach" if any
+	// orchestrator agent links to this prompt; "target" if any solver
+	// agent links to this prompt OR if any loop targets it. Both can
+	// be true. See api.py:api_list_prompts for the join logic.
+	roles?: string[];
 }
 
 export interface Agent {

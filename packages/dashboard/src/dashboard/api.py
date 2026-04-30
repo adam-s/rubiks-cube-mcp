@@ -345,8 +345,53 @@ def delete_run(workspace: str, session_id: str, run_id: str) -> dict[str, Any]:
 
 @router.get("/api/workspaces/{workspace}/prompts")
 def api_list_prompts(workspace: str) -> list[dict[str, Any]]:
+    """List prompts with derived `roles` for each row.
+
+    Roles are inferred from references in the workspace, not stored on
+    the Prompt. A prompt is `coach` if any kind=orchestrator agent
+    links to it via `prompt_id`. A prompt is `target` if any kind=solver
+    agent links to it OR if it appears as `target_prompt_id` in any
+    loop. Both can be true for one prompt.
+
+    The join is workspace-scoped and small in practice (O(10) agents,
+    O(100) loops), so per-request derivation is cheap and stays correct
+    as agents/loops change. No caching.
+    """
+    from observe.agents import AgentStore
+    from observe.evolution import EvolutionStore
+
     _validate_slug(workspace, "workspace id")
-    return _prompt_service.list(workspace)
+    rows = _prompt_service.list(workspace)
+
+    coach_ids: set[str] = set()
+    target_ids: set[str] = set()
+    try:
+        for a in AgentStore().list(workspace=workspace):
+            pid = a.prompt_id
+            if not pid:
+                continue
+            if a.kind == "orchestrator":
+                coach_ids.add(pid)
+            else:
+                target_ids.add(pid)
+    except Exception:  # noqa: BLE001
+        # An agents-dir read failure shouldn't break the prompt list.
+        pass
+    try:
+        for loop in EvolutionStore().list(workspace=workspace):
+            target_ids.add(loop.target_prompt_id)
+    except Exception:  # noqa: BLE001
+        pass
+
+    for row in rows:
+        pid = row.get("id")
+        roles: list[str] = []
+        if pid in coach_ids:
+            roles.append("coach")
+        if pid in target_ids:
+            roles.append("target")
+        row["roles"] = roles
+    return rows
 
 
 @router.get("/api/workspaces/{workspace}/prompts/{prompt_id}")

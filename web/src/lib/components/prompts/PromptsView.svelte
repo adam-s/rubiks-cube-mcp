@@ -28,6 +28,21 @@
 		ui.openWizard({ promptId: null, agentId: null, startAt: "prompt" });
 	}
 
+	// Role-filter chips. Derived from the live `prompts` list so the
+	// counts always match what's about to render. Order: all, target,
+	// coach — broadest to narrowest, so the user reads "everything,
+	// then narrow."
+	const roleChips = $derived<Array<{ id: "all" | "target" | "coach"; label: string; count: number }>>([
+		{ id: "all", label: "all", count: prompts.length },
+		{ id: "target", label: "target", count: prompts.filter((p) => p.roles?.includes("target")).length },
+		{ id: "coach", label: "coach", count: prompts.filter((p) => p.roles?.includes("coach")).length },
+	]);
+	const filteredPrompts = $derived(
+		ui.promptsRoleFilter === "all"
+			? prompts
+			: prompts.filter((p) => p.roles?.includes(ui.promptsRoleFilter)),
+	);
+
 	$effect(() => {
 		const ws = ui.selectedWorkspaceId;
 		void ui.reloadVersion;
@@ -108,16 +123,32 @@
 		<div class="pv-col col-prompts">
 			<span class="spine" aria-hidden="true"></span>
 			<PromptSearchBar
-				count={prompts.length}
+				count={filteredPrompts.length}
 				actionLabel="+ new prompt"
 				onAction={newPrompt}
 			/>
-			<!-- Subheader placeholder: matches VersionDetail's HeaderBar+TabStrip
-			     rhythm so all three columns share a vertical cadence. Empty
-			     for now; future filter/sort chips would land here. -->
-			<SubHeaderBar testid="prompt-list-subheader" />
+			<!-- Subheader: role filter chips. The dashboard's prompts
+			     entity has no intrinsic role — "coach" / "target" are
+			     derived server-side from agent linkage + loop targets
+			     (see api.py:api_list_prompts). Chips are a visual lens
+			     over the same list, not a structural split. -->
+			<SubHeaderBar testid="prompt-list-subheader">
+				<div class="role-filter" role="tablist" aria-label="Filter prompts by role">
+					{#each roleChips as chip (chip.id)}
+						<button
+							type="button"
+							role="tab"
+							class="role-chip"
+							class:active={ui.promptsRoleFilter === chip.id}
+							aria-selected={ui.promptsRoleFilter === chip.id}
+							onclick={() => (ui.promptsRoleFilter = chip.id)}
+							data-testid={`prompt-role-filter-${chip.id}`}
+						>{chip.label} <span class="role-chip-count">({chip.count})</span></button>
+					{/each}
+				</div>
+			</SubHeaderBar>
 			<PromptList
-				{prompts}
+				prompts={filteredPrompts}
 				{recentRuns}
 				activeId={effectivePromptId}
 			/>
@@ -226,4 +257,36 @@
 		.col-coach { flex-basis: min(320px, 84vw); }
 		.col-detail { flex: 0 0 min(520px, 92vw); }
 	}
+
+	/* Role-filter chips inside PromptList's SubHeaderBar. Same density
+	   and density tone as the existing pill primitives so the chip row
+	   reads as a peer of the list rows below, not chrome above. The
+	   active chip lights up in accent — same idiom as TabStrip. */
+	.role-filter {
+		display: flex;
+		gap: 4px;
+		flex: 1 1 auto;
+	}
+	.role-chip {
+		padding: 0 8px;
+		height: 18px;
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+		text-transform: lowercase;
+		letter-spacing: 0.04em;
+		color: var(--text-muted);
+		background: transparent;
+		border: 1px solid var(--border-soft);
+		border-radius: 3px;
+		cursor: pointer;
+		transition: color 80ms ease-out, border-color 80ms ease-out, background 80ms ease-out;
+	}
+	.role-chip:hover { color: var(--text-secondary); border-color: var(--border-element); }
+	.role-chip.active {
+		color: var(--text-primary);
+		border-color: var(--accent);
+		background: var(--accent-soft);
+	}
+	.role-chip-count { color: var(--text-disabled); }
+	.role-chip.active .role-chip-count { color: var(--text-muted); }
 </style>
