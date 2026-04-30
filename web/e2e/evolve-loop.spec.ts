@@ -146,17 +146,16 @@ test("evolve dialog → submit → IterationsTab shows the new loop", async ({ p
 	await page.locator('[data-testid="version-list-evolve"]').click();
 	await expect(page.locator('[data-testid="evolve-dialog"]')).toBeVisible();
 
-	// Both agents auto-fill from the agents listing. Verify they're
-	// populated before we submit so a regression in the auto-fill path
-	// fails here rather than as a generic 'submit disabled' timeout.
-	const orch = page.locator('[data-testid="evolve-orchestrator"]');
-	const solver = page.locator('[data-testid="evolve-solver"]');
-	// AgentPicker is a popover trigger (no .value) — assert the trigger
-	// shows the auto-filled agent name.
-	await expect(orch).toContainText("Orchestrator (fixture)");
-	await expect(solver).toContainText("Solver (fixture)");
+	// Both agents auto-fill from the agents listing. The dialog is
+	// master-detail now — AgentPicker triggers only render in whichever
+	// slot is active. The slot rail summary is always visible and shows
+	// "name · model|provider", so assert against the rail rows.
+	await expect(page.locator('[data-testid="evolve-slot-coach"]')).toContainText("Orchestrator (fixture)");
+	await expect(page.locator('[data-testid="evolve-slot-solver"]')).toContainText("Solver (fixture)");
 
-	// Cost budget is required (no default). Fill it then submit.
+	// Cost budget lives in the Budget slot pane (master-detail layout).
+	// Click the slot to render the pane, then fill the required cost cap.
+	await page.locator('[data-testid="evolve-slot-budget"]').click();
 	await page.locator('[data-testid="evolve-cost-budget"]').fill("0.05");
 	const submit = page.locator('[data-testid="evolve-submit"]');
 	await expect(submit).toBeEnabled();
@@ -283,7 +282,9 @@ test("evolve dialog → AgentPicker inline create selects the new agent", async 
 
 	// Submit the loop. The POST must reference the freshly-created agent
 	// — pre-AgentPicker, this scenario was unreachable without leaving
-	// the dialog.
+	// the dialog. Cost cap lives in the Budget slot pane in the new
+	// master-detail layout — switch to it before filling.
+	await page.locator('[data-testid="evolve-slot-budget"]').click();
 	await page.locator('[data-testid="evolve-cost-budget"]').fill("0.05");
 	await page.locator('[data-testid="evolve-submit"]').click();
 	await expect(page.locator('[data-testid="evolve-dialog"]')).toHaveCount(0);
