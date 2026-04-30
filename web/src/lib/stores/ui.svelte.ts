@@ -83,6 +83,12 @@ export type CenterViewMode = "timeline" | "prompts";
 // "agent"; active prompt + active agent → enter at "run"; else "prompt").
 export type WizardStep = "prompt" | "agent" | "run";
 
+// Wizard step 3 is a fork: the agent we picked in step 2 either
+// runs the prompt ONCE ("run-once") or is hired to ITERATE on it
+// ("hire" → spawns an evolution loop). Default selected by the
+// agent's kind (orchestrator → hire; everything else → run-once).
+export type WizardRunMode = "run-once" | "hire";
+
 export interface WizardDraft {
 	// When non-null, the wizard is using an existing artifact rather than
 	// creating one. The "Save & exit" / "Continue" CTAs at that step are
@@ -101,6 +107,14 @@ export interface WizardDraft {
 	run_budget?: number;
 	run_seed?: number | null;
 	run_fake_scenario?: string;
+	// "hire" mode fields. Persisted on the draft so a back-then-forward
+	// preserves user input across re-mounts of RunStep.
+	run_mode?: WizardRunMode;
+	hire_orchestrator_agent_id?: string;
+	hire_solver_agent_id?: string;
+	hire_iteration_budget?: number;
+	hire_cost_budget_usd?: number;
+	hire_score_target?: number | null;
 }
 
 function createUiStore() {

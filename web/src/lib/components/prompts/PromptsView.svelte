@@ -9,6 +9,7 @@
 	import VersionDetail from "./VersionDetail.svelte";
 	import EvolutionStatusStrip from "./EvolutionStatusStrip.svelte";
 	import EvolveDialog from "./EvolveDialog.svelte";
+	import CoachColumn from "./CoachColumn.svelte";
 	import { SubHeaderBar } from "$lib/components/ui/sub-header-bar";
 
 	let prompts = $state<PromptListItem[]>([]);
@@ -130,6 +131,10 @@
 				onNewVersion={() => (openEditor = true)}
 			/>
 		</div>
+		<div class="pv-col col-coach" data-testid="prompt-coach">
+			<span class="spine" aria-hidden="true"></span>
+			<CoachColumn {prompt} />
+		</div>
 		<div class="pv-col col-detail" data-testid="prompt-detail">
 			<span class="spine" aria-hidden="true"></span>
 			{#if promptError}
@@ -163,7 +168,7 @@
 		overflow: hidden;
 		overflow-x: auto;
 	}
-	/* Three sibling columns at the same nesting level. Each owns its 24px
+	/* Four sibling columns at the same nesting level. Each owns its 24px
 	   header strip + body, sharing the same .spine accent rail across the
 	   top so the row reads as one continuous strip — mirroring timeline's
 	   Sidebar / center-col / Inspector rhythm. */
@@ -177,11 +182,19 @@
 		background: var(--surface-1);
 	}
 	.col-prompts {
-		flex: 0 0 300px;
+		flex: 0 0 280px;
 		border-right: 1px solid var(--border-soft);
 	}
 	.col-versions {
-		flex: 0 0 280px;
+		flex: 0 0 260px;
+		border-right: 1px solid var(--border-soft);
+	}
+	/* The Coach column is intentionally narrow — just wide enough for
+	   one quoted line of reasoning to read comfortably (~36ch). When
+	   the prompt has no coach the column still mounts (preserving the
+	   four-column rhythm) and renders its empty-state CTA. */
+	.col-coach {
+		flex: 0 0 320px;
 		border-right: 1px solid var(--border-soft);
 	}
 	.col-detail {
@@ -201,14 +214,16 @@
 		z-index: 1;
 		pointer-events: none;
 	}
-	@media (max-width: 900px) and (min-width: 640px) {
-		.col-prompts { flex: 0 0 34vw; }
-		.col-versions { flex: 0 0 30vw; }
+	@media (max-width: 1100px) and (min-width: 640px) {
+		.col-prompts { flex: 0 0 26vw; }
+		.col-versions { flex: 0 0 22vw; }
+		.col-coach { flex: 0 0 26vw; }
 		.col-detail { flex: 1 1 auto; }
 	}
 	@media (max-width: 639px) {
 		.col-prompts { flex-basis: min(320px, 84vw); }
 		.col-versions { flex-basis: min(300px, 80vw); }
+		.col-coach { flex-basis: min(320px, 84vw); }
 		.col-detail { flex: 0 0 min(520px, 92vw); }
 	}
 </style>
