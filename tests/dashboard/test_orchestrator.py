@@ -1254,6 +1254,94 @@ async def test_orchestrator_call_writes_jsonl(monkeypatch):
     assert p.exists(), f"orchestrator run JSONL missing: {p}"
 
 
+async def test_orchestrator_run_meta_carries_coach_prompt_id(monkeypatch):
+    """Each orchestrator run's JSONL must record `meta.prompt_id =
+    coach_prompt_id` so the coach prompt's row aggregates surface its
+    activity. Pre-fix the orch_run was logged with `prompt_id: null`
+    and the coach prompt's iterations tab said "No loops have run on
+    this prompt yet" even when the coach had driven N iterations.
+
+    The contract is "every run's `meta.prompt_id` is the prompt that
+    drove it" — solver runs already follow it (target_prompt_id);
+    orchestrator runs now do too (coach_prompt_id from the agent's
+    `prompt_id`).
+    """
+    monkeypatch.setattr(
+        "dashboard.services.orchestrator._RUN_POLL_INTERVAL_S", 0.02
+    )
+    workspace = "wsCoachMeta"
+    pid = _seed_target_prompt(workspace)
+
+    # Mint a coach prompt and an orchestrator agent that links to it.
+    # The orchestrator service fetches the agent at run-start to read
+    # `agent.prompt_id` (the coach); if the agent doesn't exist the
+    # fallback path keeps `prompt_id` null. So the agent record has to
+    # actually exist on disk to exercise the fix.
+    coach = PromptService().save(
+        workspace, prompt_id=None, name="coach-meta-test", body="coach body"
+    )
+    from observe.agents import Agent, AgentStore
+
+    orch_agent = AgentStore().put(
+        Agent(
+            id="",  # empty id triggers the create path; AgentStore mints one
+            name="orch-with-coach",
+            provider="fake",
+            model=None,
+            prompt_id=coach.id,
+            kind="orchestrator",
+            tool_set="cube",
+        ),
+        workspace=workspace,
+    )
+
+    registry = RunRegistry()
+    realtime = _SilentRealtime()
+    harness = _FakeHarness(registry, sub_run_cost=0.0001, sub_run_solved=True)
+    orch = _ScriptedOrchestrator([("coach-driven body", 0.0002, 100, 50)])
+    svc = _make_service(
+        orchestrator=orch, harness=harness, realtime=realtime, registry=registry
+    )
+    loop = await svc.start(
+        workspace=workspace,
+        target_prompt_id=pid,
+        orchestrator_agent_id=orch_agent.id,
+        solver_agent_id="s",
+        iteration_budget=1,
+        cost_budget_usd=0.10,
+    )
+
+    store = EvolutionStore()
+    await _wait_until(
+        lambda: store.get(loop.id, workspace=workspace).status != "running",
+        timeout=3.0,
+    )
+    final = store.get(loop.id, workspace=workspace)
+    assert final.status == "done"
+    assert len(final.iterations) == 1
+    it = final.iterations[0]
+    assert it.orchestrator_run_id is not None
+
+    # Read the orchestrator run's JSONL run_start meta and confirm
+    # `prompt_id` is the coach's id, not None.
+    import json
+    import observe
+
+    p = observe.run_path(
+        final.workspace, final.session_id, it.orchestrator_run_id
+    )
+    first_line = p.read_text("utf-8").splitlines()[0]
+    run_start = json.loads(first_line)
+    assert run_start["kind"] == "run_start"
+    assert run_start["meta"]["kind"] == "orchestrator", (
+        "orchestrator run is missing kind tag in meta"
+    )
+    assert run_start["meta"]["prompt_id"] == coach.id, (
+        f"orchestrator run did not stamp coach prompt id; "
+        f"got {run_start['meta'].get('prompt_id')!r}, expected {coach.id!r}"
+    )
+
+
 async def test_iteration_carries_orchestrator_run_id(monkeypatch):
     """`Iteration.orchestrator_run_id` is populated as soon as the
     orchestrator's run is minted — not retroactively after the iteration

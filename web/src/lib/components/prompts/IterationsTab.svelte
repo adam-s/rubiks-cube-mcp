@@ -4,6 +4,7 @@
 	// score, costs, diff button. Read-only: no launch action lives here
 	// (use the "+ Evolve" row action on a version instead).
 	import { evolutionStore } from "$lib/assets/EvolutionStore";
+	import { agentStore } from "$lib/assets/AgentStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import type { EvolutionLoop, RecentRun } from "$lib/api";
 	import { humanizeApiError } from "$lib/api";
@@ -18,6 +19,13 @@
 
 	let loops = $state<EvolutionLoop[]>([]);
 	let loadingError = $state<string | null>(null);
+	// True when the focused prompt is a coach (i.e. linked from at
+	// least one orchestrator agent). Drives the empty-state copy and
+	// the loops filter — for a coach we look up loops by orchestrator
+	// agent linkage, not by `target_prompt_id`. Pre-fix the tab said
+	// "No loops have run on this prompt yet" for every coach because
+	// no loop has its coach as the target.
+	let isCoach = $state(false);
 
 	$effect(() => {
 		const ws = ui.selectedWorkspaceId;
@@ -33,16 +41,30 @@
 		void _activeLoopSize;
 		if (!ws || !pid) {
 			loops = [];
+			isCoach = false;
 			return;
 		}
 		let cancelled = false;
 		loadingError = null;
-		evolutionStore
-			.list(ws)
-			.then((all) => {
+		// Fetch agents and loops in parallel, then join. For a target
+		// prompt the `agents` join is a no-op; for a coach prompt it
+		// resolves which orchestrator agents link here, then which
+		// loops are powered by those agents.
+		Promise.all([evolutionStore.list(ws), agentStore.list({ workspace: ws })])
+			.then(([all, agents]) => {
 				if (cancelled) return;
+				const orchAgentIdsForCoach = new Set(
+					agents
+						.filter((a) => a.kind === "orchestrator" && a.prompt_id === pid)
+						.map((a) => a.id),
+				);
+				isCoach = orchAgentIdsForCoach.size > 0;
 				loops = all
-					.filter((lp) => lp.target_prompt_id === pid)
+					.filter((lp) =>
+						isCoach
+							? orchAgentIdsForCoach.has(lp.orchestrator_agent_id)
+							: lp.target_prompt_id === pid,
+					)
 					.sort((a, b) => b.started_ns - a.started_ns);
 			})
 			.catch((e) => {
@@ -111,7 +133,13 @@
 	{:else if !promptId}
 		<p class="empty">Pick a prompt to see iterations.</p>
 	{:else if loops.length === 0}
-		<p class="empty">No loops have run on this prompt yet.</p>
+		<p class="empty">
+			{#if isCoach}
+				No loops have used this coach yet.
+			{:else}
+				No loops have run on this prompt yet.
+			{/if}
+		</p>
 	{:else}
 		{#each loops as lp (lp.id)}
 			{@const costStr = fmtLoopCost(lp.cost_used_usd, lp.cost_budget_usd)}

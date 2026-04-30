@@ -597,6 +597,27 @@ class OrchestratorService:
         # Falls back to None on failure (disk full, perms) so the
         # iteration still runs and the failure surfaces via the normal
         # path.
+        # Stamp the orchestrator's run with the coach prompt id (the
+        # agent's `prompt_id`) so the coach prompt's row aggregates
+        # show its activity. Pre-fix: orchestrator runs were logged
+        # with `prompt_id: null`, so the coaches page reported "0 runs"
+        # and the iterations tab said "No loops have run on this prompt
+        # yet" — both lying about a coach that had driven N iterations.
+        # Falls back to None on any agent fetch failure so the
+        # iteration still runs even if the agent is gone (the failure
+        # is benign for loop progress; just means the coach rollup
+        # won't include this run).
+        coach_prompt_id_for_meta: str | None = None
+        try:
+            from observe.agents import AgentStore
+
+            agent = AgentStore().get(
+                cur.orchestrator_agent_id, workspace=cur.workspace
+            )
+            coach_prompt_id_for_meta = agent.prompt_id
+        except Exception:  # noqa: BLE001
+            coach_prompt_id_for_meta = None
+
         try:
             orch_run: observe.Run | None = observe.start_run(
                 workspace=cur.workspace,
@@ -606,6 +627,12 @@ class OrchestratorService:
                     "iteration_index": iteration_index,
                     "kind": "orchestrator",
                     "agent_id": cur.orchestrator_agent_id,
+                    # Coach prompt id — the prompt that drove this
+                    # orchestrator iteration. Mirrors how solver runs
+                    # set `prompt_id` to the target prompt id; the
+                    # contract is "every run's prompt_id is the prompt
+                    # that drove it."
+                    "prompt_id": coach_prompt_id_for_meta,
                 },
             )
         except Exception:  # noqa: BLE001
