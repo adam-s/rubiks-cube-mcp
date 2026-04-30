@@ -22,10 +22,15 @@
 	$effect(() => {
 		const ws = ui.selectedWorkspaceId;
 		const pid = promptId;
-		void ui.reloadVersion;
-		// Re-run when an active loop on this prompt updates so the table
-		// reflects the new iteration without the user having to refresh.
-		void ui.activeLoops;
+		const reload = ui.reloadVersion;
+		// Re-run when an active loop on this prompt updates so the
+		// table reflects the new iteration without a manual refresh.
+		// Read .size as the reactive signal — `void ui.activeLoops`
+		// has no documented dependency-tracking contract in Svelte 5
+		// and could be pruned by a future compiler optimization.
+		const _activeLoopSize = ui.activeLoops.size;
+		void reload;
+		void _activeLoopSize;
 		if (!ws || !pid) {
 			loops = [];
 			return;

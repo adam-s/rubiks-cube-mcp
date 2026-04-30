@@ -10,6 +10,10 @@ from fastapi.testclient import TestClient
 def fresh(tmp_path, monkeypatch):
     monkeypatch.setenv("RUBIKS_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(observe.debug, "DEBUG", True)
+    # /api/_debug/log is now a write endpoint behind the launch gate
+    # (any client could otherwise stuff arbitrary lines into the
+    # debug timeline). Tests explicitly opt in.
+    monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
     return tmp_path
 
 
@@ -61,3 +65,21 @@ def test_debug_log_silent_when_disabled(fresh, monkeypatch):
         r = c.post("/api/_debug/log", json=[{"loc": "x", "msg": "y"}])
         assert r.status_code == 200
         assert r.json() == {"accepted": 0}
+
+
+def test_debug_log_requires_launch_gate(tmp_path, monkeypatch):
+    """Without the launch gate, an unauthenticated POST must 403 even
+    when DEBUG is on. Earlier this endpoint was wide open: any client
+    on port 8000 could stuff arbitrary lines into the debug timeline,
+    inject fake src=ts events, or exhaust disk via repeated batches."""
+    monkeypatch.setenv("RUBIKS_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(observe.debug, "DEBUG", True)
+    monkeypatch.delenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", raising=False)
+    with TestClient(app) as c:
+        r = c.post(
+            "/api/_debug/log",
+            json=[{"ts_ns": 1, "loc": "evil", "msg": "spoofed"}],
+        )
+        assert r.status_code == 403, (
+            f"debug-log without gate must 403, got {r.status_code}"
+        )

@@ -38,7 +38,7 @@ from dashboard.services import (
     WorkspaceService,
 )
 from dashboard.services.agents import AgentNotFound, AgentValidationError
-from dashboard.services.notes import StaleNotes
+from dashboard.services.notes import CommentLimitExceeded, StaleNotes
 from dashboard.services.prompts import PromptNotFound, PromptValidationError
 from dashboard.services.runs import RunActiveError, RunNotFound
 from dashboard.services.workspaces import WorkspaceAlreadyExists, WorkspaceNotFound
@@ -110,7 +110,7 @@ _DEBUG_LOG_MAX_BATCH = 256
 _DEBUG_LOG_MAX_BODY_BYTES = 256 * 1024
 
 
-@router.post("/api/_debug/log")
+@router.post("/api/_debug/log", dependencies=[Depends(assert_launch_allowed)])
 async def api_debug_log(request: Request) -> dict[str, int]:
     if not observe.DEBUG:
         return {"accepted": 0}
@@ -747,19 +747,25 @@ async def api_append_run_notes_comment(
     _validate_slug(session_id, "session id")
     _validate_slug(run_id, "run id")
     _scoped_run_jsonl(workspace, session_id, run_id)
-    written = _notes_service.append_comment(
-        workspace,
-        session_id,
-        run_id,
-        ts_ns=body.ts_ns,
-        author=body.author,
-        body=body.body,
-    )
-    if len(written.comments) > _NOTES_MAX_COMMENTS:
+    # Enforce the cap INSIDE the workspace lock by passing it down to
+    # `append_comment`. Two near-limit concurrent appends now serialize
+    # and the second one 413s without writing — earlier this check ran
+    # AFTER the write, so two requests near the limit could both land.
+    try:
+        written = _notes_service.append_comment(
+            workspace,
+            session_id,
+            run_id,
+            ts_ns=body.ts_ns,
+            author=body.author,
+            body=body.body,
+            max_comments=_NOTES_MAX_COMMENTS,
+        )
+    except CommentLimitExceeded as e:
         raise HTTPException(
             status_code=413,
             detail=f"too many comments (max {_NOTES_MAX_COMMENTS})",
-        )
+        ) from e
     return NotesService.to_dict(written)
 
 

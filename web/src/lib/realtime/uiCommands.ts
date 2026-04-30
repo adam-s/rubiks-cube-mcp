@@ -84,7 +84,7 @@ export interface UiSetSidebarTabCommand {
 
 export interface UiSetVdTabCommand {
 	type: "set_vd_tab";
-	payload: { tab: "body" | "runs" | "diff" };
+	payload: { tab: "body" | "runs" | "diff" | "iterations" };
 }
 
 type DialogName = "launcher" | "wizard" | "new_workspace" | "mobile_nav";

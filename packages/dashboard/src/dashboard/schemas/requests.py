@@ -242,7 +242,7 @@ class UISetSidebarTabPayload(_Strict):
 
 
 class UISetVdTabPayload(_Strict):
-    tab: Literal["body", "runs", "diff"]
+    tab: Literal["body", "runs", "diff", "iterations"]
 
 
 # Named dialogs the driver can open/close. Keep this list narrow —

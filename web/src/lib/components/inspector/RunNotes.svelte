@@ -37,15 +37,31 @@
 		return () => { cancelled = true; };
 	});
 
+	// Track the last value we asked the server to persist. Comparing
+	// against this (not against `notes.label`) closes the rapid-blur
+	// double-PUT window: while a first PUT is in flight, `notes.label`
+	// still reflects the pre-PUT value, so a second blur in the same
+	// task queue would otherwise fire a duplicate concurrent PUT.
+	let lastSubmittedLabel = $state<string>("");
+	$effect(() => {
+		// Sync once on initial load; subsequent server confirms come
+		// through `persistScalars`'s assignment to `notes`.
+		if (notes && lastSubmittedLabel === "") {
+			lastSubmittedLabel = notes.label ?? "";
+		}
+	});
+
 	// The backend's scalar PUT replaces both fields atomically — a
 	// partial body silently clobbers the absent ones with the schema
 	// defaults (label="", score=null). Always send the full pair from
 	// local state, regardless of which field the user actually touched.
 	async function persistScalars() {
 		if (!notes) return;
+		const submitted = label;
+		lastSubmittedLabel = submitted;
 		try {
 			const out = await runStore.updateScalars(workspace, session_id, run_id, {
-				label,
+				label: submitted,
 				score: notes.score ?? null,
 			});
 			notes = out;
@@ -56,7 +72,11 @@
 
 	function onLabelBlur() {
 		if (!notes) return;
-		if (label === notes.label) return;
+		// Compare against last-submitted, not notes.label — `notes` only
+		// updates after the prior PUT resolves, so during the round-trip
+		// window two blurs would otherwise both pass `label === notes.label`
+		// and fire concurrent PUTs.
+		if (label === lastSubmittedLabel) return;
 		void persistScalars();
 	}
 

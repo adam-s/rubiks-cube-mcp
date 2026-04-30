@@ -871,10 +871,13 @@ async def ui_set_sidebar_tab(tab: str) -> dict[str, Any]:
 async def ui_set_vd_tab(tab: str) -> dict[str, Any]:
     """Switch the prompts-view version-detail pane between `body`
     (read/edit the prompt body), `runs` (every run that used this
-    version), and `diff` (compare two versions; only valid when
-    two are selected via `ui_set_compare`)."""
-    if tab not in ("body", "runs", "diff"):
-        raise ValueError(f"tab must be 'body', 'runs' or 'diff', got {tab!r}")
+    version), `diff` (compare two versions; only valid when two are
+    selected via `ui_set_compare`), and `iterations` (every loop's
+    iteration table for this prompt)."""
+    if tab not in ("body", "runs", "diff", "iterations"):
+        raise ValueError(
+            f"tab must be 'body', 'runs', 'diff' or 'iterations', got {tab!r}"
+        )
     return await _client.ui_command("set_vd_tab", {"tab": tab})
 
 

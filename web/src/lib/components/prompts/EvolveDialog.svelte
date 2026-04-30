@@ -45,10 +45,16 @@
 	});
 
 	$effect(() => {
-		if (!ui.evolveDialogOpen) return;
-		// Reset state on open. Without this, a half-typed budget from a
-		// prior launch persists and the user could submit it without
-		// re-confirming intent.
+		// Reactive deps the effect must re-run on:
+		const open = ui.evolveDialogOpen;
+		const ws = ui.evolvePrefill?.workspace ?? ui.selectedWorkspaceId;
+		if (!open) return;
+
+		// Reset state on open / workspace change. Without this, a stale
+		// orchestratorAgentId/solverAgentId from a prior workspace would
+		// be submitted against the new workspace and 404 on agent
+		// lookup. The reset MUST run before the in-flight fetch so a
+		// laggy old fetch doesn't repopulate the new dialog.
 		orchestratorAgentId = "";
 		solverAgentId = "";
 		iterationBudget = 5;
@@ -56,14 +62,20 @@
 		scoreTarget = "";
 		error = null;
 		submitting = false;
+		agents = [];
 
-		const ws = ui.evolvePrefill?.workspace ?? ui.selectedWorkspaceId;
 		if (!ws) return;
+		// Cancel-on-workspace-change guard. The async fetch could
+		// resolve after the user has switched workspaces (the Pydantic
+		// model would still 404 server-side, but pre-filling the form
+		// with the wrong workspace's agents is a worse UX than empty).
+		let cancelled = false;
 		loadingAgents = true;
 		agentsError = null;
 		agentStore
 			.list({ workspace: ws })
 			.then((rows) => {
+				if (cancelled) return;
 				agents = rows;
 				const orch = rows.find((a) => a.kind === "orchestrator");
 				if (orch) orchestratorAgentId = orch.id;
@@ -71,11 +83,15 @@
 				if (solver) solverAgentId = solver.id;
 			})
 			.catch((e) => {
+				if (cancelled) return;
 				agentsError = humanizeApiError(e);
 			})
 			.finally(() => {
-				loadingAgents = false;
+				if (!cancelled) loadingAgents = false;
 			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	async function onSubmit() {

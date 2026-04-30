@@ -14,6 +14,7 @@ from pathlib import Path
 import observe
 from observe.notes import (
     Comment,
+    CommentLimitExceeded,
     RunNotes,
     StaleNotes,
     append_comment,
@@ -65,13 +66,20 @@ class NotesService:
         ts_ns: int,
         author: str,
         body: str,
+        max_comments: int | None = None,
     ) -> RunNotes:
+        """Append a comment. When `max_comments` is set, the cap is
+        enforced INSIDE the workspace lock (raising `CommentLimitExceeded`)
+        so two near-limit concurrent appends serialize and only one
+        wins — fixing the post-write race the route layer used to
+        check after the fact."""
         jsonl = observe.run_path(workspace, session_id, run_id)
         return append_comment(
             notes_path(jsonl),
             workspace=workspace,
             run_id=run_id,
             comment=Comment(ts_ns=ts_ns, author=author, body=body),
+            max_comments=max_comments,
         )
 
     def delete_comment(
@@ -89,4 +97,4 @@ class NotesService:
         return asdict(notes)
 
 
-__all__ = ["NotesService", "StaleNotes"]
+__all__ = ["CommentLimitExceeded", "NotesService", "StaleNotes"]

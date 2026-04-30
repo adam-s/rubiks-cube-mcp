@@ -45,9 +45,32 @@ class Prompt:
 
     @property
     def head(self) -> PromptVersion:
+        # Two failure modes worth distinguishing:
+        # (1) `versions` is empty — file is malformed; raise so callers
+        #     don't silently render an empty body. The list endpoint
+        #     already skips JSONDecodeErrors; surfacing this lets the
+        #     route layer 500 cleanly instead of IndexError'ing.
+        # (2) `head_version_id` doesn't match any version — also a file
+        #     consistency error, but recoverable: fall back to the
+        #     newest version and log so the disk record can be repaired.
+        if not self.versions:
+            raise ValueError(
+                f"prompt {self.id!r} has no versions — record is malformed"
+            )
         for v in self.versions:
             if v.id == self.head_version_id:
                 return v
+        # Mismatched head_version_id: log via stderr (no observe import
+        # at this layer to keep the dataclass dep-free) and fall back to
+        # the highest-version record. The fallback is a soft self-heal,
+        # not silent — readers see a warning on every access.
+        import sys as _sys
+        print(
+            f"WARN prompt {self.id!r} head_version_id={self.head_version_id!r} "
+            f"matches no version; falling back to newest "
+            f"(v{self.versions[-1].version})",
+            file=_sys.stderr,
+        )
         return self.versions[-1]
 
 
@@ -95,8 +118,15 @@ class PromptStore:
                 doc = json.loads(f.read_text("utf-8"))
             except json.JSONDecodeError:
                 continue
-            prompt = _doc_to_prompt(doc)
-            head = prompt.head
+            try:
+                prompt = _doc_to_prompt(doc)
+                head = prompt.head
+            except (KeyError, ValueError):
+                # Malformed record (missing required field, empty
+                # versions list). Skip rather than 500 the whole list —
+                # a single corrupted file shouldn't blind the user to
+                # their other prompts.
+                continue
             out.append(
                 {
                     "id": prompt.id,

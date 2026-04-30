@@ -94,13 +94,22 @@ test("cold-load journey produces no 5xx and no console errors against legacy dat
 	page.on("console", (msg: ConsoleMessage) => {
 		if (msg.type() !== "error") return;
 		const text = msg.text();
-		// Browsers log every failed resource as console.error
-		// ("Failed to load resource: ..."). Those are already covered by
-		// the `response` listener below for 5xx — and 404s on static
-		// assets (favicon, source maps, dev-only chunks) are noise, not
-		// regression signal. Filter them out so this spec stays focused
-		// on app-level errors (uncaught exceptions, our own logErr).
-		if (/Failed to load resource/i.test(text)) return;
+		// Browsers log every failed resource as console.error with a
+		// fixed prefix shape — `Failed to load resource: the server
+		// responded with a status …` or `… net::ERR_…`. Those are
+		// already covered by the `response` listener below for 5xx,
+		// and 404s on static assets are noise. Filter ONLY that
+		// browser-emitted line by anchoring the regex at start AND
+		// requiring the known tails — without the anchors, an app
+		// `logErr(..., "Failed to load resource: …")` carrying the
+		// same phrase would also be swallowed.
+		if (
+			/^Failed to load resource: (the server responded|net::)/i.test(
+				text,
+			)
+		) {
+			return;
+		}
 		failures.push({ kind: "console", detail: text });
 	});
 	page.on("pageerror", (err) => {

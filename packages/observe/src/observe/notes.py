@@ -147,20 +147,36 @@ def write_notes_scalars(
         return _write_unlocked(path, merged)
 
 
+class CommentLimitExceeded(Exception):
+    """Raised by `append_comment` when `max_comments` would be crossed.
+    Surfaces as HTTP 413 in the route layer; lets the limit be enforced
+    BEFORE writing so two near-limit concurrent appends don't both land.
+    """
+
+
 def append_comment(
     path: Path,
     *,
     workspace: str,
     run_id: str,
     comment: Comment,
+    max_comments: int | None = None,
 ) -> RunNotes:
-    """Append a single comment atomically. Always succeeds (no ETag).
+    """Append a single comment atomically. Always succeeds (no ETag)
+    unless `max_comments` is set and would be crossed — then raises
+    `CommentLimitExceeded` BEFORE writing, holding the workspace lock
+    so two concurrent near-limit appends serialize and the cap is
+    truly enforced (not post-facto).
 
     Concurrent appends from two clients both land — that's the point of
     this endpoint vs. a full-document PUT.
     """
     with workspace_write_lock(workspace):
         current = read_notes(path, run_id=run_id)
+        if max_comments is not None and len(current.comments) >= max_comments:
+            raise CommentLimitExceeded(
+                f"comment limit reached ({len(current.comments)}/{max_comments})"
+            )
         merged = RunNotes(
             run_id=run_id,
             label=current.label,
@@ -197,6 +213,7 @@ def delete_comment(
 
 __all__ = [
     "Comment",
+    "CommentLimitExceeded",
     "RunNotes",
     "StaleNotes",
     "append_comment",
