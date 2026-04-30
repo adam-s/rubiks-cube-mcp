@@ -340,7 +340,7 @@
 		padding: 12px 16px;
 	}
 	.empty {
-		padding: 24px 0;
+		padding: 16px 0;
 		color: var(--text-muted);
 		font-size: 12px;
 	}

@@ -353,7 +353,7 @@
 	}
 
 	.empty-row {
-		padding: 8px 12px;
+		padding: 24px 12px;
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: 11px;

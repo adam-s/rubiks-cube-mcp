@@ -27,9 +27,26 @@ pytestmark = [pytest.mark.differential, pytest.mark.anyio]
 BASE_MOVES = [f + s for f in "URFDLB" for s in ("", "'", "2")]
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.fixture(scope="module")
+async def mcp_session():
+    """Module-scoped in-process MCP session.
+
+    Hypothesis tests below run hundreds of examples; spawning a fresh
+    in-process server+client per example is what previously forced
+    `HealthCheck.too_slow` to be suppressed and what made shrinking biased
+    toward short sequences. The cube tools are pure (no state survives
+    across calls), so session reuse is safe.
+    """
+    from mcp_server.tools import mcp
+
+    async with create_connected_server_and_client_session(mcp._mcp_server) as session:
+        await session.initialize()
+        yield session
 
 
 def _result(r) -> dict:
@@ -122,23 +139,19 @@ async def test_known_algorithms(name: str, alg: str, reps: int):
 @settings(
     max_examples=200,
     deadline=None,
-    suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
 @given(seq=st.lists(st.sampled_from(BASE_MOVES), min_size=1, max_size=30))
-async def test_random_sequences_agree(seq: list[str]):
-    from mcp_server.tools import mcp
-
+async def test_random_sequences_agree(seq: list[str], mcp_session):
     ref = new_solved()
     history: list[dict] = []
     facelet = SOLVED_FACELET
-    async with create_connected_server_and_client_session(mcp._mcp_server) as session:
-        await session.initialize()
-        for tok in seq:
-            r = await _apply(session, facelet, tok)
-            facelet = r["facelet"]
-            apply_to_oracle(ref, tok)
-            history.append({"apply_moves": tok})
-            assert_facelets_equal(facelet, to_kociemba(ref), history=history)
+    for tok in seq:
+        r = await _apply(mcp_session, facelet, tok)
+        facelet = r["facelet"]
+        apply_to_oracle(ref, tok)
+        history.append({"apply_moves": tok})
+        assert_facelets_equal(facelet, to_kociemba(ref), history=history)
 
 
 # -----------------------------------------------------------------------------
@@ -180,33 +193,29 @@ async def test_scramble_then_solve_roundtrip(seed: int):
 @settings(
     max_examples=100,
     deadline=None,
-    suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
 @given(seq=st.lists(st.sampled_from(BASE_MOVES), min_size=0, max_size=20))
-async def test_inverse_returns_to_solved(seq: list[str]):
-    from mcp_server.tools import mcp
-
+async def test_inverse_returns_to_solved(seq: list[str], mcp_session):
     moves = " ".join(seq)
     inv = invert_sequence(moves)
     ref = new_solved()
     history: list[dict] = []
     facelet = SOLVED_FACELET
-    async with create_connected_server_and_client_session(mcp._mcp_server) as session:
-        await session.initialize()
 
-        if moves.strip():
-            r = await _apply(session, facelet, moves)
-            facelet = r["facelet"]
-            apply_to_oracle(ref, moves)
-            history.append({"apply_moves": moves})
-            assert_facelets_equal(facelet, to_kociemba(ref), history=history)
+    if moves.strip():
+        r = await _apply(mcp_session, facelet, moves)
+        facelet = r["facelet"]
+        apply_to_oracle(ref, moves)
+        history.append({"apply_moves": moves})
+        assert_facelets_equal(facelet, to_kociemba(ref), history=history)
 
-        if inv.strip():
-            r = await _apply(session, facelet, inv)
-            facelet = r["facelet"]
-            apply_to_oracle(ref, inv)
-            history.append({"apply_moves": inv})
-            assert_facelets_equal(facelet, to_kociemba(ref), history=history)
+    if inv.strip():
+        r = await _apply(mcp_session, facelet, inv)
+        facelet = r["facelet"]
+        apply_to_oracle(ref, inv)
+        history.append({"apply_moves": inv})
+        assert_facelets_equal(facelet, to_kociemba(ref), history=history)
 
-        assert facelet == SOLVED_FACELET
-        assert to_kociemba(ref) == SOLVED_FACELET
+    assert facelet == SOLVED_FACELET
+    assert to_kociemba(ref) == SOLVED_FACELET

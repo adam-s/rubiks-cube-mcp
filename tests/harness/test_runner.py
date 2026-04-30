@@ -1,4 +1,5 @@
 import pytest
+from cube import SOLVED
 from harness.budget import Budget
 from harness.providers import ProviderResponse
 from harness.providers.fake import (
@@ -21,6 +22,7 @@ async def test_runner_perfect_solve_happy_path():
         result = await runner.run(cfg, session)
     assert result.status == "solved"
     assert result.is_solved is True
+    assert result.final_facelet == SOLVED.facelet
     assert result.run_id is not None
     assert result.spent_usd == 0.0
 

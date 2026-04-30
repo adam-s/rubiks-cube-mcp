@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from cube import SOLVED
 from harness.budget import Budget
 from harness.providers.fake import scenario_perfect_solve
 from harness.runner import RunConfig, Runner
@@ -36,7 +37,16 @@ async def test_full_run_lifecycle(isolated_data_dir):
     sid = sessions[0]["session_id"]
     p = observe.run_path("default", sid, result.run_id)
     assert p.exists()
-    kinds = [json.loads(line)["kind"] for line in p.read_text().splitlines() if line.strip()]
+    events = [json.loads(line) for line in p.read_text().splitlines() if line.strip()]
+    kinds = [e["kind"] for e in events]
     assert kinds[0] == "run_start"
     assert kinds[-1] == "run_end"
     assert "tool_call" in kinds
+    ts = [e["ts_ns"] for e in events]
+    assert ts == sorted(ts), "ts_ns not monotone"
+    run_end = events[-1]
+    assert run_end.get("status") == "solved"
+    assert run_end.get("is_solved") is True
+    assert run_end.get("final_facelet") == SOLVED.facelet
+    apply_calls = [e for e in events if e["kind"] == "tool_call" and e.get("tool") == "apply_moves"]
+    assert apply_calls

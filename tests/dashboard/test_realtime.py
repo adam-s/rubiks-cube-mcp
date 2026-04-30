@@ -46,6 +46,21 @@ def test_snapshot_then_live(isolated_data_dir):
         events = [m for m in msgs if m["type"] == "event"]
         assert len(events) >= 3
         assert all(m["run_id"] == rid1 for m in events)
+        snap_kinds = [m["event"].get("kind") for m in events]
+        assert snap_kinds[0] == "run_start", snap_kinds
+        assert snap_kinds[-1] == "run_end", snap_kinds
+        # Snapshot events must be in monotone ts_ns order — if a snapshot
+        # replay loop or unsorted reader leaks duplicates / out-of-order
+        # events, the scrub UI's binary search over ts_ns goes off a cliff.
+        ts = [m["event"].get("ts_ns") for m in events]
+        assert all(t is not None for t in ts), ts
+        assert ts == sorted(ts), ts
+        # No exact duplicates (defends against snapshot replay loops).
+        seen = set()
+        for ev in events:
+            key = (ev["run_id"], ev["event"].get("ts_ns"), ev["event"].get("kind"))
+            assert key not in seen, f"duplicate snapshot event: {key}"
+            seen.add(key)
 
         run2 = observe.start_run(session_id=sid, workspace=workspace)
         rid2 = run2.run_id
@@ -65,6 +80,9 @@ def test_snapshot_then_live(isolated_data_dir):
             ev["event"].get("kind") == "tool_call" and ev["event"].get("tool") == "scramble"
             for ev in live_events
         )
+        live_ts = [ev["event"].get("ts_ns") for ev in live_events]
+        assert all(t is not None for t in live_ts), live_ts
+        assert live_ts == sorted(live_ts), live_ts
 
 
 def test_two_clients_both_receive(isolated_data_dir):

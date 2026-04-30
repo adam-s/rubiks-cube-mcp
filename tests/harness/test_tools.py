@@ -33,7 +33,7 @@ async def test_scramble_returns_facelet():
     async with in_process_mcp_session() as session:
         out = await session.call("scramble", {"length": 5, "seed": 1})
     assert len(out["facelet"]) == 54
-    assert out["scramble_moves"]
+    assert len(out["scramble_moves"].split()) == 5
 
 
 async def test_solve_hint_returns_string():
@@ -47,3 +47,11 @@ async def test_apply_moves_invalid_returns_error():
     async with in_process_mcp_session() as session:
         out = await session.call("apply_moves", {"facelet": SOLVED.facelet, "moves": "Z9"})
     assert "error" in out
+
+
+async def test_solve_hint_invalid_returns_error():
+    bad = "X" * 54
+    async with in_process_mcp_session() as session:
+        out = await session.call("solve_hint", {"facelet": bad})
+    assert "error" in out
+    assert out["facelet"] == bad

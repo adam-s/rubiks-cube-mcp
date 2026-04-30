@@ -66,7 +66,7 @@ async def test_scramble_returns_facelet_and_moves():
         s = _text(await session.call_tool("scramble", {"length": 10, "seed": 42}))
         assert len(s["facelet"]) == 54
         assert s["facelet"] != SOLVED
-        assert s["scramble_moves"]
+        assert len(s["scramble_moves"].split()) == 10
 
 
 @pytest.mark.anyio
@@ -104,6 +104,22 @@ async def test_apply_moves_invalid_returns_error():
         assert "error" in r
         # Facelet stays unchanged on error.
         assert r["facelet"] == SOLVED
+
+
+@pytest.mark.anyio
+async def test_solve_hint_invalid_returns_error():
+    """Symmetric to apply_moves: a structurally invalid 54-char string must
+    surface as a structured {"error": ...} payload, not a propagated tool
+    exception. LLM agents recover from a JSON error; they don't recover
+    from a transport-level tool failure."""
+    from mcp_server.tools import mcp
+
+    bad = "X" * 54  # not a valid color permutation
+    async with create_connected_server_and_client_session(mcp._mcp_server) as session:
+        await session.initialize()
+        r = _text(await session.call_tool("solve_hint", {"facelet": bad}))
+        assert "error" in r
+        assert r["facelet"] == bad
 
 
 @pytest.mark.anyio

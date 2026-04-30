@@ -14,13 +14,6 @@ from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
 
-@pytest.fixture(autouse=True)
-def fresh_registry():
-    api_mod.registry._by_id.clear()
-    yield
-    api_mod.registry._by_id.clear()
-
-
 @pytest.fixture
 def gate_on(monkeypatch):
     monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")

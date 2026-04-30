@@ -30,7 +30,7 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-from dashboard.control import RunHandle, RunRegistry  # noqa: E402
+from dashboard.control import LaunchSpec, RunHandle, RunRegistry  # noqa: E402
 from dashboard.realtime import Hub  # noqa: E402
 from dashboard.services.orchestrator import (  # noqa: E402
     LoopAlreadyExists,
@@ -91,6 +91,16 @@ class _FakeHarness:
         registry: RunRegistry,
         publish: Callable[..., Awaitable[None]] | None = None,
     ) -> list[dict[str, Any]]:
+        # Keep the fake honest. Without this assertion the orchestrator
+        # could pass a duck-typed object missing fields LaunchSpec gains
+        # over time, and the suite would never notice until the real
+        # harness blew up at runtime.
+        assert isinstance(spec, LaunchSpec), f"expected LaunchSpec, got {type(spec).__name__}"
+        assert spec.workspace, "LaunchSpec.workspace is required"
+        if spec.loop_id is not None:
+            assert spec.iteration_index is not None, (
+                "loop launches must populate iteration_index"
+            )
         self._counter += 1
         run_id = f"run-{self._counter:04d}"
         session_id = f"sess-{self._counter:04d}"

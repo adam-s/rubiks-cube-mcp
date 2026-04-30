@@ -22,8 +22,34 @@ _SOLVED = "U" * 9 + "R" * 9 + "F" * 9 + "D" * 9 + "L" * 9 + "B" * 9
 async def test_subprocess_session_lists_tools(isolated_data_dir: Path):
     env = {**os.environ, "RUBIKS_DATA_DIR": str(isolated_data_dir)}
     async with MCPSession(command=sys.executable, args=["-m", "mcp_server"], env=env) as session:
-        names = {t["name"] for t in session.tools}
-        assert names == {"apply_moves", "scramble", "solve_hint"}
+        by_name = {t["name"]: t for t in session.tools}
+        assert set(by_name) == {"apply_moves", "scramble", "solve_hint"}
+
+        # The schema shape is what an LLM uses to construct calls. A pydantic
+        # export or stdio serialization regression that corrupts a parameter
+        # type or required field would only surface in real LLM traffic
+        # without these assertions.
+        for tool in session.tools:
+            assert tool.get("description"), f"{tool['name']} missing description"
+            schema = tool["input_schema"]
+            assert schema.get("type") == "object"
+            assert isinstance(schema.get("properties"), dict)
+
+        am = by_name["apply_moves"]["input_schema"]
+        assert {"facelet", "moves"} <= set(am["properties"])
+        assert am["properties"]["facelet"].get("type") == "string"
+        assert am["properties"]["moves"].get("type") == "string"
+        assert {"facelet", "moves"} <= set(am.get("required", []))
+
+        sh = by_name["solve_hint"]["input_schema"]
+        assert "facelet" in sh["properties"]
+        assert sh["properties"]["facelet"].get("type") == "string"
+        assert "facelet" in sh.get("required", [])
+
+        sc = by_name["scramble"]["input_schema"]
+        assert "length" in sc["properties"]
+        assert sc["properties"]["length"].get("type") == "integer"
+        assert "seed" in sc["properties"]
 
 
 async def test_subprocess_session_round_trip(isolated_data_dir: Path):

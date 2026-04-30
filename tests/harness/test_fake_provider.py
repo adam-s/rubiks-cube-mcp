@@ -31,7 +31,8 @@ async def test_perfect_solve_script_actually_solves():
     assert state.facelet != SOLVED.facelet
     apply_calls = [c for r in responses for c in r.tool_calls if c["name"] == "apply_moves"]
     assert apply_calls
-    state = _apply(state, apply_calls[0]["args"]["moves"])
+    for c in apply_calls:
+        state = _apply(state, c["args"]["moves"])
     assert state.facelet == SOLVED.facelet
 
 
@@ -40,9 +41,12 @@ async def test_use_hint_script_actually_solves():
     provider = scenario_use_hint(scramble_seed=seed, scramble_length=length)
     responses = await _replay(provider)
     state, _ = _scramble(seed=seed, length=length)
+    tool_names = [c["name"] for r in responses for c in r.tool_calls]
+    assert "solve_hint" in tool_names, "scenario_use_hint must emit a solve_hint call"
     apply_calls = [c for r in responses for c in r.tool_calls if c["name"] == "apply_moves"]
     assert apply_calls
-    state = _apply(state, apply_calls[0]["args"]["moves"])
+    for c in apply_calls:
+        state = _apply(state, c["args"]["moves"])
     assert state.facelet == SOLVED.facelet
 
 

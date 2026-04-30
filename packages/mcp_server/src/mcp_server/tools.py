@@ -90,13 +90,13 @@ def scramble(length: int = 25, seed: int | None = None) -> dict[str, Any]:
 def solve_hint(facelet: str) -> dict[str, Any]:
     """Compute a Kociemba solve sequence for the given facelet."""
     t0 = time.perf_counter_ns()
-    seq = _solve(CubeState(facelet=facelet))
-    _maybe_log(
-        "solve_hint",
-        {"facelet": facelet},
-        facelet,
-        _ms_since(t0),
-        True,
-        result={"hint": seq},
-    )
-    return {"hint": seq, "facelet": facelet}
+    try:
+        seq = _solve(CubeState(facelet=facelet))
+        ok, err = True, None
+    except Exception as e:
+        seq, ok, err = "", False, f"{type(e).__name__}: {e}"
+    extra = {"error": err} if err else {"result": {"hint": seq}}
+    _maybe_log("solve_hint", {"facelet": facelet}, facelet, _ms_since(t0), ok, **extra)
+    if ok:
+        return {"hint": seq, "facelet": facelet}
+    return {"error": err, "facelet": facelet}
