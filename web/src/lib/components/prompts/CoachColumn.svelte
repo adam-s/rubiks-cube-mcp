@@ -343,6 +343,40 @@
 							{#if expanded}
 								{@const orderedIters = [...lp.iterations].sort((a, b) => b.index - a.index)}
 								<div class="past-thread">
+									{#if orderedIters.length === 0}
+										<!-- Loop terminated before completing any
+										     iteration — typical when the orchestrator
+										     LLM call failed (e.g. missing OPENAI_API_KEY)
+										     or the user cancelled immediately. Show
+										     the failure / stop reason so the user knows
+										     why nothing happened. -->
+										<article class="card past empty-loop">
+											<header class="card-head">
+												<span class="card-iter">no iterations completed</span>
+												{#if lp.stopped_ns}
+													<span class="card-time">{timeago(lp.stopped_ns)}</span>
+												{/if}
+											</header>
+											<dl class="empty-facts">
+												<dt>status</dt><dd>{lp.status.replace(/_/g, " ")}</dd>
+												{#if lp.stop_reason}
+													<dt>stop reason</dt><dd>{lp.stop_reason.replace(/_/g, " ")}</dd>
+												{/if}
+												{#if lp.failure_reason}
+													<dt>failure</dt><dd class="failure">{lp.failure_reason}</dd>
+												{/if}
+												<dt>iteration budget</dt><dd>{lp.iteration_budget}</dd>
+												<dt>cost cap</dt><dd>${lp.cost_budget_usd.toFixed(4)}</dd>
+											</dl>
+											<footer class="card-foot">
+												<span class="empty-hint">
+													{lp.consecutive_failures > 0
+														? `${lp.consecutive_failures} consecutive orchestrator failure${lp.consecutive_failures === 1 ? "" : "s"} before termination`
+														: "no orchestrator calls were made"}
+												</span>
+											</footer>
+										</article>
+									{/if}
 									{#each orderedIters as it (it.index)}
 										{@const thought = it.orchestrator_run_id
 											? thoughtsByRunId.get(it.orchestrator_run_id) ?? ""
@@ -626,6 +660,24 @@
 		padding: 4px 0 12px 16px;
 	}
 	.card.past { border-left-color: var(--border-soft); padding-left: 12px; }
+
+	/* Empty-loop expansion: a past loop that recorded zero iterations
+	   (typical for an orchestrator that failed before its first LLM
+	   call — missing OPENAI_API_KEY, etc.). Show the loop's terminal
+	   metadata so the user knows WHY nothing happened. */
+	.card.past.empty-loop { opacity: 0.85; }
+	.empty-facts {
+		display: grid;
+		grid-template-columns: 110px 1fr;
+		gap: 4px 10px;
+		margin: 4px 0 6px;
+		padding: 0;
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+	}
+	.empty-facts :global(dt) { color: var(--text-muted); text-transform: lowercase; }
+	.empty-facts :global(dd) { margin: 0; color: var(--text-secondary); word-break: break-word; }
+	.empty-facts :global(dd.failure) { color: var(--status-error); font-size: 10px; line-height: 1.4; }
 
 	.empty {
 		padding: 16px 4px;
