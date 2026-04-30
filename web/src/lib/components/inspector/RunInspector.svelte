@@ -156,13 +156,18 @@
 		</div>
 		<div class="id">{run_id}</div>
 
+		<!--
+		  Grid trimmed to fields the sidebar row doesn't already
+		  carry. Sidebar shows status, model (label), tokens (sum),
+		  cost, turns, age — so the inspector keeps only what's
+		  unique: provider, in/out token split, navigatable loop
+		  chip. The redundant rows (turns, spent, started) collapse
+		  into a single footer line below the actions.
+		-->
 		<dl class="grid">
 			<dt>provider</dt><dd>{summary.provider ?? "—"}</dd>
 			<dt>model</dt><dd>{summary.model ?? "—"}</dd>
-			<dt>turns</dt><dd>{summary.turns}</dd>
-			<dt>spent</dt><dd>{cost}</dd>
 			<dt>tok in/out</dt><dd>{summary.tokens_in}/{summary.tokens_out}</dd>
-			<dt>started</dt><dd>{summary.started_ns ? timeago(summary.started_ns) : "—"}</dd>
 			{#if summary.loop_id}
 				<dt>loop</dt>
 				<dd>
@@ -182,6 +187,17 @@
 				</dd>
 			{/if}
 		</dl>
+		<!--
+		  Footer line: a single dense row carrying the three fields
+		  the sidebar already shows (turns / spent / age) so they're
+		  reachable inside the inspector context without duplicating
+		  the sidebar's grid. Reads as a sentence rather than a
+		  table — different shape, same data.
+		-->
+		<div class="footer-line" data-testid="run-footer-line">
+			{summary.turns} {summary.turns === 1 ? "turn" : "turns"} · {cost} ·
+			{summary.started_ns ? timeago(summary.started_ns) : "—"}
+		</div>
 
 		<div class="actions" data-testid="run-actions">
 			<div class="action-group primary" aria-label="Run launch actions">
