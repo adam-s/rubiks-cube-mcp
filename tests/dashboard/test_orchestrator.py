@@ -1341,6 +1341,166 @@ async def test_crash_recovery_marks_stale_loops_failed(monkeypatch):
     assert "dashboard restart" in (final.failure_reason or "")
 
 
+# ── Tests — coach prompt resolution (Layer 1) ─────────────────────
+
+
+def _seed_orchestrator_agent(
+    workspace: str,
+    *,
+    prompt_id: str | None = None,
+    model: str = "gpt-4o-mini",
+) -> str:
+    """Plant a kind=orchestrator agent in `workspace`. Returns its id."""
+    from observe.agents import Agent, AgentStore
+    from observe.workspaces import Workspace, WorkspaceStore
+
+    WorkspaceStore().put(Workspace(id=workspace, name=workspace, description=""))
+    # AgentStore.put uses empty id == create; non-empty id == merge (and
+    # would fail with FileNotFoundError on first call). Pass id="" to
+    # mint a fresh agent and read the id off the returned record.
+    saved = AgentStore().put(
+        Agent(
+            id="",
+            name="coach",
+            provider="openai",
+            model=model,
+            kind="orchestrator",
+            prompt_id=prompt_id,
+        ),
+        workspace=workspace,
+    )
+    return saved.id
+
+
+def _seed_coach_prompt(workspace: str, body: str, *, name: str = "coach prompt") -> str:
+    """Plant a coach prompt in `workspace`. Returns its id."""
+    p = PromptService().save(workspace, prompt_id=None, name=name, body=body)
+    return p.id
+
+
+def _patch_openai_capture(monkeypatch) -> dict[str, Any]:
+    """Replace OpenAIProvider with a capturing fake. Returns a dict
+    that the test can read after the call to inspect what `system=`
+    the orchestrator passed in.
+    """
+    from harness.providers import ProviderResponse
+    from harness.providers.openai import OpenAIProvider
+
+    captured: dict[str, Any] = {"system": None, "messages": None}
+
+    def _init(self, model, client=None, max_tokens=512):
+        self.model = model
+        self._max_tokens = max_tokens
+
+    async def _query(self, system, messages, tools):
+        captured["system"] = system
+        captured["messages"] = messages
+        return ProviderResponse(
+            text="revised body — different from input so no-progress doesn't trip",
+            tool_calls=[],
+            stop_reason="end_turn",
+            in_tokens=10,
+            out_tokens=20,
+            thinking="",
+        )
+
+    monkeypatch.setattr(OpenAIProvider, "__init__", _init)
+    monkeypatch.setattr(OpenAIProvider, "query", _query)
+    return captured
+
+
+async def test_orchestrator_uses_linked_prompt_as_system(monkeypatch):
+    """When the orchestrator agent's `prompt_id` points at a real
+    prompt, that prompt's head body becomes the LLM call's `system=`.
+    Pre-fix: the body was ignored and a hardcoded constant was used."""
+    from dashboard.services.orchestrator import _make_real_orchestrator_callable
+
+    coach_body = "You are a particularly stern prompt-iteration coach."
+    coach_id = _seed_coach_prompt("wsCP1", coach_body)
+    agent_id = _seed_orchestrator_agent("wsCP1", prompt_id=coach_id)
+    captured = _patch_openai_capture(monkeypatch)
+
+    callable_ = _make_real_orchestrator_callable()
+    loop = EvolutionLoop(
+        id="loop-cp1",
+        workspace="wsCP1",
+        target_prompt_id="t",
+        orchestrator_agent_id=agent_id,
+        solver_agent_id="s",
+        iteration_budget=1,
+        cost_budget_usd=1.0,
+    )
+    await callable_(loop=loop, target_prompt_body="current body", history=[])
+
+    assert captured["system"] == coach_body, (
+        f"orchestrator did NOT use linked prompt as system; got {captured['system']!r}"
+    )
+
+
+async def test_orchestrator_falls_back_to_default_when_no_linked_prompt(monkeypatch):
+    """An orchestrator agent with no `prompt_id` falls back to the
+    hardcoded `_ORCHESTRATOR_SYSTEM_PROMPT`. This is the v0 default
+    and must remain backward-compatible after the linked-prompt
+    feature lands."""
+    from dashboard.services.orchestrator import (
+        _ORCHESTRATOR_SYSTEM_PROMPT,
+        _make_real_orchestrator_callable,
+    )
+
+    agent_id = _seed_orchestrator_agent("wsCP2", prompt_id=None)
+    captured = _patch_openai_capture(monkeypatch)
+
+    callable_ = _make_real_orchestrator_callable()
+    loop = EvolutionLoop(
+        id="loop-cp2",
+        workspace="wsCP2",
+        target_prompt_id="t",
+        orchestrator_agent_id=agent_id,
+        solver_agent_id="s",
+        iteration_budget=1,
+        cost_budget_usd=1.0,
+    )
+    await callable_(loop=loop, target_prompt_body="current body", history=[])
+
+    assert captured["system"] == _ORCHESTRATOR_SYSTEM_PROMPT, (
+        "agent without prompt_id should use hardcoded default; got "
+        f"{captured['system']!r}"
+    )
+
+
+async def test_orchestrator_falls_back_when_linked_prompt_missing(monkeypatch):
+    """If the orchestrator agent's `prompt_id` references a deleted
+    prompt, the call falls back to the default rather than crashing
+    the iteration. Mid-loop deletion shouldn't take the loop down —
+    the user gets a working iteration with the v0 coaching style."""
+    from dashboard.services.orchestrator import (
+        _ORCHESTRATOR_SYSTEM_PROMPT,
+        _make_real_orchestrator_callable,
+    )
+
+    agent_id = _seed_orchestrator_agent(
+        "wsCP3", prompt_id="never-existed-prompt-id"
+    )
+    captured = _patch_openai_capture(monkeypatch)
+
+    callable_ = _make_real_orchestrator_callable()
+    loop = EvolutionLoop(
+        id="loop-cp3",
+        workspace="wsCP3",
+        target_prompt_id="t",
+        orchestrator_agent_id=agent_id,
+        solver_agent_id="s",
+        iteration_budget=1,
+        cost_budget_usd=1.0,
+    )
+    await callable_(loop=loop, target_prompt_body="current body", history=[])
+
+    assert captured["system"] == _ORCHESTRATOR_SYSTEM_PROMPT, (
+        "missing linked prompt should fall back to default; got "
+        f"{captured['system']!r}"
+    )
+
+
 async def test_crash_recovery_skips_fresh_running_loop(monkeypatch):
     """A loop that's been running less than 5 minutes is NOT reaped —
     that would yank loops out from under a hot reload."""

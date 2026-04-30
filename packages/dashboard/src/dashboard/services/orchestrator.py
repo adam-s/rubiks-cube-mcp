@@ -975,6 +975,7 @@ def _make_real_orchestrator_callable() -> OrchestratorCallable:
     # have to drag harness/observe in.
     from harness.budget import PRICING
     from observe.agents import AgentStore
+    from observe.prompts import PromptStore
 
     async def _call(
         *,
@@ -994,6 +995,46 @@ def _make_real_orchestrator_callable() -> OrchestratorCallable:
         if not agent.model:
             raise ValueError("orchestrator agent must have a model set")
 
+        # Resolve the coach system prompt. Agents linked to a prompt
+        # via `agent.prompt_id` use that prompt's head body — letting
+        # users author / version coaching styles in PromptsView the
+        # same way they author solver prompts. Empty linkage or any
+        # fetch failure falls back to the hardcoded default and logs
+        # a `coach_prompt_fallback` event into the orchestrator run
+        # so the inspector can show why the override didn't apply.
+        # Re-fetched per iteration so a mid-loop edit takes effect on
+        # the next call without restarting the loop.
+        system = _ORCHESTRATOR_SYSTEM_PROMPT
+        coach_prompt_id: str | None = None
+        if agent.prompt_id:
+            try:
+                p = PromptStore().get(agent.prompt_id, workspace=loop.workspace)
+                body = p.head.body
+            except Exception as e:  # noqa: BLE001
+                if run is not None:
+                    try:
+                        run.log(
+                            "coach_prompt_fallback",
+                            reason="linked_prompt_error",
+                            prompt_id=agent.prompt_id,
+                            error=str(e),
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+            else:
+                if body.strip():
+                    system = body
+                    coach_prompt_id = agent.prompt_id
+                elif run is not None:
+                    try:
+                        run.log(
+                            "coach_prompt_fallback",
+                            reason="linked_prompt_empty",
+                            prompt_id=agent.prompt_id,
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+
         from harness.providers.openai import OpenAIProvider
 
         provider = OpenAIProvider(model=agent.model)
@@ -1007,20 +1048,23 @@ def _make_real_orchestrator_callable() -> OrchestratorCallable:
         )
         # Record the prompt that goes in so the inspector can render
         # *what we asked* alongside *what came back*. Best-effort —
-        # JSONL write failures must not fail the iteration.
+        # JSONL write failures must not fail the iteration. Includes
+        # `coach_prompt_id` (or null when default) so the inspector
+        # can surface which coaching prompt was actually used.
         if run is not None:
             try:
                 run.log(
                     "model_request",
-                    system=_ORCHESTRATOR_SYSTEM_PROMPT,
+                    system=system,
                     user=user,
                     model=agent.model,
                     provider=agent.provider,
+                    coach_prompt_id=coach_prompt_id,
                 )
             except Exception:  # noqa: BLE001
                 pass
         resp = await provider.query(
-            system=_ORCHESTRATOR_SYSTEM_PROMPT,
+            system=system,
             messages=[{"role": "user", "content": user}],
             tools=[],
         )
