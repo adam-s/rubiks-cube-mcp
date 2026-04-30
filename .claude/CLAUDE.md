@@ -5,6 +5,13 @@
 Do not use "kill" except for the Unix `kill` command. Use stop / end /
 halt / exit / close / shut down / cancel / interrupt / terminate / abort.
 
+## Tools we don't use
+
+**Do not use `/schedule`.** Don't propose it, don't offer it as a
+follow-up, don't reach for it when a task has a natural cadence.
+Recurring or future-dated work should be handled inline or by the
+user explicitly asking — never by Claude scheduling itself.
+
 ## Principles
 
 - **Run unsupervised.** When multiple paths work, pick the best, take it,
@@ -61,6 +68,12 @@ exercise. The trace IS the location list:
   the library is the failing one.
 
 ## Reference
+
+**Project architecture.** `.claude/reference/project-architecture.md`
+— packages (`cube`, `mcp_server`, `mcp_control`, `harness`, `observe`,
+`dashboard`, `web`), data flow, bring-up commands, defensive rules
+(don't leave probe workspaces, don't flood debug.jsonl, don't mock
+observe), and the debugging entry points when something doesn't work.
 
 **State & config.** `.claude/reference/state-and-config.md` — how
 configuration (env vars, workspace.json) and state (filesystem on the
