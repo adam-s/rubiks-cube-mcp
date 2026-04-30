@@ -187,7 +187,30 @@ export interface PromptListItem {
 	// orchestrator agent links to this prompt; "target" if any solver
 	// agent links to this prompt OR if any loop targets it. Both can
 	// be true. See api.py:api_list_prompts for the join logic.
+	// Returned by the legacy mixed endpoint only — the typed coach/
+	// target list endpoints derive their own scope and omit `roles`.
 	roles?: string[];
+}
+
+// Returned by GET /api/workspaces/{ws}/target-prompts — see
+// TargetPromptView in packages/dashboard/src/dashboard/services/
+// target_prompts.py. Run-stat aggregates roll up the workspace's
+// recent runs against this prompt id.
+export interface TargetPromptListItem extends PromptListItem {
+	kind: "target";
+	n_runs: number;
+	n_solved: number;
+	total_cost_usd: number;
+}
+
+// Returned by GET /api/workspaces/{ws}/coach-prompts — see
+// CoachPromptView in packages/dashboard/src/dashboard/services/
+// coach_prompts.py. The 1-to-many cardinality (one coach prompt
+// linked from N orchestrator agents) is the canonical reason this
+// count is the divergent stats column for coach.
+export interface CoachPromptListItem extends PromptListItem {
+	kind: "coach";
+	linked_agent_count: number;
 }
 
 export interface Agent {

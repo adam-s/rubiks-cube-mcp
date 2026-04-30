@@ -199,11 +199,13 @@ function createUiStore() {
 	let sidebarTab = $state<"runs" | "library">("runs");
 	let vdTab = $state<"body" | "runs" | "diff" | "iterations">("body");
 
-	// PromptsView's left-rail role filter. "all" = no filter. The
-	// "coach" + "target" buckets are derived server-side from agent
-	// linkage and loop targets — see api.py:api_list_prompts. Local
-	// state (no localStorage) so a fresh session always opens "all".
-	let promptsRoleFilter = $state<"all" | "target" | "coach">("all");
+	// PromptsView's top-level kind tab. The view splits into two
+	// sub-views (target / coach) with kind-specific lists, stats, and
+	// verbs — see PromptsView.svelte. Default lands on `target` because
+	// that's the dominant authoring surface (the prompt being optimized
+	// is the user's primary work; coach prompts are a meta-layer most
+	// users touch rarely or never). Local state, no localStorage.
+	let promptsHubTab = $state<"target" | "coach">("target");
 
 	// Active prompt/agent for the prompts view + wizard. These are
 	// *explicit user selections* — the PromptsView falls back to the
@@ -412,8 +414,8 @@ function createUiStore() {
 		set sidebarTab(v) { sidebarTab = v; },
 		get vdTab() { return vdTab; },
 		set vdTab(v) { vdTab = v; },
-		get promptsRoleFilter() { return promptsRoleFilter; },
-		set promptsRoleFilter(v) { promptsRoleFilter = v; },
+		get promptsHubTab() { return promptsHubTab; },
+		set promptsHubTab(v) { promptsHubTab = v; },
 
 		toggleExpanded(id: string) {
 			const next = new Set(expandedEventIds);

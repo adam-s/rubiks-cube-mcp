@@ -43,6 +43,12 @@ class TargetPromptView:
         """
         from observe import run_index
 
+        # "target" rule: any prompt that is NOT specifically a coach
+        # prompt. Orphan prompts (no agent links + no loop targeting)
+        # default to target — they're the dominant case in fresh
+        # workspaces and a "+ new target" button must produce a row
+        # the user can immediately see and click. Coach is the special
+        # case (must be explicitly linked from an orchestrator agent).
         index = build_role_index(workspace)
         rows = self.prompts.list(workspace)
 
@@ -73,7 +79,10 @@ class TargetPromptView:
         target_rows: list[dict[str, Any]] = []
         for row in rows:
             pid = row.get("id")
-            if pid not in index.target_ids:
+            # Include if positively a target (linked-from-solver or
+            # loop-target) OR if orphan (not specifically a coach).
+            # A prompt that's coach-only is excluded.
+            if pid in index.coach_ids and pid not in index.target_ids:
                 continue
             stats = agg.get(pid, {"n_runs": 0, "n_solved": 0, "total_cost_usd": 0.0})
             target_rows.append({

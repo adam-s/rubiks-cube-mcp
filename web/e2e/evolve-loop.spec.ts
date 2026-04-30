@@ -130,7 +130,10 @@ test("evolve dialog → submit → IterationsTab shows the new loop", async ({ p
 	});
 
 	await page.goto(`/?view=prompts`);
-	await expect(page.locator('[data-testid="prompt-list"]')).toBeVisible();
+	// PromptsView splits into target / coach sub-views. The default
+	// tab is target, where the planted fixture prompt lives (orphan
+	// prompts default to target — see TargetPromptView in api.py).
+	await expect(page.locator('[data-testid="target-prompts-list"]')).toBeVisible();
 	await page.waitForLoadState("networkidle");
 	await expect(
 		page.locator(`[data-testid="prompt-list-row"][data-prompt-id="${PROMPT_ID}"]`),
