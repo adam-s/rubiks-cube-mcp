@@ -23,6 +23,7 @@
 	import { runStore } from "$lib/assets/RunStore";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { TabStrip, type Tab } from "$lib/components/ui/tab-strip";
+	import { SubHeaderBar } from "$lib/components/ui/sub-header-bar";
 	import PromptSearchBar from "./PromptSearchBar.svelte";
 	import VersionList from "./VersionList.svelte";
 	import VersionDetail from "./VersionDetail.svelte";
@@ -183,6 +184,15 @@
 					onAction={newCoach}
 				/>
 			{/if}
+			<!-- Empty subheader strip — placeholder that preserves the
+			     canonical column-top rhythm (28px header + 28px subheader
+			     = 56px total, see .claude/reference/design-language.md).
+			     col-versions has SubHeaderBar with "+ Evolve", col-coach
+			     has its own subheader, col-detail has TabStrip. Without
+			     this empty peer, col-prompts' content sits 28px higher
+			     than its neighbours and the row of column-tops reads as
+			     a broken strip. Future filter/sort chips would land here. -->
+			<SubHeaderBar testid="prompts-list-subheader" />
 			{#if isTargetTab}
 				<TargetPromptsList prompts={targetPrompts} activeId={effectivePromptId} />
 			{:else}
