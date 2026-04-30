@@ -3,12 +3,7 @@
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
 	import { ChevronRight, ChevronDown, Repeat } from "lucide-svelte";
-	import {
-		loopRollup,
-		loopTargetPromptId,
-		loopMostRecentNs,
-		type RunGroup,
-	} from "./groupRuns";
+	import { loopRollup, loopMostRecentNs, type RunGroup } from "./groupRuns";
 
 	interface Props {
 		group: RunGroup;
@@ -29,14 +24,8 @@
 
 	// Loop-header derived state (only used when group.kind === "loop")
 	const rollup = $derived(group.kind === "loop" ? loopRollup(group.runs) : null);
-	const targetPromptId = $derived(
-		group.kind === "loop" ? loopTargetPromptId(group.runs) : null,
-	);
 	const mostRecentNs = $derived(
 		group.kind === "loop" ? loopMostRecentNs(group.runs) : null,
-	);
-	const workspace = $derived(
-		group.kind === "loop" && group.runs.length > 0 ? group.runs[0].workspace : null,
 	);
 	const loopLabel = $derived(
 		group.kind === "loop" ? `loop …${group.loop_id.slice(-8)}` : "",
@@ -55,18 +44,12 @@
 	}
 
 	function onLoopHeaderClick() {
-		// Same dual-action contract as a regular orchestrator row:
-		// toggle expansion AND navigate. For a loop header, "navigate"
-		// means switch to the prompts view focused on the loop's target
-		// prompt — the same affordance the ActiveRunsStrip's pickLoop
-		// button uses, so the resting list and the live strip lead to
-		// the same place.
+		// Loop header is a container — clicking it reveals the runs
+		// inside, period. No navigation to the target prompt; that
+		// affordance lives on each child orchestrator row (which IS
+		// a run with detail to inspect) and on the ActiveRunsStrip's
+		// pickLoop button. The header's only job is expand/collapse.
 		expanded = !expanded;
-		if (workspace) ui.selectedWorkspaceId = workspace;
-		if (targetPromptId) {
-			ui.viewMode = "prompts";
-			ui.focusPromptOfKind("target", targetPromptId);
-		}
 	}
 
 	function onLoopHeaderKeydown(e: KeyboardEvent) {
