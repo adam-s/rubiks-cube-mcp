@@ -212,6 +212,12 @@ def _resolve_prompt(spec: LaunchSpec) -> tuple[str, str | None, str | None]:
     If the caller named a specific `prompt_version_id` that doesn't exist,
     raise — silently falling back to head would run a different prompt than
     the caller asked for.
+
+    `${include:...}` markers in the prompt body are expanded against
+    `docs/rubiks/` before the body is returned, so the agent sees the
+    fully-resolved string. Failures in include resolution propagate as
+    `IncludeError` — silently dropping a missing include would let an
+    agent run with a hollow prompt.
     """
     if spec.prompt_id:
         prompt = observe.prompt_store.get(spec.prompt_id, workspace=spec.workspace)
@@ -223,8 +229,8 @@ def _resolve_prompt(spec: LaunchSpec) -> tuple[str, str | None, str | None]:
                 raise ValueError(
                     f"prompt version not found: {spec.prompt_id}/{spec.prompt_version_id}"
                 )
-        return version.body, prompt.id, version.id
-    return (spec.prompt_text or "", None, None)
+        return observe.cube_docs.expand(version.body), prompt.id, version.id
+    return (observe.cube_docs.expand(spec.prompt_text or ""), None, None)
 
 
 def _resolve_agent(spec: LaunchSpec) -> dict[str, Any]:

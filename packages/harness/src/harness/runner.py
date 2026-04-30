@@ -37,6 +37,18 @@ SYSTEM_PROMPT = (
 
 DEFAULT_PROMPT = "Scramble the cube, then solve it."
 
+
+def _expand_doc_includes(text: str) -> str:
+    """Expand `${include:...}` markers in a prompt fragment.
+
+    Late import keeps a runner started without a docs tree from failing
+    at module-load. The expand call is a no-op for any string without
+    markers, so wrapping the constants is free.
+    """
+    if "${include:" not in text:
+        return text
+    return observe.cube_docs.expand(text)
+
 SOLVED_FACELET = "U" * 9 + "R" * 9 + "F" * 9 + "D" * 9 + "L" * 9 + "B" * 9
 
 # Tools whose first state argument is the current facelet — runner injects it.
@@ -119,7 +131,14 @@ class Runner:
         if cfg.provider is None:
             raise ValueError("RunConfig.provider is required for in-process Runner.run()")
         provider = cfg.provider
-        messages: list[dict[str, Any]] = [{"role": "user", "content": cfg.prompt}]
+        # Expand `${include:...}` markers against `docs/rubiks/` once at
+        # run start. The user prompt body comes from `_resolve_prompt`
+        # in dashboard.control which already expands; covering it here
+        # too is cheap and makes harness-direct callers (tests, CLI)
+        # behave the same.
+        system_prompt = _expand_doc_includes(SYSTEM_PROMPT)
+        user_prompt = _expand_doc_includes(cfg.prompt)
+        messages: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
         in_rate, out_rate = (0.0, 0.0)
         if cfg.pricing_key is not None:
             in_rate, out_rate = PRICING[cfg.pricing_key]
@@ -150,7 +169,7 @@ class Runner:
 
                 t0 = time.perf_counter_ns()
                 try:
-                    resp = await provider.query(SYSTEM_PROMPT, messages, session.tools)
+                    resp = await provider.query(system_prompt, messages, session.tools)
                 except Exception as e:
                     status = "error"
                     error = f"provider error: {e}"

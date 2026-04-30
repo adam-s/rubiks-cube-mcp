@@ -1,6 +1,6 @@
 """JSONL run logger with workspace/session/run hierarchy."""
 
-from observe import run_index
+from observe import cube_docs, run_index
 from observe.agents import (
     Agent,
     AgentStore,
@@ -67,6 +67,7 @@ __all__ = [
     "agents_dir",
     "all_models",
     "capabilities",
+    "cube_docs",
     "data_dir",
     "get_version",
     "list_workspaces",

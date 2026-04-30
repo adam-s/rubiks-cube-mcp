@@ -14,6 +14,7 @@
 		const s = ui.selectedSessionId;
 		const r = ui.selectedRunId;
 		const v = ui.viewMode;
+		const docSlug = ui.docsActiveSlug;
 		if (urlSyncing) return;
 		const params = new URLSearchParams(page.url.search);
 		if (p) params.set("workspace", p); else params.delete("workspace");
@@ -24,9 +25,16 @@
 		// Pre-fix: only `view=timeline` was written; switching to prompts
 		// while a run was focused dropped `view=`, and the load handler
 		// re-asserted timeline because `run` was present.
-		if (v === "timeline") params.set("view", "timeline");
+		if (v === "docs") params.set("view", "docs");
+		else if (v === "timeline") params.set("view", "timeline");
 		else if (r) params.set("view", "prompts");
 		else params.delete("view");
+		// Persist the active docs page in the URL only while we're
+		// actually on the docs view — keeps unrelated URLs clean and a
+		// shared link lands on the same page. The slug stays in
+		// localStorage, so flipping away and back restores it.
+		if (v === "docs" && docSlug) params.set("doc", docSlug);
+		else params.delete("doc");
 		const qs = params.toString();
 		const target = qs ? `/?${qs}` : "/";
 		if (page.url.pathname + page.url.search !== target) {

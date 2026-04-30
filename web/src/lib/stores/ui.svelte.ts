@@ -76,7 +76,7 @@ export interface FocusedRef {
 // where the prompt is the main subject and runs are listed under it.
 // Both views stay mounted so neither destroys the other's local state on
 // switch — see Shell.svelte.
-export type CenterViewMode = "timeline" | "prompts";
+export type CenterViewMode = "timeline" | "prompts" | "docs";
 
 // Wizard step ids. Order is fixed; the wizard *enters* at the deepest
 // step that already-active context satisfies (active prompt → enter at
@@ -128,7 +128,12 @@ function createUiStore() {
 	let searchQuery = $state<string>("");
 	let autoFollow = $state<boolean>(true);
 	let mobileNavOpen = $state<boolean>(false);
-	let sidebarWidth = $state<number>(loadLS<number>("sidebarWidth", 280));
+	// Default 360 (was 280) — the run list now carries 3 numeric columns
+	// (tokens / cost / turns) plus optional loop pill, and 280 was too
+	// tight to read them without truncating the label. Existing users
+	// keep their localStorage value; only fresh installs see the new
+	// default. Tracked under the J7 sidebar-redesign plan.
+	let sidebarWidth = $state<number>(loadLS<number>("sidebarWidth", 360));
 	let theme = $state<"light" | "dark">(loadLS<"light" | "dark">("theme", "dark"));
 
 	let focused = $state<FocusedRef | null>(null);
@@ -177,8 +182,12 @@ function createUiStore() {
 
 	// Center-column view toggle. The route loader treats prompts as the
 	// canonical default; localStorage only covers pre-load/legacy entry
-	// points. Timeline is preserved in URLs as `view=timeline`.
+	// points. Timeline / prompts / docs are all serialized to the URL.
 	let viewMode = $state<CenterViewMode>(loadLS<CenterViewMode>("viewMode", "prompts"));
+
+	// Active doc page in the Docs view. Slug, e.g. "shared/algorithms" or
+	// "human/index". Persisted so a tab reload re-opens the same page.
+	let docsActiveSlug = $state<string | null>(loadLS<string | null>("docsActiveSlug", null));
 
 	// Player-piano: when true, the dashboard applies UI commands
 	// arriving over /ws/ui (an external driver — typically the
@@ -472,7 +481,20 @@ function createUiStore() {
 			saveLS("viewMode", v);
 		},
 		toggleViewMode() {
-			this.viewMode = viewMode === "timeline" ? "prompts" : "timeline";
+			// Cycle: timeline → prompts → docs → timeline. The Cmd/Ctrl-Shift-P
+			// shortcut binds to this; pressing it repeatedly walks all three.
+			const next: CenterViewMode =
+				viewMode === "timeline" ? "prompts" :
+				viewMode === "prompts" ? "docs" :
+				"timeline";
+			this.viewMode = next;
+		},
+
+		get docsActiveSlug() { return docsActiveSlug; },
+		set docsActiveSlug(v) {
+			if (v === docsActiveSlug) return;
+			docsActiveSlug = v;
+			saveLS("docsActiveSlug", v);
 		},
 
 		// activePromptId / activePromptVersionId / compareBaseId all

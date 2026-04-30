@@ -18,6 +18,7 @@
 	import NewWorkspaceDialog from "$lib/components/topbar/NewWorkspaceDialog.svelte";
 	import DeleteWorkspaceDialog from "$lib/components/topbar/DeleteWorkspaceDialog.svelte";
 	import PromptsView from "$lib/components/prompts/PromptsView.svelte";
+	import DocsView from "$lib/components/docs/DocsView.svelte";
 	import CreateWizard from "$lib/components/wizard/CreateWizard.svelte";
 	import { log } from "$lib/debug";
 
@@ -169,6 +170,10 @@
 	{#if ui.viewMode === "prompts"}
 		<main class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="shell-prompts">
 			<PromptsView />
+		</main>
+	{:else if ui.viewMode === "docs"}
+		<main class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="shell-docs">
+			<DocsView />
 		</main>
 	{:else}
 		<div class="flex min-h-0 flex-1 overflow-hidden">

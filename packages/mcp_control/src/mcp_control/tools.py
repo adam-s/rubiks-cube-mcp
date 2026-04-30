@@ -775,10 +775,12 @@ async def ui_navigate_to_prompt(
 
 @mcp.tool()
 async def ui_set_view_mode(mode: str) -> dict[str, Any]:
-    """Switch between `"timeline"` and `"prompts"` view in every open
-    dashboard tab."""
-    if mode not in ("timeline", "prompts"):
-        raise ValueError(f"mode must be 'timeline' or 'prompts', got {mode!r}")
+    """Switch between `"timeline"`, `"prompts"`, or `"docs"` view in
+    every open dashboard tab."""
+    if mode not in ("timeline", "prompts", "docs"):
+        raise ValueError(
+            f"mode must be 'timeline', 'prompts', or 'docs', got {mode!r}"
+        )
     return await _client.ui_command("set_view", {"mode": mode})
 
 

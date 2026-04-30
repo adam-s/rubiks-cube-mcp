@@ -1042,6 +1042,13 @@ def _make_real_orchestrator_callable() -> OrchestratorCallable:
                     except Exception:  # noqa: BLE001
                         pass
 
+        # Expand `${include:...}` markers against `docs/rubiks/` before
+        # sending the prompt to the model. Applies to the linked-coach
+        # body and to the default fallback alike, so a future edit to
+        # the default body that uses includes also resolves correctly.
+        # See `observe.cube_docs.expand()`.
+        system = observe.cube_docs.expand(system)
+
         from harness.providers.openai import OpenAIProvider
 
         provider = OpenAIProvider(model=agent.model)

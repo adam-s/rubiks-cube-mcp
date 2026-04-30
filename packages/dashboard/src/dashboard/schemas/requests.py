@@ -219,7 +219,7 @@ class UINavigatePayload(_Strict):
 
 
 class UISetViewPayload(_Strict):
-    mode: Literal["timeline", "prompts"]
+    mode: Literal["timeline", "prompts", "docs"]
 
 
 class UISetWorkspacePayload(_Strict):

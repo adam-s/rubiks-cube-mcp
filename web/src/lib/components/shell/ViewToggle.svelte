@@ -35,6 +35,22 @@
 		}}
 		data-testid="view-toggle-prompts"
 	>prompts</button>
+	<button
+		type="button"
+		role="tab"
+		class="vt-tab"
+		class:on={ui.viewMode === "docs"}
+		aria-selected={ui.viewMode === "docs"}
+		tabindex={ui.viewMode === "docs" ? 0 : -1}
+		onclick={() => (ui.viewMode = "docs")}
+		onkeydown={(e) => {
+			if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+				e.preventDefault();
+				ui.toggleViewMode();
+			}
+		}}
+		data-testid="view-toggle-docs"
+	>docs</button>
 </div>
 
 <style>

@@ -18,6 +18,7 @@ export const load: PageLoad = async ({ url }) => {
 	const session = url.searchParams.get("session");
 	const run = url.searchParams.get("run");
 	const view = url.searchParams.get("view");
+	const doc = url.searchParams.get("doc");
 
 	// Explicit `view=` always wins so the user can stay in prompts view
 	// while a run is selected in the URL (toggling back to timeline
@@ -27,9 +28,15 @@ export const load: PageLoad = async ({ url }) => {
 	// toggle revert immediately because +page.svelte's URL-sync goto
 	// re-fires this load handler.
 	ui.viewMode =
+		view === "docs" ? "docs" :
 		view === "prompts" ? "prompts" :
 		view === "timeline" ? "timeline" :
 		run ? "timeline" : "prompts";
+
+	// Pin the docs page from the URL when it's present. Persists across
+	// reloads via localStorage independently, but the URL always wins
+	// so a shared link lands on the same page.
+	if (doc) ui.docsActiveSlug = doc;
 
 	if (!workspace) return {};
 

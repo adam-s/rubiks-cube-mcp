@@ -65,6 +65,45 @@ def test_post_set_view_round_trip(monkeypatch, isolated_data_dir):
             assert msg["payload"] == {"mode": "prompts"}
 
 
+def test_post_set_view_accepts_docs_mode(monkeypatch, isolated_data_dir):
+    """Regression: the docs view was added but `UISetViewPayload` was
+    only updated for `timeline` / `prompts`, so `mcp_control` and
+    `/api/ui/command` rejected `mode="docs"` with a 422. The frontend
+    has rendered docs view since the docs landed, but the player-piano
+    couldn't drive to it. Three layers had to agree on the allow-list
+    (frontend type, backend schema, mcp_control validator); this guards
+    the backend layer.
+    """
+    monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
+    with TestClient(app) as c:
+        with _connect_ui(c) as ws:
+            r = c.post(
+                "/api/ui/command",
+                json={"type": "set_view", "payload": {"mode": "docs"}},
+            )
+            assert r.status_code == 200, r.text
+            msg = ws.receive_json()
+            assert msg["type"] == "set_view"
+            assert msg["payload"] == {"mode": "docs"}
+
+
+def test_post_set_view_rejects_unknown_mode(monkeypatch, isolated_data_dir):
+    """Pair to the docs-mode test: only the explicit allow-list is
+    accepted; anything else is a 422. Without this, dropping a typo
+    into the payload would silently set `viewMode` to garbage in the
+    browser and the dashboard would render no view at all."""
+    monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
+    with TestClient(app) as c:
+        r = c.post(
+            "/api/ui/command",
+            json={"type": "set_view", "payload": {"mode": "garbage"}},
+        )
+        # Dashboard maps Pydantic validation to 400 (not the FastAPI
+        # default 422) — the route uses HTTPException(400, str(e)).
+        assert r.status_code == 400, r.text
+        assert "timeline" in r.text and "prompts" in r.text and "docs" in r.text
+
+
 def test_post_set_compare_round_trip(monkeypatch, isolated_data_dir):
     monkeypatch.setenv("RUBIKS_DASHBOARD_ALLOW_LAUNCH", "1")
     with TestClient(app) as c:

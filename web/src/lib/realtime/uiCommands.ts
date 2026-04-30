@@ -28,7 +28,7 @@ export interface UiNavigateCommand {
 
 export interface UiSetViewCommand {
 	type: "set_view";
-	payload: { mode: "timeline" | "prompts" };
+	payload: { mode: "timeline" | "prompts" | "docs" };
 }
 
 export interface UiSetWorkspaceCommand {
