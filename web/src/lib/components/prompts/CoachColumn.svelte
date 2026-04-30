@@ -1,48 +1,37 @@
 <script lang="ts">
-	// CoachColumn — the orchestrator's *voice* on this prompt.
+	// CoachColumn — a *reference* to the coaches that have run on this
+	// target prompt. Not a workshop.
 	//
-	// Most surfaces in this app treat the orchestrator as a config field:
-	// a dropdown in the EvolveDialog, a `loop · orch` Pill on a run row.
-	// This column treats it as an actor. Each iteration is a "thought"
-	// the coach has spoken — its model_response text, not its diff —
-	// followed by what the coach decided to do (write a new version) and
-	// how that turned out (score, cost). Read top-down it's a thread of
-	// reasoning, not a table of numbers.
+	// The coach's actual content (its prompt body, its versions, its
+	// linked agents) lives on the coach tab. The orchestrator's
+	// per-iteration outputs (thoughts, scores, costs) live on the
+	// Iterations tab in col-4. This column owes the user one thing:
+	// "which coach was used here, and click to go look at it."
 	//
-	// Empty state is intentionally quiet: a single quote glyph and a
-	// "+ hire orchestrator" CTA. Three columns of dense data already
-	// surround this; the coach panel earns its width by being legible,
-	// not by being busy.
+	// Empty state still hosts the "+ start coaching" CTA so the user
+	// can hire an orchestrator without leaving the column.
 
-	import type { EvolutionLoop, Prompt, RunEvent } from "$lib/api";
+	import type { EvolutionLoop, Prompt } from "$lib/api";
 	import { evolutionStore } from "$lib/assets/EvolutionStore";
 	import { agentStore } from "$lib/assets/AgentStore";
-	import { runStore } from "$lib/assets/RunStore";
 	import { ui } from "$lib/stores/ui.svelte";
-	import { timeago } from "$lib/format";
 	import { logErr } from "$lib/debug";
 	import PaneHeader from "./PaneHeader.svelte";
 	import { SubHeaderBar } from "$lib/components/ui/sub-header-bar";
+	import { Pill } from "$lib/components/ui/pill";
 
 	interface Props {
 		prompt: Prompt | null;
 	}
 	let { prompt }: Props = $props();
 
-	// Loops on this prompt, sorted: running first, then completed by
-	// stopped_ns desc.
 	let loops = $state<EvolutionLoop[]>([]);
-	// agent_id → { name, model } for orchestrators we render.
-	let agentsById = $state<Map<string, { name: string; model: string | null }>>(
-		new Map(),
-	);
-	// orchestrator_run_id → first model_response text. Lazy fetch per
-	// iteration; we batch on column load and merge as results land.
-	let thoughtsByRunId = $state<Map<string, string>>(new Map());
+	// agent_id → resolved metadata. We keep prompt_id here so a click
+	// on a coach reference can navigate straight to the coach tab and
+	// pin the right coach prompt — without a second fetch round-trip.
+	type AgentRef = { name: string; model: string | null; promptId: string | null };
+	let agentsById = $state<Map<string, AgentRef>>(new Map());
 	let loadError = $state<string | null>(null);
-
-	const activeLoop = $derived(loops.find((lp) => lp.status === "running") ?? null);
-	const pastLoops = $derived(loops.filter((lp) => lp.status !== "running"));
 
 	$effect(() => {
 		const ws = ui.selectedWorkspaceId;
@@ -52,7 +41,6 @@
 		if (!ws || !pid) {
 			loops = [];
 			agentsById = new Map();
-			thoughtsByRunId = new Map();
 			return;
 		}
 		let cancelled = false;
@@ -64,13 +52,11 @@
 				const matching = all
 					.filter((lp) => lp.target_prompt_id === pid)
 					.sort((a, b) => {
-						// running first, then by stopped_ns desc
 						if (a.status === "running" && b.status !== "running") return -1;
 						if (b.status === "running" && a.status !== "running") return 1;
 						return (b.stopped_ns ?? b.started_ns) - (a.stopped_ns ?? a.started_ns);
 					});
 				loops = matching;
-				// Resolve orchestrator agents for the speaker line.
 				const ids = new Set<string>();
 				for (const lp of matching) ids.add(lp.orchestrator_agent_id);
 				const next = new Map(agentsById);
@@ -79,20 +65,13 @@
 						if (next.has(id)) return;
 						try {
 							const a = await agentStore.get(id, { workspace: ws });
-							next.set(id, { name: a.name, model: a.model });
+							next.set(id, { name: a.name, model: a.model, promptId: a.prompt_id });
 						} catch {
-							next.set(id, { name: id.slice(0, 8), model: null });
+							next.set(id, { name: id.slice(0, 8), model: null, promptId: null });
 						}
 					}),
 				);
 				if (!cancelled) agentsById = next;
-
-				// Fetch orchestrator-run events for the active loop's
-				// iterations. Past loops keep their thoughts loaded only
-				// when the user expands them (deferred — see toggleLoop).
-				if (matching.length > 0 && matching[0].status === "running") {
-					await fetchThoughtsForLoop(matching[0]);
-				}
 			} catch (e) {
 				if (cancelled) return;
 				loadError = (e as Error).message;
@@ -104,70 +83,40 @@
 		};
 	});
 
-	async function fetchThoughtsForLoop(lp: EvolutionLoop) {
-		if (!lp.session_id) return;
-		const ws = lp.workspace;
-		const sid = lp.session_id;
-		const next = new Map(thoughtsByRunId);
-		await Promise.all(
-			lp.iterations.map(async (it) => {
-				const rid = it.orchestrator_run_id;
-				if (!rid) return;
-				if (next.has(rid)) return;
-				try {
-					const detail = await runStore.get(rid, { workspace: ws, session: sid });
-					const text = extractThought(detail.events);
-					next.set(rid, text);
-				} catch {
-					next.set(rid, "");
-				}
-			}),
-		);
-		thoughtsByRunId = next;
-	}
-
-	function extractThought(events: RunEvent[]): string {
-		// First model_response on the run holds the orchestrator's
-		// reasoning + the proposed prompt body. Its `text` field is the
-		// raw LLM output — we render it verbatim, no parsing.
-		for (const e of events) {
-			if (e.kind === "model_response" && typeof e.text === "string") {
-				return e.text;
+	// Group loops by their orchestrator agent so the column shows one
+	// row per coach (not per loop). The same coach used in three loops
+	// is one row with `3 loops · N iter total`.
+	type CoachRef = {
+		agentId: string;
+		ref: AgentRef;
+		loops: EvolutionLoop[];
+		running: boolean;
+		iterTotal: number;
+	};
+	const coachRefs = $derived.by<CoachRef[]>(() => {
+		const groups = new Map<string, CoachRef>();
+		for (const lp of loops) {
+			const key = lp.orchestrator_agent_id;
+			const ref = agentsById.get(key) ?? { name: key.slice(0, 8), model: null, promptId: null };
+			let g = groups.get(key);
+			if (!g) {
+				g = { agentId: key, ref, loops: [], running: false, iterTotal: 0 };
+				groups.set(key, g);
 			}
+			g.loops.push(lp);
+			if (lp.status === "running") g.running = true;
+			g.iterTotal += lp.iterations.length;
 		}
-		return "";
-	}
+		// Running coaches sort first; otherwise by most recent activity.
+		return Array.from(groups.values()).sort((a, b) => {
+			if (a.running !== b.running) return a.running ? -1 : 1;
+			const at = Math.max(...a.loops.map((lp) => lp.stopped_ns ?? lp.started_ns));
+			const bt = Math.max(...b.loops.map((lp) => lp.stopped_ns ?? lp.started_ns));
+			return bt - at;
+		});
+	});
 
-	function speakerOf(agentId: string): { name: string; model: string | null } {
-		return agentsById.get(agentId) ?? { name: agentId.slice(0, 8), model: null };
-	}
-
-	function versionLabel(versionId: string | null): string | null {
-		if (!versionId || !prompt) return null;
-		const v = prompt.versions.find((x) => x.id === versionId);
-		return v ? `v${v.version}` : null;
-	}
-
-	function deltaTo(loop: EvolutionLoop, idx: number): number | null {
-		// Score delta vs previous iteration. Null if either side is
-		// missing — we leave the field blank rather than print "+0".
-		const cur = loop.iterations[idx];
-		if (!cur || cur.score === null || cur.score === undefined) return null;
-		const prev = loop.iterations[idx - 1];
-		if (!prev || prev.score === null || prev.score === undefined) return null;
-		return cur.score - prev.score;
-	}
-
-	function fmtDelta(d: number | null): string {
-		if (d === null) return "";
-		const sign = d > 0 ? "+" : d < 0 ? "−" : "±";
-		return `${sign}${Math.abs(d).toFixed(2)}`;
-	}
-
-	function jumpToOrchRun(workspace: string, session_id: string, run_id: string | null) {
-		if (!run_id) return;
-		ui.focused = { kind: "run", id: run_id, session_id, workspace };
-	}
+	const anyRunning = $derived(coachRefs.some((c) => c.running));
 
 	function hireOrchestrator() {
 		if (!prompt) return;
@@ -177,29 +126,30 @@
 		ui.evolveDialogOpen = true;
 	}
 
-	let expandedLoopIds = $state<Set<string>>(new Set());
-	function toggleLoop(lp: EvolutionLoop) {
-		const next = new Set(expandedLoopIds);
-		if (next.has(lp.id)) next.delete(lp.id);
-		else {
-			next.add(lp.id);
-			void fetchThoughtsForLoop(lp);
+	function openCoach(c: CoachRef) {
+		// Navigate to the coach tab and pin the coach prompt this
+		// orchestrator uses. If the agent has no prompt_id, the
+		// reference is unresolvable — fall back to switching the tab
+		// so the user lands somewhere predictable rather than nowhere.
+		ui.promptsHubTab = "coach";
+		if (c.ref.promptId) {
+			ui.activePromptId = c.ref.promptId;
+			ui.focused = { kind: "prompt", id: c.ref.promptId };
 		}
-		expandedLoopIds = next;
 	}
 </script>
 
 <div class="cc" data-testid="coach-column">
 	<PaneHeader
-		crumbs={prompt
-			? activeLoop
-				? [prompt.name, "1 coach"]
-				: pastLoops.length > 0
-					? [prompt.name, `${pastLoops.length} past`]
-					: [prompt.name, "no coach"]
-			: ["no prompt"]}
-		actionLabel={prompt && !activeLoop ? "+ hire" : undefined}
-		onAction={prompt && !activeLoop ? hireOrchestrator : undefined}
+		crumbs={[prompt
+			? coachRefs.length === 0
+				? "no coach"
+				: anyRunning
+					? `${coachRefs.length} coach${coachRefs.length === 1 ? "" : "es"} · live`
+					: `${coachRefs.length} coach${coachRefs.length === 1 ? "" : "es"}`
+			: "coach"]}
+		actionLabel={prompt && !anyRunning ? "+ coach" : undefined}
+		onAction={prompt && !anyRunning ? hireOrchestrator : undefined}
 		testid="coach-header"
 		actionTestid="coach-hire"
 	/>
@@ -210,10 +160,10 @@
 			<p class="empty err">{loadError}</p>
 		{:else if !prompt}
 			<p class="empty">Pick a prompt to see its coach.</p>
-		{:else if loops.length === 0}
-			<!-- Empty state: a single typographic gesture, then a CTA.
-			     Resists the urge to fill the panel with placeholder
-			     boxes / illustrative text. -->
+		{:else if coachRefs.length === 0}
+			<!-- Empty state: a typographic gesture + a CTA. Same shape as
+			     before; the column resists filling the space with
+			     placeholder cards. -->
 			<div class="empty-state">
 				<span class="quote-glyph" aria-hidden="true">"</span>
 				<p class="empty-line">no coach for this prompt yet</p>
@@ -222,203 +172,65 @@
 					class="hire-cta"
 					onclick={hireOrchestrator}
 					data-testid="coach-empty-hire"
-				>+ hire orchestrator</button>
+				>+ start coaching</button>
 				<p class="empty-hint">
-					An orchestrator agent reads the prompt's results and rewrites it,
-					iteration by iteration, until the score crosses a target — or your
+					A coach agent reads each run's results and rewrites the prompt,
+					iteration by iteration, until the score hits your target — or your
 					budget runs out.
 				</p>
 			</div>
 		{:else}
-			<!-- Conversation thread. Newest iteration of the active loop
-			     is at the top so the live "thought" is always above the
-			     fold; past loops collapse into a single line each, with
-			     their own threads on demand. -->
-			{#if activeLoop}
-				{@const speaker = speakerOf(activeLoop.orchestrator_agent_id)}
-				{@const orderedIters = [...activeLoop.iterations].sort((a, b) => b.index - a.index)}
-				<div class="thread" data-loop-id={activeLoop.id} data-status="running">
-					<div class="speaker">
-						<span class="dot" aria-hidden="true"></span>
-						<span class="name">@{speaker.name}</span>
-						{#if speaker.model}<span class="model">· {speaker.model}</span>{/if}
-						<span class="meta">
-							iter {activeLoop.iterations.length}/{activeLoop.iteration_budget}
-							· ${activeLoop.cost_used_usd.toFixed(4)} / ${activeLoop.cost_budget_usd.toFixed(4)}
-						</span>
-					</div>
-
-					{#each orderedIters as it (it.index)}
-						{@const thought = it.orchestrator_run_id
-							? thoughtsByRunId.get(it.orchestrator_run_id) ?? ""
-							: ""}
-						{@const verLabel = versionLabel(it.version_id)}
-						{@const isLatest = it.index === activeLoop.iterations.length - 1}
-						<article
-							class="card"
-							class:latest={isLatest}
-							data-testid="coach-card"
-							data-iter={it.index}
+			<!-- One row per unique coach. Same canonical row vocabulary
+			     and 5-column shape as col-1 / col-2 (.dash-list-* in
+			     app.css). The trailing `time` column hosts the
+			     navigation cue (a muted → glyph; "live" replaces it
+			     when a loop is in flight). Keeping the column count
+			     identical across the three lists is what stops the
+			     row from overflowing its container at narrow widths. -->
+			<ul class="dash-list" data-testid="coach-ref-list">
+				{#each coachRefs as c (c.agentId)}
+					<li
+						class="dash-list-row"
+						class:is-active={c.running}
+						class:is-unresolved={!c.ref.promptId}
+						data-testid="coach-ref-row"
+						data-agent-id={c.agentId}
+					>
+						<button
+							type="button"
+							class="dash-list-row-body"
+							onclick={() => openCoach(c)}
+							disabled={!c.ref.promptId}
+							title={c.ref.promptId
+								? "Open this coach in the coach tab"
+								: "This coach prompt is no longer available"}
 						>
-							<header class="card-head">
-								<span class="card-iter">iter {it.index}</span>
-								{#if it.started_ns}
-									<span class="card-time">{timeago(it.started_ns)}</span>
-								{/if}
-								{#if isLatest && activeLoop.status === "running"}
-									<span class="live-pulse" aria-label="live">live</span>
-								{/if}
-							</header>
-							{#if thought}
-								<blockquote class="thought">{thought}</blockquote>
-							{:else if isLatest && activeLoop.status === "running"}
-								<p class="thought-pending">…thinking</p>
-							{:else}
-								<p class="thought-empty">(no reasoning recorded)</p>
-							{/if}
-							<footer class="card-foot">
-								{#if verLabel}
-									<button
-										type="button"
-										class="foot-link"
-										onclick={() => (ui.activePromptVersionId = it.version_id)}
-										title="View this version"
-									>→ {verLabel}</button>
-								{/if}
-								{#if it.score !== null && it.score !== undefined}
-									<span class="foot-score">
-										score {it.score.toFixed(2)}
-										{#if deltaTo(activeLoop, it.index) !== null}
-											<span class="foot-delta" data-tone={(deltaTo(activeLoop, it.index) ?? 0) > 0 ? "up" : (deltaTo(activeLoop, it.index) ?? 0) < 0 ? "down" : "flat"}>
-												{fmtDelta(deltaTo(activeLoop, it.index))}
-											</span>
-										{/if}
-									</span>
-								{/if}
-								{#if it.cost_usd !== null && it.cost_usd !== undefined}
-									<span class="foot-cost">${(it.cost_usd + (it.orchestrator_cost_usd ?? 0)).toFixed(4)}</span>
-								{/if}
-								{#if it.orchestrator_run_id}
-									<button
-										type="button"
-										class="foot-link end"
-										onclick={() =>
-											activeLoop &&
-											jumpToOrchRun(
-												activeLoop.workspace,
-												activeLoop.session_id,
-												it.orchestrator_run_id,
-											)}
-										title="Open this orchestrator run in the inspector"
-									>open</button>
-								{/if}
-							</footer>
-						</article>
-					{/each}
-				</div>
-			{/if}
-
-			{#if pastLoops.length > 0}
-				<div class="past-section">
-					<div class="past-label">past coaches</div>
-					{#each pastLoops as lp (lp.id)}
-						{@const sp = speakerOf(lp.orchestrator_agent_id)}
-						{@const expanded = expandedLoopIds.has(lp.id)}
-						<div class="past-loop" data-status={lp.status} data-expanded={expanded}>
-							<button
-								type="button"
-								class="past-summary"
-								onclick={() => toggleLoop(lp)}
-								data-testid="coach-past-summary"
-							>
-								<span class="caret" aria-hidden="true">{expanded ? "▾" : "▸"}</span>
-								<span class="past-name">@{sp.name}</span>
-								{#if sp.model}<span class="past-model">· {sp.model}</span>{/if}
-								<span class="past-meta">
-									{lp.iterations.length} iter · ${lp.cost_used_usd.toFixed(4)} ·
-									<span class="past-status">{lp.status.replace(/_/g, " ")}</span>
+							<span class="dash-list-rail" aria-hidden="true"></span>
+							<span class="dash-list-line-1">
+								<span class="dash-list-identity">@{c.ref.name}</span>
+								{#if c.ref.model}<Pill label={c.ref.model} />{/if}
+							</span>
+							<span class="dash-list-line-2">
+								<span class="dash-list-cell">
+									{c.loops.length} loop{c.loops.length === 1 ? "" : "s"}
 								</span>
-								<span class="past-time">{timeago(lp.stopped_ns ?? lp.started_ns)}</span>
-							</button>
-							{#if expanded}
-								{@const orderedIters = [...lp.iterations].sort((a, b) => b.index - a.index)}
-								<div class="past-thread">
-									{#if orderedIters.length === 0}
-										<!-- Loop terminated before completing any
-										     iteration — typical when the orchestrator
-										     LLM call failed (e.g. missing OPENAI_API_KEY)
-										     or the user cancelled immediately. Show
-										     the failure / stop reason so the user knows
-										     why nothing happened. -->
-										<article class="card past empty-loop">
-											<header class="card-head">
-												<span class="card-iter">no iterations completed</span>
-												{#if lp.stopped_ns}
-													<span class="card-time">{timeago(lp.stopped_ns)}</span>
-												{/if}
-											</header>
-											<dl class="empty-facts">
-												<dt>status</dt><dd>{lp.status.replace(/_/g, " ")}</dd>
-												{#if lp.stop_reason}
-													<dt>stop reason</dt><dd>{lp.stop_reason.replace(/_/g, " ")}</dd>
-												{/if}
-												{#if lp.failure_reason}
-													<dt>failure</dt><dd class="failure">{lp.failure_reason}</dd>
-												{/if}
-												<dt>iteration budget</dt><dd>{lp.iteration_budget}</dd>
-												<dt>cost cap</dt><dd>${lp.cost_budget_usd.toFixed(4)}</dd>
-											</dl>
-											<footer class="card-foot">
-												<span class="empty-hint">
-													{lp.consecutive_failures > 0
-														? `${lp.consecutive_failures} consecutive orchestrator failure${lp.consecutive_failures === 1 ? "" : "s"} before termination`
-														: "no orchestrator calls were made"}
-												</span>
-											</footer>
-										</article>
+								{#if c.iterTotal > 0}
+									<span class="dash-list-cell tone-secondary">{c.iterTotal} iter</span>
+								{:else}
+									<span class="dash-list-cell">—</span>
+								{/if}
+								<span class="dash-list-time ref-time">
+									{#if c.running}
+										<span class="ref-live">live</span>
+									{:else}
+										<span class="ref-arrow" aria-hidden="true">→</span>
 									{/if}
-									{#each orderedIters as it (it.index)}
-										{@const thought = it.orchestrator_run_id
-											? thoughtsByRunId.get(it.orchestrator_run_id) ?? ""
-											: ""}
-										{@const verLabel = versionLabel(it.version_id)}
-										<article class="card past">
-											<header class="card-head">
-												<span class="card-iter">iter {it.index}</span>
-												{#if it.started_ns}
-													<span class="card-time">{timeago(it.started_ns)}</span>
-												{/if}
-											</header>
-											{#if thought}
-												<blockquote class="thought">{thought}</blockquote>
-											{/if}
-											<footer class="card-foot">
-												{#if verLabel}
-													<button
-														type="button"
-														class="foot-link"
-														onclick={() => (ui.activePromptVersionId = it.version_id)}
-													>→ {verLabel}</button>
-												{/if}
-												{#if it.score !== null && it.score !== undefined}
-													<span class="foot-score">score {it.score.toFixed(2)}</span>
-												{/if}
-												{#if it.orchestrator_run_id}
-													<button
-														type="button"
-														class="foot-link end"
-														onclick={() => jumpToOrchRun(lp.workspace, lp.session_id, it.orchestrator_run_id)}
-													>open</button>
-												{/if}
-											</footer>
-										</article>
-									{/each}
-								</div>
-							{/if}
-						</div>
-					{/each}
-				</div>
-			{/if}
+								</span>
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
 		{/if}
 	</div>
 </div>
@@ -432,11 +244,18 @@
 		overflow: hidden;
 		background: var(--surface-1);
 	}
+	/* Padding stays at zero so the populated `.dash-list` inside lines
+	   up baseline-for-baseline with col-1 / col-2 (those columns also
+	   place .dash-list flush against their subheader strip). The empty
+	   state owns its own 32px padding via .empty-state below.
+	   `overflow: hidden` (not auto) so the inner .dash-list owns the
+	   single scroll context — matching .pl / .vl in the sibling columns.
+	   Two nested overflow-auto containers tripped the audit's "≤1
+	   scroll context" rule at narrow viewports. */
 	.cc-body {
 		flex: 1 1 auto;
 		min-height: 0;
-		overflow-y: auto;
-		padding: 12px 12px 24px;
+		overflow: hidden;
 	}
 
 	/* ── Empty state ─────────────────────────────────────────────────── */
@@ -491,62 +310,33 @@
 		color: var(--text-muted);
 	}
 
-	/* ── Active thread ────────────────────────────────────────────────── */
+	/* ── Reference list ──────────────────────────────────────────────── */
 
-	.thread {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-	.speaker {
-		display: flex;
-		align-items: baseline;
-		gap: 6px;
-		padding: 4px 4px 8px;
-		font-family: var(--font-mono);
-		font-size: 11px;
-		color: var(--text-secondary);
-	}
-	.speaker .dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 999px;
-		background: var(--accent);
-		animation: pulse 1.4s ease-in-out infinite;
-		display: inline-block;
-		align-self: center;
-	}
-	.speaker .name { color: var(--text-primary); font-weight: 500; }
-	.speaker .model { color: var(--text-muted); }
-	.speaker .meta {
-		margin-left: auto;
-		color: var(--text-muted);
-		font-size: 10px;
-	}
+	/* Disabled row (unresolved coach prompt) — dim instead of
+	   disallowing hover entirely so the affordance still reads. */
+	.dash-list-row.is-unresolved { opacity: 0.55; }
+	.dash-list-row.is-unresolved .dash-list-row-body { cursor: not-allowed; }
+	.dash-list-row.is-unresolved:hover { background: transparent; }
 
-	.card {
-		position: relative;
-		padding: 8px 10px 8px 14px;
-		border-left: 2px solid var(--border-soft);
-		background: transparent;
-		transition: border-color 120ms ease-out;
+	/* The time slot here carries a navigation cue rather than a
+	   timestamp: "live" pulses for a running loop, otherwise a muted →
+	   that brightens on hover to read as "click to navigate." Lives
+	   inside dash-list-time so the right-edge alignment matches col-1
+	   / col-2 timestamps exactly. */
+	.ref-time {
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-end;
 	}
-	.card.latest {
-		border-left-color: var(--accent);
-	}
-	.card-head {
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
+	.ref-arrow {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: 12px;
 		color: var(--text-muted);
-		letter-spacing: 0.04em;
-		text-transform: lowercase;
+		transition: color 120ms ease-out;
 	}
-	.card-iter { color: var(--text-secondary); }
-	.card-time { margin-left: auto; }
-	.live-pulse {
+	.dash-list-row:hover .ref-arrow { color: var(--accent); }
+	.dash-list-row.is-unresolved:hover .ref-arrow { color: var(--text-muted); }
+	.ref-live {
 		font-size: 9px;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
@@ -554,133 +344,12 @@
 		padding: 1px 5px;
 		border: 1px solid var(--accent);
 		border-radius: 2px;
-		animation: pulse 1.4s ease-in-out infinite;
 	}
 
-	/* The orchestrator's words. Italic + a slightly warmer gray than
-	   surrounding meta text so they read as quoted speech. */
-	.thought {
-		margin: 6px 0 8px;
-		font-family: var(--font-sans);
-		font-size: 12px;
-		line-height: 1.55;
-		color: var(--text-primary);
-		font-style: italic;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-	}
-	.thought-pending {
-		margin: 6px 0 8px;
-		font-family: var(--font-mono);
-		font-size: 11px;
-		color: var(--text-muted);
-		font-style: italic;
-		opacity: 0.7;
-		animation: pulse 1.4s ease-in-out infinite;
-	}
-	.thought-empty {
-		margin: 4px 0 8px;
-		font-family: var(--font-mono);
-		font-size: 10.5px;
-		color: var(--text-muted);
-	}
-
-	.card-foot {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		font-family: var(--font-mono);
-		font-size: 10px;
-		color: var(--text-muted);
-		letter-spacing: 0.02em;
-	}
-	.foot-link {
-		background: transparent;
-		border: 0;
-		color: var(--text-secondary);
-		font: inherit;
-		padding: 0;
-		cursor: pointer;
-		text-transform: lowercase;
-	}
-	.foot-link:hover { color: var(--text-primary); }
-	.foot-link.end { margin-left: auto; }
-	.foot-score { color: var(--text-secondary); }
-	.foot-cost { color: var(--text-muted); }
-	.foot-delta[data-tone="up"]   { color: var(--status-ok); }
-	.foot-delta[data-tone="down"] { color: var(--status-error); }
-	.foot-delta[data-tone="flat"] { color: var(--text-muted); }
-
-	/* ── Past coaches ────────────────────────────────────────────────── */
-
-	.past-section {
-		margin-top: 24px;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-	.past-label {
-		font-family: var(--font-mono);
-		font-size: 9px;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--text-muted);
-		padding: 0 4px 4px;
-		border-bottom: 1px solid var(--border-soft);
-	}
-	.past-loop { display: flex; flex-direction: column; }
-	.past-summary {
-		display: flex;
-		align-items: baseline;
-		gap: 6px;
-		padding: 6px 4px;
-		background: transparent;
-		border: 0;
-		text-align: left;
-		font-family: var(--font-mono);
-		font-size: 10.5px;
-		color: var(--text-secondary);
-		cursor: pointer;
-	}
-	.past-summary:hover { color: var(--text-primary); }
-	.caret { color: var(--text-muted); width: 8px; }
-	.past-name { color: var(--text-primary); font-weight: 500; }
-	.past-model { color: var(--text-muted); }
-	.past-meta {
-		margin-left: auto;
-		font-size: 10px;
-		color: var(--text-muted);
-	}
-	.past-status { color: var(--text-secondary); margin-left: 4px; }
-	.past-time { font-size: 10px; color: var(--text-muted); }
-	.past-thread {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 4px 0 12px 16px;
-	}
-	.card.past { border-left-color: var(--border-soft); padding-left: 12px; }
-
-	/* Empty-loop expansion: a past loop that recorded zero iterations
-	   (typical for an orchestrator that failed before its first LLM
-	   call — missing OPENAI_API_KEY, etc.). Show the loop's terminal
-	   metadata so the user knows WHY nothing happened. */
-	.card.past.empty-loop { opacity: 0.85; }
-	.empty-facts {
-		display: grid;
-		grid-template-columns: 110px 1fr;
-		gap: 4px 10px;
-		margin: 4px 0 6px;
-		padding: 0;
-		font-family: var(--font-mono);
-		font-size: 10.5px;
-	}
-	.empty-facts :global(dt) { color: var(--text-muted); text-transform: lowercase; }
-	.empty-facts :global(dd) { margin: 0; color: var(--text-secondary); word-break: break-word; }
-	.empty-facts :global(dd.failure) { color: var(--status-error); font-size: 10px; line-height: 1.4; }
-
+	/* Matches the VersionList "Pick a prompt to see versions." treatment
+	   so the two sibling columns share an empty-state baseline. */
 	.empty {
-		padding: 16px 4px;
+		padding: 24px 12px;
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: 11px;

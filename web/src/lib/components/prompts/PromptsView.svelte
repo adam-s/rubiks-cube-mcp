@@ -49,7 +49,7 @@
 	const tabs: Tab[] = $derived([
 		{
 			id: "target",
-			label: "targets",
+			label: "prompts",
 			count: targetPrompts.length,
 			testid: "prompts-hub-tab-target",
 		},
@@ -174,7 +174,7 @@
 			{#if isTargetTab}
 				<PromptSearchBar
 					count={targetPrompts.length}
-					actionLabel="+ new target"
+					actionLabel="+ new prompt"
 					onAction={newTarget}
 				/>
 			{:else}
@@ -244,12 +244,28 @@
 		background: var(--surface-1);
 	}
 	.err { color: var(--status-error); padding: 8px 12px; font-size: 11px; }
-	/* Top tab strip — same primitive used in VersionDetail. Lives
-	   ABOVE the column row so it spans the full hub width and reads
-	   as the kind selector for everything below. */
+	/* Top tab strip — same primitive used in VersionDetail. Demoted:
+	   the page-level "prompts" tab in the global header carries
+	   stronger weight than this kind-selector should, so we shrink
+	   the TabStrip's visual rhythm here. The tabs only meaningfully
+	   apply to col-1, so the strip sits visually as col-1's header
+	   prelude rather than spanning the hub like a primary navigation. */
 	.pv-tabs {
 		flex: 0 0 auto;
 		border-bottom: 1px solid var(--border-soft);
+	}
+	.pv-tabs :global(.ts) {
+		height: 22px;
+		font-size: 10px;
+		background: var(--surface-1);
+	}
+	.pv-tabs :global(.ts-tab) {
+		padding: 0 10px;
+		color: var(--text-muted);
+	}
+	.pv-tabs :global(.ts-tab.active) {
+		color: var(--text-secondary);
+		font-weight: 500;
 	}
 	.pv-body {
 		flex: 1 1 auto;
@@ -270,16 +286,13 @@
 		overflow: hidden;
 		background: var(--surface-1);
 	}
-	.col-prompts {
-		flex: 0 0 280px;
-		border-right: 1px solid var(--border-soft);
-	}
-	.col-versions {
-		flex: 0 0 260px;
-		border-right: 1px solid var(--border-soft);
-	}
+	/* Three list columns share a width so their headers, list rows, and
+	   meta lines line up baseline-for-baseline across the hub. col-detail
+	   gets whatever's left. */
+	.col-prompts,
+	.col-versions,
 	.col-coach {
-		flex: 0 0 320px;
+		flex: 0 0 280px;
 		border-right: 1px solid var(--border-soft);
 	}
 	.col-detail {
@@ -297,14 +310,14 @@
 		pointer-events: none;
 	}
 	@media (max-width: 1100px) and (min-width: 640px) {
-		.col-prompts { flex: 0 0 26vw; }
-		.col-versions { flex: 0 0 22vw; }
-		.col-coach { flex: 0 0 26vw; }
+		.col-prompts,
+		.col-versions,
+		.col-coach { flex: 0 0 24vw; }
 		.col-detail { flex: 1 1 auto; }
 	}
 	@media (max-width: 639px) {
-		.col-prompts { flex-basis: min(320px, 84vw); }
-		.col-versions { flex-basis: min(300px, 80vw); }
+		.col-prompts,
+		.col-versions,
 		.col-coach { flex-basis: min(320px, 84vw); }
 		.col-detail { flex: 0 0 min(520px, 92vw); }
 	}

@@ -19,11 +19,20 @@
 	import PaneHeader from "$lib/components/prompts/PaneHeader.svelte";
 	import { ui } from "$lib/stores/ui.svelte";
 	import { timeago } from "$lib/format";
-	import { runsForPrompt, versionStats, formatStatsParts } from "$lib/derive/promptStats";
+	import { runsForPrompt, versionStats } from "$lib/derive/promptStats";
 	import { cn } from "$lib/utils";
 	import { Pill } from "$lib/components/ui/pill";
-	import { StatsLine } from "$lib/components/ui/stats-line";
 	import { SubHeaderBar } from "$lib/components/ui/sub-header-bar";
+
+	function fmtPct(n: number, solved: number): string {
+		if (n === 0) return "—";
+		return `${Math.round((solved / n) * 100)}%`;
+	}
+	function fmtCost(usd: number, costN: number): string {
+		if (costN === 0 || usd <= 0) return "—";
+		if (usd < 0.01) return "<$0.01";
+		return `$${usd.toFixed(2)}`;
+	}
 
 	interface Props {
 		prompt: Prompt | null;
@@ -114,7 +123,9 @@
 
 <div class="vl" data-testid="version-list">
 	<PaneHeader
-		crumbs={[prompt?.name ?? "no prompt", `${versions.length} version${versions.length === 1 ? "" : "s"}`]}
+		crumbs={[prompt
+			? `${versions.length} version${versions.length === 1 ? "" : "s"}`
+			: "versions"]}
 		actionLabel={prompt ? "+ new version" : undefined}
 		onAction={onNewVersion}
 		testid="version-list-header"
@@ -141,19 +152,20 @@
 			<li class="empty-row">Pick a prompt to see versions.</li>
 		</ul>
 	{:else}
-		<!-- Same column-tracks pattern as PromptList: list owns the
-		     columns, each row participates via subgrid so peer cells
-		     line up across rows. Extra `action` column at the right
-		     for the diff button (sized to its widest variant). -->
-		<ul class="grid" data-testid="version-list-rows">
+		<!-- Same canonical row vocabulary as the col-1 prompt lists
+		     (.dash-list-* in app.css). Parent grid owns the column
+		     tracks; the row internals reuse the same typography,
+		     padding, gaps, and rail. The trailing `action` column
+		     hosts the diff button — kind-specific to this list. -->
+		<ul class="dash-list" data-testid="version-list-rows">
 			{#each versions as v (v.id)}
 				{@const isHead = v.id === prompt.head_version_id}
 				{@const isActive = v.id === ui.activePromptVersionId}
 				{@const role = compareRole(v.id)}
-				{@const s = formatStatsParts(stats.get(v.id) ?? { n: 0, solved: 0, cost: 0, costN: 0 })}
+				{@const s = stats.get(v.id) ?? { n: 0, solved: 0, cost: 0, costN: 0 }}
 				<li
-					class="row"
-					class:active={isActive}
+					class="dash-list-row"
+					class:is-active={isActive}
 					data-testid="version-row"
 					data-version-id={v.id}
 					data-version-role={isHead ? "head" : "version"}
@@ -162,14 +174,14 @@
 				>
 					<button
 						type="button"
-						class="row-body"
+						class="dash-list-row-body"
 						onclick={() => view(v.id)}
 						data-testid="version-row-view"
 						aria-pressed={isActive}
 					>
-						<span class="rail" aria-hidden="true"></span>
-						<span class="line-1">
-							<span class="v-id">v{v.version}</span>
+						<span class="dash-list-rail" aria-hidden="true"></span>
+						<span class="dash-list-line-1">
+							<span class="dash-list-identity">v{v.version}</span>
 							{#if isHead}
 								<Pill label="head" />
 							{/if}
@@ -177,8 +189,12 @@
 								<Pill label="auto" />
 							{/if}
 						</span>
-						<StatsLine stats={s} />
-						<span class="time">{timeago(v.created_ns)}</span>
+						<span class="dash-list-line-2">
+							<span class="dash-list-cell">{s.n} {s.n === 1 ? "run" : "runs"}</span>
+							<span class="dash-list-cell tone-secondary">{fmtPct(s.n, s.solved)}</span>
+							<span class="dash-list-cell">{fmtCost(s.cost, s.costN)}</span>
+							<span class="dash-list-time">{timeago(v.created_ns)}</span>
+						</span>
 					</button>
 					<button
 						type="button"
@@ -203,113 +219,12 @@
 		min-height: 0;
 		overflow: hidden;
 	}
-	[data-testid="version-list-rows"] {
-		list-style: none;
-		margin: 0;
-		padding: 4px 0;
-	}
-	/* Same shared-column-tracks layout as PromptList. The extra
-	   `action` column at the very right hosts the diff button, vertically
-	   centered across the row's two grid rows. */
-	.grid {
-		flex: 1 1 auto;
-		overflow-y: auto;
-		display: grid;
-		grid-template-columns:
-			[rail] 2px
-			[body] minmax(0, 1fr)
-			[pct] auto
-			[cost] auto
-			[stretch] minmax(0, 1fr)
-			[time] auto
-			[action] auto;
-		grid-auto-rows: max-content;
-		align-content: start;
-		row-gap: 1px;
-	}
-	.row {
-		display: grid;
-		grid-template-columns: subgrid;
-		grid-column: 1 / -1;
-		align-items: stretch;
-		transition: background 80ms ease-out;
-	}
-	.row:hover { background: var(--surface-2); }
-	.row.active { background: var(--accent-soft); }
-
-	.row-body {
-		display: grid;
-		grid-template-columns: subgrid;
-		grid-column: rail / time;
-		grid-template-rows: auto auto;
-		row-gap: 3px;
-		column-gap: 12px;
-		align-items: center;
-		padding: 6px 8px 6px 0;
-		background: transparent;
-		border: 0;
-		text-align: left;
-		cursor: pointer;
-		color: var(--text-primary);
-		font-size: 11px;
-		font-variant-numeric: tabular-nums slashed-zero;
-	}
-	.row-body:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-
-	.rail {
-		grid-column: rail;
-		grid-row: 1 / span 2;
-		width: 2px;
-		align-self: stretch;
-		background: transparent;
-		border-radius: 0 1px 1px 0;
-	}
-	.row.active .rail { background: var(--accent); }
-
-	.line-1 {
-		grid-column: body / time;
-		grid-row: 1;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		min-width: 0;
-	}
-	.v-id { font-weight: 500; font-family: var(--font-mono); font-size: 11px; }
-
-	.row-body :global(.stats .cell.runs) {
-		grid-column: body;
-		grid-row: 2;
-		text-align: left;
-	}
-	.row-body :global(.stats .cell.pct) {
-		grid-column: pct;
-		grid-row: 2;
-		justify-self: end;
-	}
-	.row-body :global(.stats .cell.cost) {
-		grid-column: cost;
-		grid-row: 2;
-		justify-self: end;
-	}
-
-	.time {
-		grid-column: time;
-		grid-row: 2;
-		justify-self: end;
-		color: var(--text-muted);
-		font-family: var(--font-mono);
-		font-size: 10px;
-		letter-spacing: 0.02em;
-		white-space: nowrap;
-	}
-
-	/* Diff button lives in its own grid column at the very right edge,
-	   spanning both visual rows so it sits vertically centered. Idle is
-	   invisible until the row is hovered or focused; once toggled on it
-	   persists, colored by its role. */
+	/* Diff button sits beside the clickable body at the row's right edge
+	   (.dash-list-row is a flex row). Idle is invisible until the row is
+	   hovered or focused; once toggled on it persists, colored by its
+	   role. */
 	.cmp {
-		grid-column: action;
-		grid-row: 1 / span 2;
+		flex: 0 0 auto;
 		align-self: center;
 		margin-right: 8px;
 		padding: 0 6px;
@@ -328,28 +243,30 @@
 		opacity: 0;
 		transition: opacity 80ms ease-out, background 80ms ease-out, color 80ms ease-out, border-color 80ms ease-out;
 	}
-	.row:hover .cmp,
-	.row:focus-within .cmp { opacity: 1; }
+	.dash-list-row:hover .cmp,
+	.dash-list-row:focus-within .cmp { opacity: 1; }
 	.cmp:hover { color: var(--text-primary); border-color: var(--border-element); }
 	.cmp:focus-visible { opacity: 1; outline: 1px solid var(--accent); outline-offset: 1px; }
 	.cmp:disabled { cursor: not-allowed; opacity: 0; }
+	/* Once armed, the chip stays visible — but as an outlined indicator
+	   in role color, not a filled chip. The col-4 diff header (`v7 → v8`)
+	   is the primary signal that a comparison is live; these chips just
+	   mark which two rows the comparison points at. Filled red/green
+	   competed with that primary signal three times over. */
 	.cmp.cmp-from,
 	.cmp.cmp-to,
-	.cmp.cmp-base-only { opacity: 1; color: var(--text-primary); }
+	.cmp.cmp-base-only { opacity: 1; background: transparent; }
 	.cmp.cmp-base-only {
-		background: var(--surface-3);
 		border-color: var(--border-element);
 		color: var(--text-primary);
 	}
 	.cmp.cmp-from {
-		background: var(--status-error);
 		border-color: var(--status-error);
-		color: var(--surface-0);
+		color: var(--status-error);
 	}
 	.cmp.cmp-to {
-		background: var(--status-ok);
 		border-color: var(--status-ok);
-		color: var(--surface-0);
+		color: var(--status-ok);
 	}
 
 	.empty-row {
@@ -357,5 +274,10 @@
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: 11px;
+	}
+
+	/* Spread version number + chips across the full line-1 width */
+	:global(.vl .dash-list-line-1) {
+		justify-content: space-between;
 	}
 </style>

@@ -760,3 +760,140 @@ body {
 	flex: 1;
 	margin-left: 4px;
 }
+
+/* ============================================================================
+   Canonical prompt-hub list rows
+   ----------------------------------------------------------------------------
+   Every list-item in the prompts hub (col-1 target list, col-1 coach list,
+   col-2 version list, col-3 coach reference list) renders through this single
+   vocabulary. Each item is a self-contained two-line block — identity + chips
+   on top, meta cells + time on the bottom — and lays out independently of its
+   siblings. Per-row visuals (typography, padding, gaps, rail, hover/active,
+   identity weight, meta tone) live here so values cannot drift between lists.
+   ----------------------------------------------------------------------------
+   Why classes (not tokens) — tokens are easy to override per-component by
+   accident; centralizing the rules in one rule-set forces every consumer to
+   reach the same pixel.
+============================================================================ */
+
+/* Container: each list `<ul>` applies .dash-list. Vertical rhythm + gap
+   between rows is owned here so siblings line up. */
+.dash-list {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	list-style: none;
+	margin: 0;
+	padding: 4px 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+/* Per-row container. Flex row so a per-row action (e.g. VersionList's
+   diff button) can sit beside the clickable body without cross-row
+   alignment baked in. */
+.dash-list-row {
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	transition: background 80ms ease-out;
+}
+.dash-list-row:hover { background: var(--surface-2); }
+.dash-list-row.is-active { background: var(--accent-soft); }
+
+/* The row's clickable body — rail on the left, two stacked lines on the
+   right. Each row owns its own internal layout; cells no longer line up
+   across siblings. */
+.dash-list-row-body {
+	flex: 1 1 auto;
+	display: grid;
+	grid-template-columns: 2px minmax(0, 1fr);
+	grid-template-rows: auto auto;
+	column-gap: 8px;
+	row-gap: 3px;
+	align-items: center;
+	padding: 6px 10px 6px 0;
+	min-height: 38px;
+	min-width: 0;
+	background: transparent;
+	border: 0;
+	text-align: left;
+	cursor: pointer;
+	color: var(--text-primary);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums slashed-zero;
+}
+.dash-list-row-body:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: -1px;
+}
+
+/* The 2-px accent rail — transparent unless the row is active. Spans
+   both lines so the visual mark is full-row-height. */
+.dash-list-rail {
+	grid-column: 1;
+	grid-row: 1 / span 2;
+	width: 2px;
+	align-self: stretch;
+	background: transparent;
+	border-radius: 0 1px 1px 0;
+}
+.dash-list-row.is-active .dash-list-rail { background: var(--accent); }
+
+/* Line 1: identity + chip(s). The 8px base gap separates identity from
+   the first pill; consecutive pills get an extra 4px so multi-chip rows
+   like `v11 head auto` read as three discrete tokens, not a smudge. */
+.dash-list-line-1 {
+	grid-column: 2;
+	grid-row: 1;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.dash-list-line-1 .pill + .pill {
+	margin-left: 4px;
+}
+.dash-list-identity {
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	font-weight: 500;
+	color: var(--text-primary);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Line 2: meta cells flow left-to-right; time pushes to the right edge. */
+.dash-list-line-2 {
+	grid-column: 2;
+	grid-row: 2;
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
+	min-width: 0;
+}
+
+.dash-list-cell {
+	min-width: 0;
+	font-family: var(--font-mono);
+	font-size: 10px;
+	letter-spacing: 0.02em;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums slashed-zero;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.dash-list-cell.tone-secondary { color: var(--text-secondary); }
+
+.dash-list-time {
+	margin-left: auto;
+	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: 10px;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+}
