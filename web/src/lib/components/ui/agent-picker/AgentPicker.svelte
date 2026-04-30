@@ -72,7 +72,12 @@
 		filtered.some((a) => a.name.toLowerCase() === query.trim().toLowerCase()),
 	);
 
-	const showCreateRow = $derived(query.trim().length > 0 && !exactMatch);
+	// Create row is ALWAYS visible at the bottom of the list — the
+	// inline-create flow is the whole point of this picker, not an
+	// edge-case discovery surfaced by typing a non-matching name. Only
+	// hide when the query exactly matches an existing agent (clicking
+	// "+ create 'X'" would be confusing when X already exists).
+	const showCreateRow = $derived(!exactMatch);
 
 	// activeIndex bounds: filtered list rows + (showCreateRow ? 1 : 0).
 	const rowCount = $derived(filtered.length + (showCreateRow ? 1 : 0));
@@ -274,8 +279,12 @@
 							onclick={() => pickRow(filtered.length)}
 							data-testid={testId ? `${testId}-create` : undefined}
 						>
-							<span class="row-name">+ create {slot} agent</span>
-							<span class="row-meta">"{query.trim()}"</span>
+							<span class="row-name">
+								{query.trim() ? `+ create ${slot} agent` : `+ new ${slot} agent`}
+							</span>
+							{#if query.trim()}
+								<span class="row-meta">"{query.trim()}"</span>
+							{/if}
 						</button>
 					</li>
 				{/if}
