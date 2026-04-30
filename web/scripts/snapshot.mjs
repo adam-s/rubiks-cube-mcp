@@ -164,7 +164,18 @@ function spawnServer(port, dataDir) {
 		],
 		{
 			cwd: REPO,
-			env: { ...process.env, RUBIKS_DATA_DIR: dataDir, VIRTUAL_ENV: "" },
+			env: {
+				...process.env,
+				RUBIKS_DATA_DIR: dataDir,
+				VIRTUAL_ENV: "",
+				// /api/_debug/log was gated behind assert_launch_allowed in
+				// d723e0b (red-team fix). The frontend posts to it on every
+				// page load; without ALLOW_LAUNCH the snapshot run sees a
+				// 403 in every capture and verify-ui flags every state as
+				// "unexpected console error". The snapshot harness needs
+				// the same trust level the test harness gets.
+				RUBIKS_DASHBOARD_ALLOW_LAUNCH: "1",
+			},
 			stdio: ["ignore", "pipe", "pipe"],
 		},
 	);
