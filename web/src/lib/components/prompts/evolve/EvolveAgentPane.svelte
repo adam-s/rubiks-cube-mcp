@@ -94,8 +94,10 @@ verbatim. Do not echo the previous body unchanged.`;
 	function openLinkedPromptInPromptsView() {
 		const id = linkedListPrompt?.id ?? selected?.prompt_id;
 		if (!id) return;
-		ui.activePromptId = id;
+		// An orchestrator agent's prompt_id is its coach prompt, so
+		// land on the coach tab.
 		ui.viewMode = "prompts";
+		ui.focusPromptOfKind("coach", id);
 		ui.evolveDialogOpen = false;
 	}
 
@@ -125,9 +127,12 @@ verbatim. Do not echo the previous body unchanged.`;
 				{ workspace },
 			);
 			// Drop the user on PromptsView focused on the new prompt.
-			// The dialog closes; the user lands ready to edit.
-			ui.activePromptId = created.id;
+			// The minted record IS a coach prompt — land on the coach
+			// tab so the hub's col-1 highlights the row instead of
+			// silently losing it because the target list doesn't have
+			// this id.
 			ui.viewMode = "prompts";
+			ui.focusPromptOfKind("coach", created.id);
 			ui.evolveDialogOpen = false;
 		} catch (e) {
 			customizeError = humanizeApiError(e);

@@ -26,7 +26,7 @@
 	function pickLoop(workspace: string, target_prompt_id: string) {
 		ui.selectedWorkspaceId = workspace;
 		ui.viewMode = "prompts";
-		ui.activePromptId = target_prompt_id;
+		ui.focusPromptOfKind("target", target_prompt_id);
 	}
 </script>
 

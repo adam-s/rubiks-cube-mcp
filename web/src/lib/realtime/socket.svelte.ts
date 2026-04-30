@@ -402,9 +402,10 @@ export function createWorkspaceSocket(workspace: string): WorkspaceSocket {
 		} else if (msg.type === "prompt_deleted") {
 			// If the deleted prompt was the user's active selection, clear
 			// it before bumping reload — otherwise the wizard / inspector
-			// re-fetch with a now-stale id and 404. The activePromptId
-			// setter cascades into clearing activePromptVersionId.
-			if (ui.activePromptId === msg.prompt_id) ui.activePromptId = null;
+			// re-fetch with a now-stale id and 404. clearPromptId sweeps
+			// both hub buckets (target / coach); the prompt could be live
+			// on either side.
+			ui.clearPromptId(msg.prompt_id);
 			invalidate.prompts.bump(msg.workspace);
 			ui.bumpReload();
 		} else if (msg.type === "agent_deleted") {

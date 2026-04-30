@@ -68,9 +68,10 @@
 				session_id: r.session_id,
 				workspace: r.workspace,
 			};
-			return;
+		} else {
+			ui.focused = { kind: "run", id: run_id, workspace };
 		}
-		ui.focused = { kind: "run", id: run_id, workspace };
+		ui.viewMode = "timeline";
 	}
 
 	function compareVersion(versionId: string) {
@@ -81,12 +82,26 @@
 	}
 
 	function fmtCost(v: number | null): string {
+		// Zero-dollar costs read as data but carry none — mute them so
+		// the eye stops parsing trailing zeros. Sub-cent costs round up
+		// to a `<$0.01` marker that still says "this cost something."
 		if (v === null || v === undefined) return "—";
-		return `$${v.toFixed(4)}`;
+		if (v === 0) return "—";
+		if (v < 0.01) return "<$0.01";
+		return `$${v.toFixed(2)}`;
 	}
 	function fmtScore(v: number | null): string {
 		if (v === null || v === undefined) return "—";
-		return v.toFixed(3);
+		// Two decimals is the resolution scoring actually has; the
+		// trailing 0 in 1.000 is visual weight without information.
+		return v.toFixed(2);
+	}
+	function fmtLoopCost(used: number, budget: number): string {
+		// Don't render `$0.00 / $0.50` for a loop that never ran — the
+		// "spent zero of half a dollar" framing is noise, not signal.
+		if (used === 0 && budget > 0) return `budget $${budget.toFixed(2)}`;
+		if (used === 0) return "";
+		return `$${used.toFixed(2)} / $${budget.toFixed(2)}`;
 	}
 </script>
 
@@ -99,73 +114,86 @@
 		<p class="empty">No loops have run on this prompt yet.</p>
 	{:else}
 		{#each loops as lp (lp.id)}
+			{@const costStr = fmtLoopCost(lp.cost_used_usd, lp.cost_budget_usd)}
 			<div class="loop-block" data-testid="iterations-loop-{lp.id}">
 				<header>
 					<span class="loop-id">loop …{lp.id.slice(-8)}</span>
 					<span class="loop-status" data-status={lp.status}>{lp.status.replace(/_/g, " ")}</span>
-					<span class="loop-cost">
-						${lp.cost_used_usd.toFixed(4)} / ${lp.cost_budget_usd.toFixed(4)}
-					</span>
-					<span class="loop-iters">{lp.iterations.length} iter</span>
+					{#if costStr}<span class="loop-cost">{costStr}</span>{/if}
+					{#if lp.iterations.length > 0}
+						<span class="loop-iters">{lp.iterations.length} iter</span>
+					{/if}
 					<span class="loop-time">{timeago(lp.started_ns)}</span>
 				</header>
-				<table class="iters">
-					<thead>
-						<tr>
-							<th>#</th>
-							<th>score</th>
-							<th>solved</th>
-							<th>orch</th>
-							<th>solver</th>
-							<th>cost (orch / solver)</th>
-							<th></th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each lp.iterations as it (`${lp.id}:${it.index}`)}
+				{#if lp.iterations.length === 0}
+					<!-- Empty loops carry the same column header as populated
+					     ones below, which reads as "data is missing" instead
+					     of "this loop never ran." A single muted line is the
+					     truth. -->
+					<p class="empty-loop-row">no iterations</p>
+				{:else}
+					<table class="iters">
+						<thead>
 							<tr>
-								<td>{it.index}</td>
-								<td>{fmtScore(it.score)}</td>
-								<td>{it.is_solved === null ? "—" : it.is_solved ? "yes" : "no"}</td>
-								<td>
-									{#if it.orchestrator_run_id}
-										<button
-											type="button"
-											class="link"
-											onclick={() => jumpToRun(lp.workspace, it.orchestrator_run_id)}
-										>…{it.orchestrator_run_id.slice(-8)}</button>
-									{:else}
-										—
-									{/if}
-								</td>
-								<td>
-									{#if it.run_id}
-										<button
-											type="button"
-											class="link"
-											onclick={() => jumpToRun(lp.workspace, it.run_id)}
-										>…{it.run_id.slice(-8)}</button>
-									{:else}
-										—
-									{/if}
-								</td>
-								<td>
-									{fmtCost(it.orchestrator_cost_usd)} / {fmtCost(it.cost_usd)}
-								</td>
-								<td>
-									{#if it.version_id}
-										<button
-											type="button"
-											class="link"
-											onclick={() => compareVersion(it.version_id)}
-											title="Diff this iteration's version against the active version"
-										>diff</button>
-									{/if}
-								</td>
+								<th>#</th>
+								<th>score</th>
+								<th>solved</th>
+								<th>orch</th>
+								<th>solver</th>
+								<th>cost (orch / solver)</th>
+								<th></th>
 							</tr>
-						{/each}
-					</tbody>
-				</table>
+						</thead>
+						<tbody>
+							{#each lp.iterations as it (`${lp.id}:${it.index}`)}
+								<tr>
+									<td>{it.index}</td>
+									<td>{fmtScore(it.score)}</td>
+									<td>{it.is_solved === null ? "—" : it.is_solved ? "yes" : "no"}</td>
+									<td>
+										{#if it.orchestrator_run_id}
+											<button
+												type="button"
+												class="link"
+												onclick={() => jumpToRun(lp.workspace, it.orchestrator_run_id)}
+											>…{it.orchestrator_run_id.slice(-8)}</button>
+										{:else}
+											—
+										{/if}
+									</td>
+									<td>
+										{#if it.run_id}
+											<button
+												type="button"
+												class="link"
+												onclick={() => jumpToRun(lp.workspace, it.run_id)}
+											>…{it.run_id.slice(-8)}</button>
+										{:else}
+											—
+										{/if}
+									</td>
+									<td>
+										{#if (it.orchestrator_cost_usd ?? 0) === 0 && (it.cost_usd ?? 0) === 0}
+											—
+										{:else}
+											{fmtCost(it.orchestrator_cost_usd)} / {fmtCost(it.cost_usd)}
+										{/if}
+									</td>
+									<td>
+										{#if it.version_id}
+											<button
+												type="button"
+												class="link"
+												onclick={() => compareVersion(it.version_id)}
+												title="Diff this iteration's version against the active version"
+											>diff</button>
+										{/if}
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				{/if}
 			</div>
 		{/each}
 	{/if}
@@ -211,8 +239,20 @@
 	.loop-status[data-status="cancelled"] { color: var(--status-cancel); border-color: var(--status-cancel); }
 	.loop-status[data-status="budget_exhausted"] { color: var(--status-warn); border-color: var(--status-warn); }
 	.loop-status[data-status="running"] { color: var(--accent); border-color: var(--accent); }
-	.loop-cost { color: var(--text-secondary); margin-left: auto; }
+	/* loop-status pushes everything after it to the right, so any
+	   subset of {cost, iters, time} stays right-clustered without each
+	   sibling having to know which others are present. */
+	.loop-status { margin-right: auto; }
+	.loop-cost { color: var(--text-secondary); }
+	.loop-iters { color: var(--text-muted); }
 	.loop-time { color: var(--text-muted); }
+	.empty-loop-row {
+		margin: 6px 0 0;
+		padding: 0 0 0 2px;
+		color: var(--text-muted);
+		font-size: 10.5px;
+		font-style: italic;
+	}
 
 	.iters {
 		width: 100%;

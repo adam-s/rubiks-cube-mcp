@@ -172,7 +172,9 @@
 						onclick={() => {
 							ui.viewMode = "prompts";
 							if (summary?.workspace) ui.selectedWorkspaceId = summary.workspace;
-							if (summary?.prompt_id) ui.activePromptId = summary.prompt_id;
+							// A loop's prompt is always a target prompt (loops
+							// evolve targets; coaches are the agent-side fixture).
+							if (summary?.prompt_id) ui.focusPromptOfKind("target", summary.prompt_id);
 						}}
 						title="Open this loop's target prompt"
 						data-testid="run-loop-link"

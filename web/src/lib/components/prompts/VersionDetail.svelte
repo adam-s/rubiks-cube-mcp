@@ -190,9 +190,12 @@
 	}
 
 	const headerCrumbs = $derived.by(() => {
-		if (!prompt) return ["no prompt", "no version"];
-		if (!selected) return [prompt.name, "no version"];
-		return [prompt.name, `v${selected.version}${isHead ? " (head)" : ""}`];
+		// prompt.name is already shown in col 1's selection — repeating
+		// it here adds a third copy across the row. Show only the
+		// version-specific tail.
+		if (!prompt) return ["version"];
+		if (!selected) return ["no version"];
+		return [`v${selected.version}${isHead ? " (head)" : ""}`];
 	});
 </script>
 

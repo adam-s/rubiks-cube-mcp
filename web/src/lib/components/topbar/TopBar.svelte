@@ -360,18 +360,16 @@
 	.follow-llm[data-driving="true"] .follow-llm-pulse {
 		animation: follow-pulse 200ms ease-out;
 	}
+	/* Status is conveyed by the dot color (live=ok, reconnecting=warn,
+	   offline=error). The text label was alarming when amber and
+	   redundant when green; tooltip via title=… still surfaces the
+	   exact word on hover. */
 	.conn-status {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
 		height: 20px;
-		padding: 0 7px;
-		border: 1px solid var(--border-soft);
-		border-radius: 4px;
+		padding: 0 6px;
 		color: var(--text-muted);
-		font-family: "JetBrains Mono", ui-monospace, monospace;
-		font-size: 10px;
-		text-transform: lowercase;
 	}
 	.conn-dot {
 		display: inline-block;
@@ -379,11 +377,7 @@
 		height: 6px;
 		border-radius: 999px;
 	}
-	.conn-status[data-status="live"] { color: var(--text-secondary); }
-	@media (max-width: 620px) {
-		.conn-label { display: none; }
-		.conn-status { padding: 0 6px; }
-	}
+	.conn-label { display: none; }
 	@media (max-width: 480px) {
 		.conn-status { display: none; }
 	}

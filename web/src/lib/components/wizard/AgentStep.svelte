@@ -42,7 +42,7 @@
 			? ui.activeAgentId
 			: agents[0]?.id ?? "",
 	);
-	let name = $state<string>(ui.wizardDraft.agent_name ?? "");
+	let name = $state<string>(ui.wizardDraft.agent_name ?? "openai-gpt4o-mini");
 	let provider = $state<Provider>(
 		(ui.wizardDraft.agent_provider as Provider | undefined) ?? "openai",
 	);

@@ -68,7 +68,16 @@
 
 	function focusPrompt(id: string) {
 		ui.focused = { kind: "prompt", id };
-		ui.activePromptId = id;
+		// The tree mixes target + coach prompts in one list, so resolve
+		// the right hub side from the record's `roles`. A prompt can
+		// legitimately carry both roles (a coach that's also been used
+		// as a target); when ambiguous prefer "target" since that's
+		// the dominant authoring surface. Only land on coach when the
+		// record is exclusively a coach.
+		const rec = prompts.find((p) => p.id === id);
+		const roles = rec?.roles ?? [];
+		const isCoachOnly = roles.includes("coach") && !roles.includes("target");
+		ui.focusPromptOfKind(isCoachOnly ? "coach" : "target", id);
 	}
 	function focusAgent(id: string) {
 		ui.focused = { kind: "agent", id };

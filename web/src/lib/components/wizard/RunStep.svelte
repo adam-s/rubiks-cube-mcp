@@ -141,7 +141,7 @@
 	let hireCostBudget = $state<string>(
 		ui.wizardDraft.hire_cost_budget_usd != null
 			? String(ui.wizardDraft.hire_cost_budget_usd)
-			: "",
+			: "0.50",
 	);
 	let hireScoreTarget = $state<string>(
 		ui.wizardDraft.hire_score_target != null
@@ -332,9 +332,9 @@
 			onclick={() => (mode = "hire")}
 			data-testid="wizard-mode-hire"
 		>
-			<span class="mode-glyph" aria-hidden="true">"</span>
-			<span class="mode-title">Hire to improve</span>
-			<span class="mode-sub">An orchestrator iterates the prompt within a budget.</span>
+			<span class="mode-glyph" aria-hidden="true">⟲</span>
+			<span class="mode-title">Improve with AI coach</span>
+			<span class="mode-sub">A coach rewrites the prompt each iteration, scored by the solver.</span>
 		</button>
 	</div>
 
@@ -372,13 +372,14 @@
 		     role the step-2 agent's kind already implies. -->
 		<div class="grid grid-cols-2 gap-2">
 			<label class="grid gap-1">
-				<span class="text-muted-foreground">Coach (orchestrator) <span class="req">*</span></span>
+				<span class="text-muted-foreground">Coach <span class="req">*</span></span>
 				<AgentPicker
 					slot="orchestrator"
 					value={hireOrchestratorId}
 					agents={workspaceAgents}
 					workspace={ui.selectedWorkspaceId ?? ""}
 					disabled={submitting}
+					placeholder="pick or create a coach agent"
 					testId="wizard-hire-orchestrator"
 					onSelect={(id) => (hireOrchestratorId = id)}
 					onCreated={(a) => (workspaceAgents = [...workspaceAgents, a])}
@@ -437,6 +438,8 @@
 			The coach will rewrite the prompt up to {hireIterBudget} times, stopping
 			when {hireScoreTarget.trim() ? `score reaches ${hireScoreTarget} or ` : ""}cost
 			hits the cap. The TopBar STOP-ALL is reachable at any time.
+			After starting, you'll land on the Prompts view — each solver run appears
+			on the Timeline.
 		</p>
 	{/if}
 
@@ -445,7 +448,7 @@
 	<div class="ctas">
 		<Button variant="ghost" onclick={onBack}>← Back</Button>
 		<Button onclick={launch} disabled={!canLaunch} data-testid="wizard-run-launch">
-			{mode === "hire" ? "Hire" : "Launch"}
+			{mode === "hire" ? "Start coaching" : "Launch"}
 		</Button>
 	</div>
 </div>

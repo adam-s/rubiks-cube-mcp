@@ -53,6 +53,7 @@
  *   --no-build            skip the vite build check
  */
 import { mkdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { promises as fsp } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
@@ -260,7 +261,163 @@ const STATES = {
 	async "launcher-open"({ dataDir }) {
 		runHarness("perfect", 1, dataDir);
 	},
+	// PromptsView populated with both target AND coach prompts, the
+	// first target selected, and a v2 appended to it so VersionList
+	// shows >1 row. Lets us inspect col-1 / col-2 / col-3 list-row
+	// templates side-by-side for visual consistency. Two flavors
+	// share this seed via different post-nav (see navForState):
+	//   prompts-hub-target — target tab, first row selected
+	//   prompts-hub-coach  — coach  tab, first row selected
+	async "prompts-hub-target"({ port, dataDir }) { await seedPromptsHub(port, dataDir); },
+	async "prompts-hub-coach"({ port, dataDir }) { await seedPromptsHub(port, dataDir); },
 };
+
+async function seedPromptsHub(port, dataDir) {
+	const ws = "default";
+	const base = `http://127.0.0.1:${port}/api/workspaces/${ws}`;
+	const headers = { "content-type": "application/json" };
+	const targets = [
+		{ name: "rubik-solver", body: "Solve the scrambled cube efficiently." },
+		{ name: "narrate-demo", body: "Walk through each step out loud." },
+		{ name: "first-prompt", body: "Initial prompt body." },
+	];
+	const created = [];
+	for (const t of targets) {
+		const r = await fetch(`${base}/target-prompts`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify(t),
+		});
+		if (!r.ok) {
+			console.warn(`[seed] target-prompts ${t.name} failed: ${r.status} ${await r.text()}`);
+			continue;
+		}
+		created.push(await r.json());
+	}
+	// Append a v2 to the first target so VersionList renders >1 row.
+	if (created[0]) {
+		await fetch(`${base}/prompts`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				id: created[0].id,
+				name: targets[0].name,
+				body: `${targets[0].body}\n\nClarify the move sequence at each step.`,
+			}),
+		});
+		// And a v3 so the list breathes a bit.
+		await fetch(`${base}/prompts`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				id: created[0].id,
+				name: targets[0].name,
+				body: `${targets[0].body}\n\nClarify the move sequence at each step.\nReport faces in canonical order.`,
+			}),
+		});
+	}
+	// Two coach prompts so col-1 has multi-row content on the coach
+	// tab. Each one is linked to a unique orchestrator agent — the
+	// `/coach-prompts` list endpoint only returns prompts referenced
+	// by `kind=orchestrator` agents, so without the agent links the
+	// coach tab would render empty regardless of how many prompts
+	// were minted.
+	const orchAgents = [];
+	for (const [i, name] of ["default-coach", "narrator-coach"].entries()) {
+		const cp = await fetch(`${base}/coach-prompts`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({ name }),
+		});
+		if (!cp.ok) {
+			console.warn(`[seed] coach-prompts ${name} failed: ${cp.status} ${await cp.text()}`);
+			continue;
+		}
+		const coach = await cp.json();
+		const aResp = await fetch(`${base}/agents`, {
+			method: "POST",
+			headers,
+			body: JSON.stringify({
+				name: i === 0 ? "orch-default" : "orch-narrator",
+				provider: "openai",
+				model: "gpt-4o-mini",
+				prompt_id: coach.id,
+				kind: "orchestrator",
+			}),
+		});
+		if (aResp.ok) {
+			orchAgents.push(await aResp.json());
+		}
+	}
+
+	// Seed evolution loop JSON files directly. Driving this through the
+	// real loop API would spawn an actual orchestrator (real provider
+	// keys, real spend, real time); the snapshot harness only needs the
+	// loops to *exist on disk* so the read endpoints return them and
+	// the prompts hub renders the coach reference column.
+	if (created[0] && orchAgents[0]) {
+		const evoDir = `${dataDir}/workspaces/${ws}/evolution`;
+		await fsp.mkdir(evoDir, { recursive: true });
+		const target = created[0];
+		const orch = orchAgents[0];
+		const otherOrch = orchAgents[1] ?? orchAgents[0];
+		// Three loops on rubik-solver, varying status + iteration counts,
+		// so the col-3 ref-list shows "@orch · model · 3 loops · 2 iter".
+		// Two share orch-default, one uses orch-narrator — exercises the
+		// "group by orchestrator" branch in CoachColumn.
+		const loops = [
+			{ orch, status: "done", iterCount: 1, ago_ns: 1_000_000_000n * 600n },
+			{ orch, status: "done", iterCount: 1, ago_ns: 1_000_000_000n * 7200n },
+			{ orch: otherOrch, status: "failed", iterCount: 0, ago_ns: 1_000_000_000n * 86_400n },
+		];
+		const nowNs = BigInt(Date.now()) * 1_000_000n;
+		for (const [idx, l] of loops.entries()) {
+			const loopId = `seed-loop-${idx + 1}`;
+			const startedNs = Number(nowNs - l.ago_ns);
+			const stoppedNs = startedNs + 60_000_000_000;
+			const iterations = [];
+			for (let k = 0; k < l.iterCount; k++) {
+				iterations.push({
+					index: k,
+					version_id: target.head_version_id,
+					run_id: null,
+					orchestrator_run_id: null,
+					score: 0.95,
+					is_solved: true,
+					cost_usd: 0.005,
+					orchestrator_cost_usd: 0.0001,
+					tokens_in: 0,
+					tokens_out: 0,
+					turns: 0,
+					started_ns: startedNs,
+					ended_ns: stoppedNs,
+				});
+			}
+			const doc = {
+				id: loopId,
+				workspace: ws,
+				target_prompt_id: target.id,
+				orchestrator_agent_id: l.orch.id,
+				solver_agent_id: l.orch.id, // not displayed by ref-list; same id is fine for the snapshot
+				iteration_budget: 5,
+				cost_budget_usd: 0.5,
+				session_id: "",
+				status: l.status,
+				score_target: null,
+				cost_used_usd: l.iterCount > 0 ? 0.005 : 0.0,
+				tokens_in_total: 0,
+				tokens_out_total: 0,
+				iterations,
+				started_ns: startedNs,
+				stopped_ns: stoppedNs,
+				failure_reason: l.status === "failed" ? "no orchestrator key configured" : null,
+				stop_reason: l.status === "failed" ? "orchestrator_error" : "iteration_budget",
+				consecutive_failures: l.status === "failed" ? 3 : 0,
+			};
+			await fsp.writeFile(`${evoDir}/${loopId}.json`, JSON.stringify(doc, null, 2));
+		}
+	}
+}
 
 // --- audit ------------------------------------------------------------------
 
@@ -421,6 +578,28 @@ async function navForState(state, port, page, cache) {
 		await page.waitForSelector('[data-testid="library-tab-prompts"]', { timeout: 2000 }).catch(() => {});
 		await page.click('[data-testid="library-tab-prompts"]').catch(() => {});
 		await sleep(300);
+	} else if (state === "prompts-hub-target" || state === "prompts-hub-coach") {
+		// The hub is the default view — just wait for it, optionally
+		// flip the kind tab, and click the row that has the most
+		// versions (rubik-solver has v1..v3 from the seed) so col-2
+		// renders multiple rows. That's the only state where all four
+		// list templates render content side-by-side.
+		await page.waitForSelector('[data-testid="prompts-view"]', { timeout: 5000 }).catch(() => {});
+		if (state === "prompts-hub-coach") {
+			await page.click('[data-testid="prompts-hub-tab-coach"]').catch(() => {});
+			await sleep(200);
+		}
+		await page.waitForSelector('[data-testid="prompt-list-row"]', { timeout: 3000 }).catch(() => {});
+		// Click the row whose name is "rubik-solver" (has 3 versions).
+		// Fall back to the first row if the targeted name isn't present.
+		const clicked = await page.evaluate(() => {
+			const rows = Array.from(document.querySelectorAll('[data-testid="prompt-list-row"]'));
+			const target = rows.find((r) => r.textContent && r.textContent.includes("rubik-solver"));
+			(target ?? rows[0])?.querySelector("button")?.click();
+			return !!(target ?? rows[0]);
+		});
+		void clicked;
+		await sleep(500);
 	} else if (state === "launcher-open") {
 		await page.evaluate(() => {
 			// Find the launch button in sidebar; otherwise toggle ui.launchDialogOpen.
@@ -454,15 +633,51 @@ async function captureOne(browser, vp, state, port, cache) {
 		const audit = await auditPage(page);
 		const failures = evaluateAudit(audit, consoleErrors, state);
 
+		// Hover variant — only meaningful on the populated prompts hub.
+		// We hover each list row in turn (target list, version list,
+		// coach ref list) and re-audit so a hover-induced overflow
+		// (transform that pushes content past the column edge, etc.)
+		// is caught. Stored under <state>__<viewport>__hover-<list>.png
+		// for visual review and folded into the pass/fail decision.
+		let hoverFailures = [];
+		let hoverFiles = {};
+		let hoverAudits = {};
+		if (state === "prompts-hub-target" || state === "prompts-hub-coach") {
+			const hovers = [
+				{ key: "col-1", selector: '[data-testid="prompt-list-row"]' },
+				{ key: "col-2", selector: '[data-testid="version-row"]' },
+				{ key: "col-3", selector: '[data-testid="coach-ref-row"]' },
+			];
+			for (const h of hovers) {
+				const exists = await page.$(h.selector);
+				if (!exists) continue;
+				await page.hover(h.selector).catch(() => {});
+				await sleep(200);
+				const path = `${state}__${vp.name}__hover-${h.key}.png`;
+				await page.screenshot({ path: resolve(OUT, path), fullPage: false });
+				hoverFiles[h.key] = path;
+				const ha = await auditPage(page);
+				hoverAudits[h.key] = ha;
+				const hf = evaluateAudit(ha, consoleErrors, state);
+				if (hf.length > 0) {
+					hoverFailures.push(`hover ${h.key}: ${hf.join("; ")}`);
+				}
+			}
+			// Move the cursor away so the next state's capture starts clean.
+			await page.mouse.move(0, 0);
+		}
+
 		return {
 			state,
 			viewport: vp.name,
 			size: `${vp.width}x${vp.height}`,
 			file: fold,
 			fullFile: full,
+			hoverFiles,
+			hoverAudits,
 			audit,
 			consoleErrors,
-			failures,
+			failures: [...failures, ...hoverFailures],
 		};
 	} finally {
 		await ctx.close();
@@ -538,7 +753,7 @@ async function main() {
 
 		for (const state of stateNames) {
 			console.log(`[snap] state=${state}`);
-			await STATES[state]({ dataDir });
+			await STATES[state]({ dataDir, port });
 
 			if (state === "disconnected") {
 				// Disconnected is special: open one page WHILE server is alive,

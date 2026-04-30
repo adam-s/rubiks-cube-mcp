@@ -27,8 +27,10 @@
 
 	function openInPromptsView() {
 		if (!prompt) return;
-		ui.activePromptId = prompt.id;
+		// Evolve operates on the target prompt being optimized — land
+		// on the target tab.
 		ui.viewMode = "prompts";
+		ui.focusPromptOfKind("target", prompt.id);
 		ui.evolveDialogOpen = false;
 	}
 

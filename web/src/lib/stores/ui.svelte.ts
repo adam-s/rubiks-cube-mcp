@@ -188,38 +188,57 @@ function createUiStore() {
 	// Persisted so the user's preference survives reloads.
 	let followLlm = $state<boolean>(loadLS<boolean>("followLlm", true));
 
-	// Sidebar tab + VersionDetail tab live in `ui` so the player-piano
-	// channel can drive them. They were originally local component
-	// state, which made the dashboard "out of sync" with LLM intent
-	// (an LLM that wanted to walk a user through "now look at the
-	// runs tab of this prompt version" had no verb that worked).
-	// Local effects (e.g. VersionDetail auto-switching to "diff" when
-	// a compare pair is filled) keep working — they just write
-	// `ui.vdTab` instead of a local rune.
+	// Sidebar tab lives in `ui` so the player-piano channel can drive
+	// it. Originally local component state, which made the dashboard
+	// "out of sync" with LLM intent (an LLM that wanted to walk a user
+	// through "now look at the runs tab" had no verb that worked).
 	let sidebarTab = $state<"runs" | "library">("runs");
-	let vdTab = $state<"body" | "runs" | "diff" | "iterations">("body");
 
 	// PromptsView's top-level kind tab. The view splits into two
 	// sub-views (target / coach) with kind-specific lists, stats, and
 	// verbs — see PromptsView.svelte. Default lands on `target` because
-	// that's the dominant authoring surface (the prompt being optimized
-	// is the user's primary work; coach prompts are a meta-layer most
-	// users touch rarely or never). Local state, no localStorage.
-	let promptsHubTab = $state<"target" | "coach">("target");
+	// that's the dominant authoring surface.
+	type HubKind = "target" | "coach";
+	let promptsHubTab = $state<HubKind>("target");
 
-	// Active prompt/agent for the prompts view + wizard. These are
-	// *explicit user selections* — the PromptsView falls back to the
-	// selected run's prompt_id when this is null (see PromptsView.svelte).
-	let activePromptId = $state<string | null>(null);
-	let activePromptVersionId = $state<string | null>(null);
+	// Per-kind hub state. The cross-cutting selections (active prompt,
+	// version pin, diff base, inner-tab) are *kind-specific* in the
+	// user's mental model: "I was looking at target X with the diff
+	// open; now I'm on coach Y on the body tab; flipping back to target
+	// should restore X with its diff." Storing them as global scalars
+	// dragged stale state across tab flips and broke col-1 ↔ col-2/4
+	// continuity (col-1's list is kind-specific; cols 2/4 fetched
+	// whichever id was last written, regardless of tab). Buckets keep
+	// each side persistent and independently navigable.
+	//
+	// Public getters/setters for activePromptId / activePromptVersionId /
+	// compareBaseId / vdTab route through `promptsHubBuckets[promptsHubTab]`,
+	// so existing call sites that read/write those scalars continue to
+	// work — they just transparently target the active kind's bucket.
+	// External writers that know the kind (workspace tree, run inspector,
+	// evolve dialog) should prefer `focusPromptOfKind(kind, id)` so the
+	// tab AND bucket move together.
+	type HubBucket = {
+		activePromptId: string | null;
+		activePromptVersionId: string | null;
+		compareBaseId: string | null;
+		vdTab: "body" | "runs" | "diff" | "iterations";
+	};
+	const emptyBucket = (): HubBucket => ({
+		activePromptId: null,
+		activePromptVersionId: null,
+		compareBaseId: null,
+		vdTab: "body",
+	});
+	let promptsHubBuckets = $state<{ target: HubBucket; coach: HubBucket }>({
+		target: emptyBucket(),
+		coach: emptyBucket(),
+	});
+
+	// activeAgentId stays global — there's only one agent picker
+	// surface (the wizard / evolve dialog) and it doesn't have a "two
+	// kinds of agent" duality the way prompts do.
 	let activeAgentId = $state<string | null>(null);
-
-	// Ephemeral: the version id armed as the "from" side of an active
-	// diff. The "to" side is always `activePromptVersionId` (the version
-	// currently being viewed). Diff is live iff `compareBaseId` is set
-	// AND `compareBaseId !== activePromptVersionId`. Resets on prompt
-	// switch (a version id is meaningless against a different prompt).
-	let compareBaseId = $state<string | null>(null);
 
 	// Unified create wizard. One dialog walks prompt → agent → run with
 	// each step optionally short-circuited if active context already
@@ -266,9 +285,10 @@ function createUiStore() {
 			// also workspace-scoped — a prompt id from workspace A is
 			// meaningless under workspace B and would cause PromptDetail
 			// to issue `GET /api/workspaces/B/prompts/<A's prompt id>`,
-			// which 404s. Clear them alongside the run-shaped state.
-			activePromptId = null;
-			activePromptVersionId = null;
+			// which 404s. Clear BOTH hub buckets so neither side
+			// resurfaces a stale id when the user flips tabs after
+			// switching workspaces.
+			promptsHubBuckets = { target: emptyBucket(), coach: emptyBucket() };
 			activeAgentId = null;
 			resetPlaybackOnRunSwitch();
 		},
@@ -412,8 +432,12 @@ function createUiStore() {
 		},
 		get sidebarTab() { return sidebarTab; },
 		set sidebarTab(v) { sidebarTab = v; },
-		get vdTab() { return vdTab; },
-		set vdTab(v) { vdTab = v; },
+		// vdTab routes through the active hub bucket. The player-piano
+		// `set_vd_tab` command + every VersionDetail click writes the
+		// current kind's bucket only; the other side keeps the tab it
+		// was on so the user lands back where they left it.
+		get vdTab() { return promptsHubBuckets[promptsHubTab].vdTab; },
+		set vdTab(v) { promptsHubBuckets[promptsHubTab].vdTab = v; },
 		get promptsHubTab() { return promptsHubTab; },
 		set promptsHubTab(v) { promptsHubTab = v; },
 
@@ -451,26 +475,64 @@ function createUiStore() {
 			this.viewMode = viewMode === "timeline" ? "prompts" : "timeline";
 		},
 
-		get activePromptId() { return activePromptId; },
+		// activePromptId / activePromptVersionId / compareBaseId all
+		// route through `promptsHubBuckets[promptsHubTab]`. Each kind
+		// keeps its own selection, version pin, and diff base so
+		// flipping tabs is non-destructive. Setter for activePromptId
+		// cascades inside the bucket: changing the prompt nulls the
+		// version pin and compare base on the same side (the other
+		// side keeps its state).
+		get activePromptId() { return promptsHubBuckets[promptsHubTab].activePromptId; },
 		set activePromptId(v) {
-			if (v === activePromptId) return;
-			activePromptId = v;
-			// Clear the version pin when the prompt itself changes — a
-			// version id is meaningless against a different prompt.
-			if (activePromptVersionId !== null) activePromptVersionId = null;
-			// Same reason: disarm any compare base.
-			compareBaseId = null;
+			const b = promptsHubBuckets[promptsHubTab];
+			if (v === b.activePromptId) return;
+			b.activePromptId = v;
+			if (b.activePromptVersionId !== null) b.activePromptVersionId = null;
+			b.compareBaseId = null;
 		},
-		get activePromptVersionId() { return activePromptVersionId; },
-		set activePromptVersionId(v) { activePromptVersionId = v; },
+		get activePromptVersionId() { return promptsHubBuckets[promptsHubTab].activePromptVersionId; },
+		set activePromptVersionId(v) { promptsHubBuckets[promptsHubTab].activePromptVersionId = v; },
 		get activeAgentId() { return activeAgentId; },
 		set activeAgentId(v) { activeAgentId = v; },
 
-		// Compare base — the "from" side of an active diff. The "to" side
-		// is always activePromptVersionId. Single nullable id; setting it
-		// to non-null with a different active opens the diff live.
-		get compareBaseId() { return compareBaseId; },
-		set compareBaseId(v) { compareBaseId = v; },
+		// Compare base — the "from" side of an active diff. The "to"
+		// side is always activePromptVersionId. Both live in the
+		// current kind's bucket; flipping tabs preserves each side's
+		// pin independently.
+		get compareBaseId() { return promptsHubBuckets[promptsHubTab].compareBaseId; },
+		set compareBaseId(v) { promptsHubBuckets[promptsHubTab].compareBaseId = v; },
+
+		// Kind-aware focus: switch the hub tab AND write the prompt id
+		// into that side's bucket atomically. External callers that
+		// know the prompt's kind (workspace tree, run inspector, evolve
+		// dialog, the realtime "set active prompt" command) should
+		// prefer this over the bare scalar setter — otherwise the id
+		// lands in whichever bucket happens to be active and the col-1
+		// list won't have a matching row.
+		focusPromptOfKind(kind: HubKind, id: string | null, versionId?: string | null) {
+			promptsHubTab = kind;
+			const b = promptsHubBuckets[kind];
+			if (id !== b.activePromptId) {
+				b.activePromptId = id;
+				if (b.activePromptVersionId !== null) b.activePromptVersionId = null;
+				b.compareBaseId = null;
+			}
+			if (versionId !== undefined) b.activePromptVersionId = versionId;
+		},
+
+		// Symmetric clearer: when a prompt is deleted (WS event,
+		// inspector delete) we don't know which bucket holds it, and
+		// it could be in either (or both, transiently). Sweep both.
+		clearPromptId(id: string) {
+			for (const k of ["target", "coach"] as HubKind[]) {
+				const b = promptsHubBuckets[k];
+				if (b.activePromptId === id) {
+					b.activePromptId = null;
+					b.activePromptVersionId = null;
+					b.compareBaseId = null;
+				}
+			}
+		},
 
 		get wizardOpen() { return wizardOpen; },
 		set wizardOpen(v) {
@@ -507,11 +569,20 @@ function createUiStore() {
 			startAt?: WizardStep;
 		}) {
 			this.viewMode = "prompts";
-			const pid = hint?.promptId ?? activePromptId;
+			// The wizard authors target prompts. Force the hub tab to
+			// "target" before reading the active-prompt fallback so
+			// (a) we read from the right bucket, and (b) when the
+			// wizard later writes ui.activePromptId during the flow
+			// (PromptStep, RunStep), it lands in the target bucket
+			// even if the user opened the wizard while sitting on
+			// the coach tab.
+			promptsHubTab = "target";
+			const targetBucket = promptsHubBuckets.target;
+			const pid = hint?.promptId ?? targetBucket.activePromptId;
 			const aid = hint?.agentId ?? activeAgentId;
 			const draft: WizardDraft = {
 				prompt_id: pid ?? undefined,
-				prompt_version_id: hint?.promptVersionId ?? activePromptVersionId ?? undefined,
+				prompt_version_id: hint?.promptVersionId ?? targetBucket.activePromptVersionId ?? undefined,
 				agent_id: aid ?? undefined,
 			};
 			wizardDraft = draft;

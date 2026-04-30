@@ -130,7 +130,9 @@
 		const id = prompt.id;
 		try {
 			await promptStore.delete(id, { workspace });
-			if (ui.activePromptId === id) ui.activePromptId = null;
+			// Sweep both hub buckets — a deleted prompt could be the
+			// active selection on either side.
+			ui.clearPromptId(id);
 			ui.focused = null;
 			ui.bumpReload();
 		} catch (e) {

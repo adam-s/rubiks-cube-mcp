@@ -22,14 +22,20 @@
 	// tracked so the auto-seeding never yanks half-typed work away.
 	let mode = $state<"pick" | "write">("write");
 	let pickedId = $state<string>("");
-	let body = $state<string>(ui.wizardDraft.prompt_body ?? "");
-	let name = $state<string>(ui.wizardDraft.prompt_name ?? "");
+	// Template defaults so first-time users land on a ready-to-use form
+	// and can click Continue immediately without typing anything.
+	const BODY_DEFAULT = "You are a Rubik's cube solver. Use the tools to scramble and solve the cube.";
+	const NAME_DEFAULT = "solve-cube-basic";
+	let body = $state<string>(ui.wizardDraft.prompt_body ?? BODY_DEFAULT);
+	let name = $state<string>(ui.wizardDraft.prompt_name ?? NAME_DEFAULT);
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
 	// True once the user has clicked a mode tab OR focused a write field.
 	// While false, the mode-default $effect is allowed to flip the wizard
 	// into "pick" once the prompts list has arrived.
-	let userEngaged = $state(Boolean(body.trim() || name.trim()));
+	// Check wizardDraft directly so pre-filled template defaults don't
+	// count as engagement — returning users still auto-switch to "pick".
+	let userEngaged = $state(Boolean(ui.wizardDraft.prompt_body || ui.wizardDraft.prompt_name));
 
 	// Smart default for the picker: prefer the prompt the user was just
 	// looking at (URL/inspector hand-off), else the most recently created
