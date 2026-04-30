@@ -112,7 +112,7 @@
 			{:else}
 				{#each buckets as b (b.label)}
 					<div class="bucket-lbl">{b.label}</div>
-					{#each groupByLoop(b.items) as g (g.kind === "loop" ? g.orchestrator.run_id : g.run.run_id)}
+					{#each groupByLoop(b.items) as g (g.kind === "loop" ? `loop:${g.loop_id}` : `run:${g.run.run_id}`)}
 						<RunListItem group={g} />
 					{/each}
 				{/each}

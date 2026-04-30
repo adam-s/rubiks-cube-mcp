@@ -218,14 +218,19 @@ test("a 4-run loop renders 1 row collapsed and 4 rows expanded with click-focus 
 			{ timeout: 10_000, message: "seeded runs never appeared in the list" },
 		).toBeGreaterThan(0);
 
-		// Collapsed: only the orchestrator's row is visible (1 row).
-		// The three solvers are hidden until the chevron is clicked.
-		await expect(list.locator('[data-testid="run-row"]')).toHaveCount(1, { timeout: 5_000 });
-		const toggle = list.locator('[data-testid="run-row-toggle"]');
-		await expect(toggle).toBeVisible();
+		// Collapsed: a synthesized loop-header row stands in for the
+		// loop. The 4 underlying runs (1 orch + 3 solvers) are hidden
+		// until the header is clicked. Pre-second-fix: the parent was
+		// one specific orchestrator run and N-1 orchestrators silently
+		// disappeared from the list.
+		const loopHeader = list.locator('[data-testid="run-list-loop-header"]');
+		await expect(loopHeader).toHaveCount(1, { timeout: 5_000 });
+		await expect(list.locator('[data-testid="run-row"]')).toHaveCount(0);
 
-		// Click the chevron — solvers expand. 1 orch + 3 solvers = 4 rows.
-		await toggle.click();
+		// Click the loop header — every run in the loop expands as a
+		// depth=1 child. 1 orch + 3 solvers = 4 RunRows beneath the
+		// header (header is NOT a RunRow; counted separately).
+		await loopHeader.click();
 		await expect(list.locator('[data-testid="run-row"]')).toHaveCount(4, { timeout: 5_000 });
 
 		// Click the second solver row's body. Its run id should become
