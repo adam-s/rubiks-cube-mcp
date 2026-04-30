@@ -28,7 +28,12 @@ from dashboard.schemas import (
     WorkspaceCreate,
     WorkspaceUpdate,
 )
-from dashboard.schemas.requests import NotesScalarsUpdate, UICommand
+from dashboard.schemas.requests import (
+    CoachPromptCreate,
+    NotesScalarsUpdate,
+    TargetPromptCreate,
+    UICommand,
+)
 from dashboard.services import (
     AgentService,
     NotesService,
@@ -60,6 +65,15 @@ _workspace_service = WorkspaceService(_workspace_store)
 _prompt_service = PromptService(_prompt_store)
 _agent_service = AgentService(_agent_store)
 _notes_service = NotesService()
+
+# Coach + target prompt views — presentation-layer wrappers that filter
+# the same PromptService into kind-specific lists with kind-specific
+# stats. Storage stays one type; views just slice differently.
+from dashboard.services.coach_prompts import CoachPromptView  # noqa: E402
+from dashboard.services.target_prompts import TargetPromptView  # noqa: E402
+
+_coach_prompt_view = CoachPromptView(_prompt_service)
+_target_prompt_view = TargetPromptView(_prompt_service)
 _run_service = RunService()
 _realtime_service = RealtimeService(hub)
 # Orchestrator service — owns the evolution-loop tasks. The callable
@@ -451,6 +465,82 @@ async def api_save_prompt(workspace: str, body: PromptSave) -> dict[str, Any]:
         },
     )
     return PromptService.to_dict(prompt)
+
+
+# ---- Coach prompts (kind-specific view) -------------------------------------
+#
+# Presentation-layer routes for coach prompts. The list endpoint returns
+# only prompts referenced by `kind=orchestrator` agents and attaches a
+# `linked_agent_count` per row (the divergent stats column for the coach
+# kind). The mint endpoint creates a new prompt seeded with the default
+# coach body so "+ new coach prompt" lands the user in an editor with
+# a meaningful starting point. CRUD on individual prompts (GET / PUT /
+# DELETE on /prompts/{id}) stays shared — same Prompt entity.
+
+
+@router.get("/api/workspaces/{workspace}/coach-prompts")
+def api_list_coach_prompts(workspace: str) -> list[dict[str, Any]]:
+    _validate_slug(workspace, "workspace id")
+    return _coach_prompt_view.list(workspace)
+
+
+@router.post(
+    "/api/workspaces/{workspace}/coach-prompts",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_mint_coach_prompt(workspace: str, body: CoachPromptCreate) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    try:
+        result = _coach_prompt_view.mint(workspace, name=body.name, body=body.body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    await _realtime_service.publish_workspace(
+        workspace,
+        {
+            "type": "prompt_changed",
+            "workspace": workspace,
+            "prompt_id": result["id"],
+            "head_version_id": result["head_version_id"],
+        },
+    )
+    return result
+
+
+# ---- Target prompts (kind-specific view) ------------------------------------
+#
+# Mirror shape of coach-prompts. The list endpoint returns prompts
+# referenced as solver-agent prompts OR as loop targets, attaching
+# `n_runs / n_solved / total_cost_usd` per row (the divergent stats
+# column for the target kind). Mint endpoint seeds an empty body —
+# target prompts are domain-specific.
+
+
+@router.get("/api/workspaces/{workspace}/target-prompts")
+def api_list_target_prompts(workspace: str) -> list[dict[str, Any]]:
+    _validate_slug(workspace, "workspace id")
+    return _target_prompt_view.list(workspace)
+
+
+@router.post(
+    "/api/workspaces/{workspace}/target-prompts",
+    dependencies=[Depends(assert_launch_allowed)],
+)
+async def api_mint_target_prompt(workspace: str, body: TargetPromptCreate) -> dict[str, Any]:
+    _validate_slug(workspace, "workspace id")
+    try:
+        result = _target_prompt_view.mint(workspace, name=body.name, body=body.body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    await _realtime_service.publish_workspace(
+        workspace,
+        {
+            "type": "prompt_changed",
+            "workspace": workspace,
+            "prompt_id": result["id"],
+            "head_version_id": result["head_version_id"],
+        },
+    )
+    return result
 
 
 # ---- Agents -----------------------------------------------------------------

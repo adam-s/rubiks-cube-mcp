@@ -73,6 +73,30 @@ class PromptSave(_Strict):
     variables: list[str] | None = None
 
 
+class CoachPromptCreate(_Strict):
+    """POST body for `/api/workspaces/{ws}/coach-prompts`.
+
+    `body` defaults server-side to `CoachPromptView.default_body()` so
+    a "+ new coach prompt" button can fire with just a name. Pass an
+    explicit body to override the seed.
+    """
+
+    name: str
+    body: str | None = None
+
+
+class TargetPromptCreate(_Strict):
+    """POST body for `/api/workspaces/{ws}/target-prompts`.
+
+    `body` defaults to empty since target prompts are domain-specific
+    and have no useful starter template. Pass an explicit body to
+    populate v1 directly (e.g. when scripting a workspace).
+    """
+
+    name: str
+    body: str | None = None
+
+
 # ---- Agents -----------------------------------------------------------------
 
 
@@ -340,11 +364,13 @@ UICommand = Annotated[
 __all__ = [
     "AgentCreate",
     "AgentPatch",
+    "CoachPromptCreate",
     "LaunchRequest",
     "LoopStartRequest",
     "NotesCommentAppend",
     "NotesScalarsUpdate",
     "PromptSave",
+    "TargetPromptCreate",
     "UICommand",
     "UINavigateCommand",
     "UINavigatePayload",

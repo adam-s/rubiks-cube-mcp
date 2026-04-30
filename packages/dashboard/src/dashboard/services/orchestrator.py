@@ -928,7 +928,7 @@ class OrchestratorService:
             pass
 
 
-_ORCHESTRATOR_SYSTEM_PROMPT = """You are a prompt-iteration coach. Your job
+DEFAULT_COACH_PROMPT_BODY = """You are a prompt-iteration coach. Your job
 is to read the current head version of a target prompt, look at how the
 previous iterations performed (cost, solved/not, score), and emit a
 revised prompt body that is more likely to score well.
@@ -936,6 +936,13 @@ revised prompt body that is more likely to score well.
 Output ONLY the new prompt body. No preamble, no commentary, no
 markdown fences. The text you return becomes the next prompt version
 verbatim. Do not echo the previous body unchanged."""
+
+# Back-compat alias for tests + earlier callers. The constant was named
+# `_ORCHESTRATOR_SYSTEM_PROMPT` until it became a shared surface (the
+# CoachPromptView's "+ new coach prompt" template + this service's
+# fallback when an orchestrator agent has no linked prompt). Renaming
+# here without breaking imports below.
+_ORCHESTRATOR_SYSTEM_PROMPT = DEFAULT_COACH_PROMPT_BODY
 
 
 def _format_history(history: list[Iteration]) -> str:
