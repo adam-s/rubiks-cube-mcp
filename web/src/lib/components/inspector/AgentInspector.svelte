@@ -59,7 +59,7 @@
 
 	function newRun() {
 		if (!agent) return;
-		ui.launchPrefill = { agent_id: agent.id, mode: "single" };
+		ui.launchPrefill = { agent_id: agent.id };
 		ui.launchDialogOpen = true;
 	}
 

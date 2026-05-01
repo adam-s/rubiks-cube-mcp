@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
 	worstCaseCost,
-	cartesian,
 	buildLaunchSpec,
 	buildPricing,
 	type PricingMap,
@@ -31,7 +30,6 @@ const PRICING: PricingMap = buildPricing(FIXTURE_MODELS);
 
 const baseInput: BuildSpecInput = {
 	workspace: "default",
-	mode: "single",
 	agentId: "",
 	provider: "fake",
 	model: "",
@@ -42,7 +40,6 @@ const baseInput: BuildSpecInput = {
 	maxTurns: 5,
 	budget: 0.05,
 	seed: 42,
-	axes: [],
 };
 
 describe("launcher estimate helpers", () => {
@@ -61,15 +58,6 @@ describe("launcher estimate helpers", () => {
 		expect(PRICING["haiku"]).toEqual([1.0, 5.0]);
 		expect(PRICING["mini"]).toEqual([0.15, 0.6]);
 	});
-
-	it("cartesian of model:[a,b] seed:[1,2,3] is 6 combos", () => {
-		const combos = cartesian({ model: ["a", "b"], seed: ["1", "2", "3"] });
-		expect(combos.length).toBe(6);
-	});
-
-	it("cartesian of empty axes is empty", () => {
-		expect(cartesian({})).toEqual([]);
-	});
 });
 
 describe("buildLaunchSpec", () => {
@@ -82,20 +70,6 @@ describe("buildLaunchSpec", () => {
 		expect(spec.max_turns).toBe(5);
 		expect(spec.config_override).toMatchObject({ max_turns: 5, budget: 0.05, seed: 42 });
 		expect(spec.axes).toBeUndefined();
-	});
-
-	it("Sweep mode: parses axes, emits cartesian-friendly axes object", () => {
-		const spec = buildLaunchSpec({
-			...baseInput,
-			mode: "sweep",
-			axes: [
-				{ name: "model", values: "a, b" },
-				{ name: "seed", values: "1, 2, 3" },
-			],
-		});
-		expect(spec.axes).toEqual({ model: ["a", "b"], seed: ["1", "2", "3"] });
-		const combos = cartesian(spec.axes as Record<string, unknown[]>);
-		expect(combos.length).toBe(6);
 	});
 
 	it("agent mode: passes agent_id, drops adhoc fields", () => {

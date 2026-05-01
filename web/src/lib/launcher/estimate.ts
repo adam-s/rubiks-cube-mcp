@@ -1,6 +1,3 @@
-// keep in sync with control.py (_MAX_SWEEP_COMBOS)
-export const MAX_SWEEP_COMBOS = 64;
-
 import type { ModelInfo } from "$lib/api";
 
 export type PricingMap = Record<string, [number, number]>;
@@ -38,7 +35,6 @@ export function worstCaseCost(opts: {
 
 export interface BuildSpecInput {
 	workspace: string;
-	mode: "single" | "sweep";
 	agentId: string;
 	provider: string;
 	model: string;
@@ -49,11 +45,6 @@ export interface BuildSpecInput {
 	maxTurns: number;
 	budget: number;
 	seed: number | null;
-	axes: { name: string; values: string }[];
-}
-
-function parseValues(raw: string): string[] {
-	return raw.split(",").map((s) => s.trim()).filter(Boolean);
 }
 
 export function buildLaunchSpec(input: BuildSpecInput): import("$lib/api").LaunchSpec {
@@ -82,31 +73,5 @@ export function buildLaunchSpec(input: BuildSpecInput): import("$lib/api").Launc
 	}
 	if (input.seed !== null) spec.fake_seed = input.seed;
 
-	if (input.mode === "sweep") {
-		const axesObj: Record<string, string[]> = {};
-		for (const a of input.axes) {
-			const vals = parseValues(a.values);
-			if (a.name && vals.length > 0) axesObj[a.name] = vals;
-		}
-		if (Object.keys(axesObj).length > 0) spec.axes = axesObj;
-	}
 	return spec;
-}
-
-export function cartesian<T>(axes: Record<string, T[]>): Record<string, T>[] {
-	const keys = Object.keys(axes);
-	if (keys.length === 0) return [];
-	let acc: Record<string, T>[] = [{}];
-	for (const k of keys) {
-		const vals = axes[k];
-		if (!vals || vals.length === 0) continue;
-		const next: Record<string, T>[] = [];
-		for (const a of acc) {
-			for (const v of vals) {
-				next.push({ ...a, [k]: v });
-			}
-		}
-		acc = next;
-	}
-	return acc;
 }

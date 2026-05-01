@@ -9,7 +9,7 @@
 	import { promptStore } from "$lib/assets/PromptStore";
 	import { runStore } from "$lib/assets/RunStore";
 	import { modelRegistry, type Provider } from "$lib/assets/ModelRegistry";
-	import { worstCaseCost, cartesian, buildLaunchSpec, buildPricing, MAX_SWEEP_COMBOS } from "$lib/launcher/estimate";
+	import { worstCaseCost, buildLaunchSpec, buildPricing } from "$lib/launcher/estimate";
 	import { log, logErr } from "$lib/debug";
 	import { onMount, onDestroy } from "svelte";
 
@@ -26,12 +26,10 @@
 			agent_id: string;
 			prompt_id: string;
 			prompt_version_id: string;
-			mode: "single" | "sweep";
 		}>;
 	}
 	let { prefill }: Props = $props();
 
-	let mode = $state<"single" | "sweep">("single");
 	let agents = $state<Agent[]>([]);
 	let prompts = $state<PromptListItem[]>([]);
 	let models = $state<ModelInfo[]>([]);
@@ -45,46 +43,6 @@
 	let maxTurns = $state<number>(5);
 	let budget = $state<number>(0.05);
 	let seed = $state<number | null>(42);
-
-	let axes = $state<{ name: string; values: string }[]>([
-		{ name: "model", values: "" },
-		{ name: "seed", values: "" },
-	]);
-
-	// Suggested axis names + sample values for placeholders. The smart
-	// placeholder rotates through this list, skipping names a sibling axis
-	// already uses, so a freshly-added row never echoes an existing name
-	// (which earlier read like "+ Add axis duplicated my row").
-	const AXIS_SUGGESTIONS: { name: string; values: string }[] = [
-		{ name: "model", values: "gpt-4o-mini, haiku-4.5" },
-		{ name: "seed", values: "42, 100, 7" },
-		{ name: "max_turns", values: "5, 10, 20" },
-		{ name: "budget", values: "0.05, 0.10" },
-		{ name: "temperature", values: "0.0, 0.7, 1.0" },
-		{ name: "fake_scenario", values: "perfect, hint, flail" },
-	];
-
-	function unusedSuggestion(idx: number): { name: string; values: string } {
-		const cur = axes[idx]?.name ?? "";
-		// Names already typed by the user (not just placeholders) — must skip.
-		const typed = new Set(axes.map((a, j) => (j !== idx && a.name ? a.name : "")));
-		// And earlier empty rows already showing a placeholder — skip those too,
-		// so two blank rows never echo each other.
-		const earlierPlaceholders = new Set<string>();
-		for (let j = 0; j < idx; j++) {
-			if (!axes[j].name) {
-				const reservedTyped = new Set(axes.map((a, k) => (k !== j && a.name ? a.name : "")));
-				const used = new Set([...reservedTyped, ...earlierPlaceholders]);
-				for (const s of AXIS_SUGGESTIONS) {
-					if (!used.has(s.name)) { earlierPlaceholders.add(s.name); break; }
-				}
-			}
-		}
-		const skip = new Set([...typed, ...earlierPlaceholders]);
-		if (cur) skip.delete(cur);
-		for (const s of AXIS_SUGGESTIONS) if (!skip.has(s.name)) return s;
-		return { name: "", values: "" };
-	}
 
 	let submitting = $state(false);
 	let error = $state<string | null>(null);
@@ -137,7 +95,6 @@
 		if (prefill?.agent_id) agentId = prefill.agent_id;
 		if (prefill?.prompt_id) promptId = prefill.prompt_id;
 		if (prefill?.prompt_version_id) promptVersionId = prefill.prompt_version_id;
-		if (prefill?.mode) mode = prefill.mode;
 	});
 
 	const selectedAgent = $derived(agents.find((a) => a.id === agentId) ?? null);
@@ -157,41 +114,9 @@
 		worstCaseCost({ model: effectiveModel, prompt: effectivePromptText, turns: maxTurns, pricing })
 	);
 
-	function parseValues(raw: string): string[] {
-		return raw
-			.split(",")
-			.map((s) => s.trim())
-			.filter((s) => s.length > 0);
-	}
-
-	const axesObject = $derived.by(() => {
-		const out: Record<string, string[]> = {};
-		for (const a of axes) {
-			const vals = parseValues(a.values);
-			if (a.name && vals.length > 0) out[a.name] = vals;
-		}
-		return out;
-	});
-
-	const sweepCombos = $derived(cartesian(axesObject));
-	const sweepCount = $derived(sweepCombos.length);
-
-	const sweepEstimate = $derived.by(() => {
-		if (sweepCount === 0) return null;
-		let total = 0;
-		for (const combo of sweepCombos) {
-			const m = (combo.model as string) ?? effectiveModel;
-			const c = worstCaseCost({ model: m, prompt: effectivePromptText, turns: maxTurns, pricing });
-			if (c === null) return null;
-			total += c;
-		}
-		return total;
-	});
-
 	function buildSpec(): LaunchSpec {
 		return buildLaunchSpec({
 			workspace: ui.selectedWorkspaceId ?? "default",
-			mode,
 			agentId,
 			provider,
 			model,
@@ -202,7 +127,6 @@
 			maxTurns,
 			budget,
 			seed,
-			axes,
 		});
 	}
 
@@ -235,13 +159,6 @@
 		}
 	}
 
-	function addAxis() {
-		axes = [...axes, { name: "", values: "" }];
-	}
-	function removeAxis(i: number) {
-		axes = axes.filter((_, idx) => idx !== i);
-	}
-
 	function traceRender(loc: string, msg: string, data: () => Record<string, unknown>): string {
 		try { log(loc, msg, data); } catch (e) { try { logErr(loc, "log failed", e); } catch {} }
 		return "";
@@ -271,31 +188,6 @@
 		</Dialog.Header>
 
 		<div class="grid gap-3 text-xs">
-			<div class="mode-tabs" role="tablist" aria-label="Run mode">
-				<button
-					type="button"
-					role="tab"
-					class="mode-tab"
-					class:on={mode === "single"}
-					aria-selected={mode === "single"}
-					tabindex={mode === "single" ? 0 : -1}
-					onclick={() => (mode = "single")}
-					onkeydown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); mode = mode === "single" ? "sweep" : "single"; } }}
-					data-testid="mode-single"
-				>single run</button>
-				<button
-					type="button"
-					role="tab"
-					class="mode-tab"
-					class:on={mode === "sweep"}
-					aria-selected={mode === "sweep"}
-					tabindex={mode === "sweep" ? 0 : -1}
-					onclick={() => (mode = "sweep")}
-					onkeydown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); mode = mode === "single" ? "sweep" : "single"; } }}
-					data-testid="mode-sweep"
-				>sweep</button>
-			</div>
-
 			<label class="grid gap-1">
 				<span class="text-muted-foreground">Agent</span>
 				<select
@@ -395,65 +287,14 @@
 				</label>
 			</div>
 
-			{#if mode === "single"}
-				<div class="text-muted-foreground" data-testid="single-estimate">
-					Worst-case estimate:
-					{#if singleEstimate === null}
-						<Badge variant="outline">estimate unavailable</Badge>
-					{:else}
-						${singleEstimate.toFixed(4)}
-					{/if}
-				</div>
-			{:else}
-				<div class="grid gap-2">
-					<div class="flex items-center justify-between">
-						<span class="text-muted-foreground">Axes</span>
-						<Button variant="outline" size="xs" onclick={addAxis}>+ Add axis</Button>
-					</div>
-					{#each axes as axis, i (i)}
-						{@const sugg = unusedSuggestion(i)}
-						<div class="flex items-center gap-2">
-							<Input
-								class="w-28"
-								bind:value={axis.name}
-								placeholder={sugg.name || "axis name"}
-								data-testid="axis-name-{i}"
-							/>
-							<Input
-								class="flex-1"
-								bind:value={axis.values}
-								placeholder={sugg.values || "comma,separated,values"}
-								data-testid="axis-values-{i}"
-							/>
-							<Button variant="ghost" size="icon-sm" onclick={() => removeAxis(i)}>×</Button>
-						</div>
-					{/each}
-					<div class="text-muted-foreground" data-testid="sweep-preview">
-						{sweepCount} run{sweepCount === 1 ? "" : "s"}
-						{#if sweepCount > MAX_SWEEP_COMBOS}
-							<span class="text-destructive" data-testid="sweep-cap-warning">
-								· over cap ({MAX_SWEEP_COMBOS})
-							</span>
-						{/if}
-						{#if sweepCount > 0 && sweepCount <= 8}
-							·
-							{#each sweepCombos as c, i (i)}
-								<span class="font-mono">
-									{Object.entries(c).map(([k, v]) => `${k}=${v}`).join(" · ")}
-								</span>{i < sweepCombos.length - 1 ? "; " : ""}
-							{/each}
-						{/if}
-					</div>
-					<div class="text-muted-foreground" data-testid="sweep-estimate">
-						Worst-case total:
-						{#if sweepEstimate === null}
-							<Badge variant="outline">estimate unavailable</Badge>
-						{:else}
-							${sweepEstimate.toFixed(4)}
-						{/if}
-					</div>
-				</div>
-			{/if}
+			<div class="text-muted-foreground" data-testid="single-estimate">
+				Worst-case estimate:
+				{#if singleEstimate === null}
+					<Badge variant="outline">estimate unavailable</Badge>
+				{:else}
+					${singleEstimate.toFixed(4)}
+				{/if}
+			</div>
 
 			{#if error}
 				<p class="text-destructive" data-testid="launch-error">{error}</p>
@@ -467,44 +308,12 @@
 			<Button variant="outline" onclick={() => (ui.launchDialogOpen = false)}>Cancel</Button>
 			<Button
 				onclick={onSubmit}
-				disabled={submitting || (mode === "sweep" && sweepCount > MAX_SWEEP_COMBOS)}
+				disabled={submitting}
 				data-testid="launch-submit"
 			>
-				{mode === "single" ? "Launch run" : "Launch sweep"}
+				Launch run
 			</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </TracedDialogRoot>
 {traceRender("LauncherDialog.afterRoot", "after Dialog.Root", () => ({ open: ui.launchDialogOpen }))}
-
-<style>
-	/* Tab-style mode picker — matches the dopesheet's Dopesheet|Graph
-	   underline tabs. Replaces the prior radio buttons + "Mode:" label,
-	   which read more like a web form than a DCC-tool mode switch. */
-	.mode-tabs {
-		display: flex;
-		gap: 0;
-		border-bottom: 1px solid var(--border-soft);
-		margin-bottom: 4px;
-	}
-	.mode-tab {
-		background: transparent;
-		border: 0;
-		color: var(--text-muted);
-		font-size: 11px;
-		font-family: "JetBrains Mono", ui-monospace, monospace;
-		padding: 4px 10px;
-		cursor: pointer;
-		border-bottom: 1px solid transparent;
-		margin-bottom: -1px;
-	}
-	.mode-tab:hover { color: var(--text-secondary); }
-	.mode-tab.on {
-		color: var(--text-primary);
-		border-bottom-color: var(--accent);
-	}
-	.mode-tab:focus-visible {
-		outline: 1px solid var(--accent);
-		outline-offset: -1px;
-	}
-</style>

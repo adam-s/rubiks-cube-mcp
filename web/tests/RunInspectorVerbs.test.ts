@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, fireEvent, cleanup, waitFor } from "@testing-library/svelte";
+import { render, cleanup, waitFor } from "@testing-library/svelte";
 
 import RunInspector from "$lib/components/inspector/RunInspector.svelte";
 import { ui } from "$lib/stores/ui.svelte";
@@ -46,35 +46,13 @@ beforeEach(() => {
 });
 
 describe("RunInspector verbs", () => {
-	it("renders Re-run, Sweep, Copy id, Open JSONL — and no Cancel when not live", async () => {
+	it("renders Copy id + Open JSONL — and no Cancel when not live", async () => {
 		const { findByTestId, queryByTestId } = render(RunInspector, {
 			props: { run_id: "run-1", workspace: "default", session_id: "sess-1" },
 		});
-		await findByTestId("run-act-rerun");
-		expect(queryByTestId("run-act-sweep")).toBeTruthy();
-		expect(queryByTestId("run-act-copy")).toBeTruthy();
+		await findByTestId("run-act-copy");
 		expect(queryByTestId("run-act-jsonl")).toBeTruthy();
 		expect(queryByTestId("run-act-cancel")).toBeNull();
-	});
-
-	it("Re-run opens the LauncherDialog in single mode", async () => {
-		const { findByTestId } = render(RunInspector, {
-			props: { run_id: "run-1", workspace: "default", session_id: "sess-1" },
-		});
-		const btn = await findByTestId("run-act-rerun");
-		await fireEvent.click(btn);
-		expect(ui.launchDialogOpen).toBe(true);
-		expect(ui.launchPrefill?.mode).toBe("single");
-	});
-
-	it("Sweep opens the LauncherDialog in sweep mode", async () => {
-		const { findByTestId } = render(RunInspector, {
-			props: { run_id: "run-1", workspace: "default", session_id: "sess-1" },
-		});
-		const btn = await findByTestId("run-act-sweep");
-		await fireEvent.click(btn);
-		expect(ui.launchDialogOpen).toBe(true);
-		expect(ui.launchPrefill?.mode).toBe("sweep");
 	});
 
 	it("Cancel verb appears only when the focused run is in ui.activeRuns", async () => {

@@ -117,24 +117,6 @@
 	async function onCancel() {
 		try { await runStore.cancel(run_id); } catch { /* ignore */ }
 	}
-	function onRerun() {
-		ui.launchPrefill = {
-			mode: "single",
-			agent_id: summary?.agent_id ?? undefined,
-			prompt_id: summary?.prompt_id ?? undefined,
-			prompt_version_id: summary?.prompt_version_id ?? undefined,
-		};
-		ui.launchDialogOpen = true;
-	}
-	function onSweep() {
-		ui.launchPrefill = {
-			mode: "sweep",
-			agent_id: summary?.agent_id ?? undefined,
-			prompt_id: summary?.prompt_id ?? undefined,
-			prompt_version_id: summary?.prompt_version_id ?? undefined,
-		};
-		ui.launchDialogOpen = true;
-	}
 	async function onCopyId() {
 		try { await navigator.clipboard?.writeText?.(run_id); } catch { /* ignore */ }
 	}
@@ -200,13 +182,11 @@
 		</div>
 
 		<div class="actions" data-testid="run-actions">
-			<div class="action-group primary" aria-label="Run launch actions">
-				<button type="button" class="act" onclick={onRerun} data-testid="run-act-rerun">Re-run</button>
-				<button type="button" class="act" onclick={onSweep} data-testid="run-act-sweep">Sweep…</button>
-				{#if live}
+			{#if live}
+				<div class="action-group primary" aria-label="Run launch actions">
 					<button type="button" class="act danger" onclick={onCancel} data-testid="run-act-cancel">Cancel</button>
-				{/if}
-			</div>
+				</div>
+			{/if}
 			<div class="action-group utility" aria-label="Run utility actions">
 				<button type="button" class="act" onclick={onCopyId} data-testid="run-act-copy">Copy run id</button>
 				<button type="button" class="act" onclick={onOpenJsonl} data-testid="run-act-jsonl">Open JSONL</button>

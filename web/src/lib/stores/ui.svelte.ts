@@ -138,7 +138,7 @@ function createUiStore() {
 
 	let focused = $state<FocusedRef | null>(null);
 	let launchDialogOpen = $state<boolean>(false);
-	let launchPrefill = $state<{ agent_id?: string; prompt_id?: string; prompt_version_id?: string; mode?: "single" | "sweep" } | null>(null);
+	let launchPrefill = $state<{ agent_id?: string; prompt_id?: string; prompt_version_id?: string } | null>(null);
 	let newWorkspaceDialogOpen = $state<boolean>(false);
 	// Delete-workspace dialog target. `null` = closed; a string = the
 	// workspace id whose deletion the user is confirming. Storing the id
@@ -572,10 +572,9 @@ function createUiStore() {
 		// closing the wizard lands the user on the management surface
 		// instead of dropping them back into a timeline that has no
 		// connection to what they just created. Contextual launches from
-		// the inspectors (Re-run, Sweep, AgentInspector "New run",
-		// "+ New version") use `launchPrefill` + LauncherDialog instead
-		// and are deliberately *not* routed through here, so this
-		// transition is scoped to the general-create flows only.
+		// AgentInspector ("New run") use `launchPrefill` + LauncherDialog
+		// instead and are deliberately *not* routed through here, so
+		// this transition is scoped to the general-create flows only.
 		openWizard(hint?: {
 			promptId?: string | null;
 			promptVersionId?: string | null;
